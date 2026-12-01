@@ -8,7 +8,9 @@
   const POLL_MS = 2000;
   const MAX_CALLS = 500;
   const KNOWN_SCOPES = ['seller.authorization.info', 'seller.customer_service', 'seller.shop.info',
-    'seller.product.basic', 'seller.product.write'];
+    'seller.product.basic', 'seller.product.write', 'seller.order.info'];
+  const ORDER_STATUSES = ['UNPAID', 'ON_HOLD', 'AWAITING_SHIPMENT', 'PARTIALLY_SHIPPING', 'AWAITING_COLLECTION',
+    'IN_TRANSIT', 'DELIVERED', 'COMPLETED', 'CANCELLED'];
   const SAMPLES = [
     'Shop ơi serum này giá bao nhiêu?',
     'Da dầu mụn dùng được không ạ?',
@@ -34,6 +36,8 @@
     calls: [],
     lastCallId: 0,
     deliveries: [],
+    orders: [],
+    cart: [],                 // [{seller_sku, quantity}] buyer đang chọn
     faultsLoaded: false,
     timer: null,
     busy: false,
@@ -122,6 +126,7 @@
       const jobs = [];
       if (state.tab === 'chat' || state.pending) jobs.push(loadConversations());
       if (state.tab === 'products') jobs.push(loadProducts());
+      if (state.tab === 'orders') jobs.push(loadOrders());
       if (state.tab === 'calls') jobs.push(loadCalls());
       if (state.tab === 'webhooks') jobs.push(loadDeliveries());
       if (state.tab === 'control') jobs.push(loadControl());
@@ -498,6 +503,107 @@
       </tr>`).join('');
   }
 
+  // ---------- đơn hàng (T-51.5) ----------
+
+  async function loadOrders() {
+    const [orders, products] = await Promise.all([api('/sim/orders'), api('/sim/products')]);
+    state.orders = orders;
+    state.products = products;
+    $('#cntOrders').textContent = orders.length;
+    renderSkuOptions();
+    renderOrders();
+  }
+
+  function activeSkus() {
+    return state.products.filter(p => p.status === 'ACTIVATE')
+      .flatMap(p => p.skus.filter(s => s.seller_sku).map(s => ({ ...s, title: p.title })));
+  }
+
+  function renderSkuOptions() {
+    const skus = activeSkus();
+    const sel = $('#orderSku');
+    const keep = sel.value;
+    const html = skus.map(s => `<option value="${esc(s.seller_sku)}">${esc(s.seller_sku)} · ${esc(s.title)} · ${esc(fmtVnd(s.price_amount))} · còn ${esc(s.quantity)}</option>`).join('');
+    if (sel.dataset.html !== html) {
+      sel.innerHTML = html;
+      sel.dataset.html = html;
+      if (keep && skus.some(s => s.seller_sku === keep)) sel.value = keep;
+    }
+    $('#orderNoSku').classList.toggle('hidden', skus.length > 0);
+  }
+
+  function renderCart() {
+    $('#orderCart').innerHTML = state.cart.length
+      ? 'Trong đơn: ' + state.cart.map((l, i) => `<span class="tag">${esc(l.seller_sku)} × ${esc(l.quantity)} <button type="button" class="link" data-remove="${i}" aria-label="Bỏ dòng">×</button></span>`).join(' ')
+      : '';
+  }
+
+  function addLine() {
+    const sku = $('#orderSku').value;
+    const qty = Number($('#orderQty').value);
+    if (!sku || !(qty >= 1)) return;
+    const existing = state.cart.find(l => l.seller_sku === sku);
+    if (existing) existing.quantity += qty; else state.cart.push({ seller_sku: sku, quantity: qty });
+    renderCart();
+  }
+
+  async function placeOrder(ev) {
+    ev.preventDefault();
+    const items = state.cart.length ? state.cart : [{ seller_sku: $('#orderSku').value, quantity: Number($('#orderQty').value) }];
+    if (!items[0].seller_sku) { toast('Chưa có SKU để đặt', true); return; }
+    try {
+      const order = await api('/sim/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          buyer_user_id: $('#orderBuyer').value.trim(),
+          items,
+          buyer_message: $('#orderNote').value.trim(),
+          status: $('#orderStatus').value,
+        }),
+      });
+      state.cart = [];
+      renderCart();
+      toast(`Đã đặt đơn ${order.id} (${fmtVnd(order.payment.total_amount)}), đã bắn webhook cho hub`);
+      refresh();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  function orderItems(o) {
+    const counts = new Map();
+    o.line_items.forEach(l => counts.set(l.seller_sku, (counts.get(l.seller_sku) || 0) + 1));
+    return [...counts].map(([sku, n]) => `${sku} × ${n}`).join(', ');
+  }
+
+  function renderOrders() {
+    $('#orderEmpty').classList.toggle('hidden', state.orders.length > 0);
+    $('#orderTable tbody').innerHTML = state.orders.map(o => {
+      const closed = o.status === 'CANCELLED' || o.status === 'COMPLETED';
+      const cls = o.status === 'CANCELLED' ? 'err' : o.status === 'COMPLETED' || o.status === 'DELIVERED' ? 'ok' : 'warn';
+      return `<tr>
+        <td class="mono">${esc(o.id)}</td>
+        <td>${esc(o.user_id)}</td>
+        <td class="small">${esc(orderItems(o))}</td>
+        <td>${esc(fmtVnd(o.payment.total_amount))}</td>
+        <td><span class="tag ${cls}">${esc(o.status)}</span></td>
+        <td class="small">${esc(fmtSecFull(o.update_time))}</td>
+        <td>${closed ? '<span class="muted small">đã đóng</span>' : `<select data-order="${esc(o.id)}" aria-label="Đổi trạng thái đơn ${esc(o.id)}">
+          <option value="">chọn…</option>${ORDER_STATUSES.filter(s => s !== o.status).map(s => `<option>${s}</option>`).join('')}</select>`}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function changeOrderStatus(orderId, status) {
+    try {
+      await api(`/sim/orders/${encodeURIComponent(orderId)}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+      toast(`Đơn ${orderId} → ${status}, đã bắn webhook`);
+      refresh();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
   // ---------- điều khiển ----------
 
   async function loadControl() {
@@ -595,7 +701,7 @@
     try {
       await api('/sim/reset', { method: 'POST', body: '{}' });
       Object.assign(state, { conversations: [], selectedConv: null, convSignature: '', pending: null, products: [],
-        calls: [], lastCallId: 0, deliveries: [], faultsLoaded: false });
+        calls: [], lastCallId: 0, deliveries: [], orders: [], cart: [], faultsLoaded: false });
       state.productStamp = new Map();
       state.seenMessages = new Set();
       $('#sendStatus').textContent = '';
@@ -637,6 +743,16 @@
       if (card) showProduct(card.dataset.id);
     });
 
+    $('#orderForm').addEventListener('submit', placeOrder);
+    $('#orderAddLine').addEventListener('click', addLine);
+    $('#orderCart').addEventListener('click', e => {
+      const i = e.target.dataset.remove;
+      if (i !== undefined) { state.cart.splice(Number(i), 1); renderCart(); }
+    });
+    $('#orderTable tbody').addEventListener('change', e => {
+      if (e.target.dataset.order && e.target.value) changeOrderStatus(e.target.dataset.order, e.target.value);
+    });
+
     ['#callGroup', '#callErrors'].forEach(s => $(s).addEventListener('change', renderCalls));
     $('#callSearch').addEventListener('input', renderCalls);
     $('#callTable tbody').addEventListener('click', e => {
@@ -662,6 +778,7 @@
   try { initial = localStorage.getItem('tts-sim-tab') || 'chat'; } catch { /* bỏ qua */ }
   if (!$('#tab-' + initial)) initial = 'chat';
   if (!$('#buyerId').value) $('#buyerId').value = 'buyer-' + Math.random().toString(36).slice(2, 7);
+  if (!$('#orderBuyer').value) $('#orderBuyer').value = $('#buyerId').value;
   showTab(initial);
   schedule();
 })();
