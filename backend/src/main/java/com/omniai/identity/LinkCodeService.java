@@ -5,6 +5,7 @@ import com.omniai.catalog.ProductErrors.Invalid;
 import com.omniai.common.ChannelType;
 import com.omniai.customer.ChannelIdentity;
 import com.omniai.customer.ChannelIdentityRepository;
+import com.omniai.customer.ConsentLog;
 import com.omniai.customer.Customer;
 import com.omniai.customer.CustomerRepository;
 import com.omniai.identity.LinkErrors.CustomerGone;
@@ -62,14 +63,16 @@ public class LinkCodeService {
     private final LinkCodeAttemptRepository attempts;
     private final ChannelIdentityRepository identities;
     private final CustomerRepository customers;
+    private final ConsentLog consents;
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
 
     public LinkCodeService(LinkCodeRepository codes, LinkCodeAttemptRepository attempts,
-                           ChannelIdentityRepository identities, CustomerRepository customers, Clock clock,
-                           ApplicationEventPublisher events) {
+                           ChannelIdentityRepository identities, CustomerRepository customers, ConsentLog consents,
+                           Clock clock, ApplicationEventPublisher events) {
         this.codes = codes;
+        this.consents = consents;
         this.attempts = attempts;
         this.identities = identities;
         this.customers = customers;
@@ -180,6 +183,7 @@ public class LinkCodeService {
             identities.saveAndFlush(identity);
         }
 
+        consents.record(customerId, ConsentLog.Type.CHANNEL_LINK, ConsentLog.Action.GRANTED, now);
         link.setResolution(LinkCode.Resolution.CONFIRMED);
         link.setResolvedAt(now);
         events.publishEvent(new ChannelIdentityLinked(link.getClaimedChannel(), link.getClaimedExternalId(), customerId));

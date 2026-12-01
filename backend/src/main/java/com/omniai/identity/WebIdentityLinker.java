@@ -3,6 +3,7 @@ package com.omniai.identity;
 import com.omniai.common.ChannelType;
 import com.omniai.customer.ChannelIdentity;
 import com.omniai.customer.ChannelIdentityRepository;
+import com.omniai.customer.ConsentLog;
 import com.omniai.customer.Customer;
 import com.omniai.customer.CustomerRepository;
 import org.springframework.stereotype.Component;
@@ -22,10 +23,12 @@ class WebIdentityLinker {
 
     private final CustomerRepository customers;
     private final ChannelIdentityRepository identities;
+    private final ConsentLog consents;
 
-    WebIdentityLinker(CustomerRepository customers, ChannelIdentityRepository identities) {
+    WebIdentityLinker(CustomerRepository customers, ChannelIdentityRepository identities, ConsentLog consents) {
         this.customers = customers;
         this.identities = identities;
+        this.consents = consents;
     }
 
     Linked link(String email, Instant now) {
@@ -48,6 +51,7 @@ class WebIdentityLinker {
             identity.setConsentAt(now);
             identity.setCreatedAt(now);
             identities.save(identity);
+            consents.record(customer.getId(), ConsentLog.Type.PERSONAL_DATA, ConsentLog.Action.GRANTED, now);
         }
         return new Linked(customer, created);
     }

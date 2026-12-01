@@ -4,6 +4,7 @@ import com.omniai.catalog.ProductErrors.FieldViolation;
 import com.omniai.catalog.ProductErrors.Invalid;
 import com.omniai.catalog.SkinConcernRepository;
 import com.omniai.catalog.SkinTypeRepository;
+import com.omniai.customer.ConsentLog;
 import com.omniai.customer.CustomerRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -34,17 +35,19 @@ public class SkinProfileService {
     private final CustomerRepository customers;
     private final SkinTypeRepository skinTypes;
     private final SkinConcernRepository skinConcerns;
+    private final ConsentLog consents;
     private final Clock clock;
 
     @Autowired
     public SkinProfileService(SkinProfileRepository profiles, CustomerRepository customers, SkinTypeRepository skinTypes,
-                              SkinConcernRepository skinConcerns) {
-        this(profiles, customers, skinTypes, skinConcerns, Clock.systemUTC());
+                              SkinConcernRepository skinConcerns, ConsentLog consents) {
+        this(profiles, customers, skinTypes, skinConcerns, consents, Clock.systemUTC());
     }
 
     SkinProfileService(SkinProfileRepository profiles, CustomerRepository customers, SkinTypeRepository skinTypes,
-                       SkinConcernRepository skinConcerns, Clock clock) {
+                       SkinConcernRepository skinConcerns, ConsentLog consents, Clock clock) {
         this.profiles = profiles;
+        this.consents = consents;
         this.customers = customers;
         this.skinTypes = skinTypes;
         this.skinConcerns = skinConcerns;
@@ -73,6 +76,7 @@ public class SkinProfileService {
         profile.setSource(source);
         if (profile.getHealthConsentAt() == null) {
             profile.setHealthConsentAt(now);
+            consents.record(customerId, ConsentLog.Type.HEALTH_DATA, ConsentLog.Action.GRANTED, now);
         }
         profile.setUpdatedAt(now);
         // Chỉ save (merge) hồ sơ mới. Gọi merge lên entity đang quản lý sau khi xoá phần tử của Set làm Hibernate bỏ
@@ -84,7 +88,10 @@ public class SkinProfileService {
     @Transactional
     public void delete(long customerId) {
         requireCustomer(customerId);
-        profiles.findById(customerId).ifPresent(profiles::delete);
+        profiles.findById(customerId).ifPresent(p -> {
+            profiles.delete(p);
+            consents.record(customerId, ConsentLog.Type.HEALTH_DATA, ConsentLog.Action.WITHDRAWN, clock.instant());
+        });
     }
 
     private void requireCustomer(long customerId) {
