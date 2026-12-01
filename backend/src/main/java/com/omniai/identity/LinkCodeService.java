@@ -14,6 +14,7 @@ import com.omniai.identity.LinkErrors.LinkCodeInvalid;
 import com.omniai.identity.LinkErrors.LinkError;
 import com.omniai.identity.LinkErrors.LinkLocked;
 import com.omniai.identity.LinkErrors.LinkRequestNotFound;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,15 +63,18 @@ public class LinkCodeService {
     private final ChannelIdentityRepository identities;
     private final CustomerRepository customers;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
 
     public LinkCodeService(LinkCodeRepository codes, LinkCodeAttemptRepository attempts,
-                           ChannelIdentityRepository identities, CustomerRepository customers, Clock clock) {
+                           ChannelIdentityRepository identities, CustomerRepository customers, Clock clock,
+                           ApplicationEventPublisher events) {
         this.codes = codes;
         this.attempts = attempts;
         this.identities = identities;
         this.customers = customers;
         this.clock = clock;
+        this.events = events;
     }
 
     @Transactional
@@ -178,6 +182,7 @@ public class LinkCodeService {
 
         link.setResolution(LinkCode.Resolution.CONFIRMED);
         link.setResolvedAt(now);
+        events.publishEvent(new ChannelIdentityLinked(link.getClaimedChannel(), link.getClaimedExternalId(), customerId));
         return new Linked(link.getClaimedChannel(), LinkCodes.mask(link.getClaimedExternalId()), now);
     }
 
