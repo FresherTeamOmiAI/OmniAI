@@ -13,7 +13,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class OrderItem {
 
-    @Column(name = "product_id", nullable = false)
+    /** Sản phẩm hub. Đơn sàn có SKU hub không có thì null (V25). */
+    @Column(name = "product_id")
     private Long productId;
 
     @Column(nullable = false, length = 64)

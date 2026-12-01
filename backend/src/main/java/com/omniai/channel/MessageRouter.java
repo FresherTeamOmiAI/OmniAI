@@ -22,12 +22,14 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /**
  * Luồng chung cho mọi kênh: tin chuẩn hóa -> lưu tin vào -> AI Brain -> Policy của kênh -> lưu câu ra
- * -> câu trả lời. Owner: TuTM.
+ * -> câu trả lời. Tin sàn được gắn khách đã liên kết; tin sàn có mã OMNI thì trả câu liên kết, không hỏi AI Brain
+ * ({@link LinkCodeChat}, T-22.3). Owner: TuTM.
  */
 @Service
 public class MessageRouter {
@@ -40,6 +42,7 @@ public class MessageRouter {
     private final ConversationRecorder recorder;
     private final TurnHistory history;
     private final ProductSuggestions suggestions;
+    private final LinkCodeChat linkChat;
 
     // Idempotency tạm trong bộ nhớ: kênh gửi lại cùng messageId (webhook retry) thì trả lại kết quả cũ.
     // Giữ future thay vì kết quả để chống trùng nguyên tử: request trùng đến khi lượt đầu chưa xong thì chờ
@@ -54,12 +57,19 @@ public class MessageRouter {
 
     @Autowired
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
-                         ProductSuggestions suggestions) {
+                         ProductSuggestions suggestions, LinkCodeChat linkChat) {
         this.brainClient = brainClient;
         this.policyEngine = policyEngine;
         this.recorder = recorder;
         this.history = history;
         this.suggestions = suggestions;
+        this.linkChat = linkChat;
+    }
+
+    /** Test không cần mã liên kết. */
+    public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
+                         ProductSuggestions suggestions) {
+        this(brainClient, policyEngine, recorder, history, suggestions, null);
     }
 
     /** Test không cần thẻ sản phẩm (câu trả lời WEB có {@code products} rỗng). */
@@ -102,9 +112,20 @@ public class MessageRouter {
         }
     }
 
-    private BotReply process(CanonicalMessage message, String key) {
-        // Lưu tin khách trước khi hỏi Brain: Brain treo hay lỗi thì tin vẫn còn (NFR-06).
-        record("tin vào", key, () -> recorder.inbound(message));
+    private BotReply process(CanonicalMessage incoming, String key) {
+        CanonicalMessage message = linkChat == null ? incoming : linkChat.withCustomer(incoming);
+        // Lưu tin khách trước khi hỏi Brain: Brain treo hay lỗi thì tin vẫn còn (NFR-06). Mã OMNI bị che khi lưu.
+        CanonicalMessage stored = linkChat == null ? message : linkChat.masked(message);
+        record("tin vào", key, () -> recorder.inbound(stored));
+
+        Optional<String> linkReply = linkChat == null ? Optional.empty() : linkChat.replyFor(message);
+        if (linkReply.isPresent()) {
+            PolicyResult checked = policyEngine.apply(message.channel(), linkReply.get());
+            BotReply reply = new BotReply(message.messageId(), message.channel(), linkReply.get(), checked.finalText(),
+                    checked.violations(), checked.blocked(), false);
+            record("câu trả lời", key, () -> recorder.reply(stored, reply));
+            return reply;
+        }
 
         BrainResponse brain = ask(message, earlierTurns(message));
         PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());

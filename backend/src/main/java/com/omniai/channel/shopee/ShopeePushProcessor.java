@@ -4,6 +4,7 @@ import com.omniai.channel.MessageRouter;
 import com.omniai.common.BotReply;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -19,14 +20,29 @@ public class ShopeePushProcessor {
     private final ShopeeChatAdapter adapter = new ShopeeChatAdapter();
     private final MessageRouter router;
     private final ShopeeChatClient chat;
+    private final ShopeeOrderConnector orders;
 
-    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat) {
+    @Autowired
+    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat, ShopeeOrderConnector orders) {
         this.router = router;
         this.chat = chat;
+        this.orders = orders;
     }
 
-    /** Câu khách nhận, hoặc null nếu push không phải tin chữ của khách. */
+    /** Test chỉ có chat. */
+    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat) {
+        this(router, chat, null);
+    }
+
+    /**
+     * Câu khách nhận, hoặc null nếu push không phải tin chữ của khách. Push code 3 (đơn đổi trạng thái) thì lưu đơn
+     * về hub (T-51.3, TuTM); lỗi thì ném để push trả 500 và simulator gửi lại.
+     */
     public String onPush(JsonNode push) {
+        if (orders != null && ShopeeOrderConnector.isOrderPush(push)) {
+            orders.onOrderPush(push);
+            return null;
+        }
         if (!ShopeeChatAdapter.isBuyerText(push)) {
             log.debug("Shopee: bỏ qua push code {}", push.path("code").asInt());
             return null;

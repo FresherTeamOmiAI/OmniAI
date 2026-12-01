@@ -1,5 +1,7 @@
 package com.omniai.sim.tiktok.control;
 
+import com.omniai.sim.tiktok.order.OrderBook;
+import com.omniai.sim.tiktok.order.OrderModels;
 import com.omniai.sim.tiktok.product.ProductCatalog;
 import com.omniai.sim.tiktok.product.ProductModels;
 
@@ -18,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,9 +47,11 @@ public class SimControlController {
     private final Faults faults;
     private final ProductCatalog products;
     private final ApiCallLog apiCalls;
+    private final OrderBook orders;
 
     public SimControlController(CustomerService cs, WebhookDispatcher webhooks, WebhookRegistry registry,
-                                TokenStore tokens, Faults faults, ProductCatalog products, ApiCallLog apiCalls) {
+                                TokenStore tokens, Faults faults, ProductCatalog products, ApiCallLog apiCalls,
+                                OrderBook orders) {
         this.cs = cs;
         this.webhooks = webhooks;
         this.registry = registry;
@@ -54,6 +59,7 @@ public class SimControlController {
         this.faults = faults;
         this.products = products;
         this.apiCalls = apiCalls;
+        this.orders = orders;
     }
 
     /** wait_ms > 0: chờ shop trả lời trong hội thoại đó tối đa wait_ms (bench dùng để đo độ trễ đầu-cuối). */
@@ -109,7 +115,31 @@ public class SimControlController {
         return products.all();
     }
 
-    /** Xóa hội thoại, token, webhook đã đăng ký, sản phẩm, log giao webhook, log API của /ui và tắt mọi fault. */
+    /** Buyer đặt đơn (T-51.2): sàn giữ hàng, lưu đơn, bắn ORDER_STATUS_CHANGE. status: UNPAID hoặc AWAITING_SHIPMENT. */
+    public record PlaceOrderRequest(@NotBlank String buyerUserId, List<OrderBook.Item> items, String buyerMessage,
+                                    String status) {
+    }
+
+    @PostMapping("/orders")
+    public OrderModels.Order placeOrder(@Valid @RequestBody PlaceOrderRequest body) {
+        return orders.place(body.buyerUserId(), body.items(), body.buyerMessage(), body.status());
+    }
+
+    public record StatusRequest(@NotBlank String status) {
+    }
+
+    /** Sàn đổi trạng thái đơn (trả tiền, giao, hoàn tất, huỷ); mỗi lần đổi bắn ORDER_STATUS_CHANGE. */
+    @PostMapping("/orders/{orderId}/status")
+    public OrderModels.Order changeOrderStatus(@PathVariable String orderId, @Valid @RequestBody StatusRequest body) {
+        return orders.changeStatus(orderId, body.status());
+    }
+
+    @GetMapping("/orders")
+    public List<OrderModels.Order> orders() {
+        return orders.all();
+    }
+
+    /** Xóa hội thoại, token, webhook đã đăng ký, sản phẩm, đơn, log giao webhook, log API của /ui và tắt mọi fault. */
     @PostMapping("/reset")
     public Map<String, Object> reset() {
         cs.clear();
@@ -118,6 +148,7 @@ public class SimControlController {
         webhooks.clear();
         faults.reset();
         products.clear();
+        orders.clear();
         apiCalls.clear();
         return Map.of("reset", true);
     }

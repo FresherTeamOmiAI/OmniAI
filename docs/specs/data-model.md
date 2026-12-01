@@ -29,6 +29,7 @@ DB: PostgreSQL 16 + pgvector (image `pgvector/pgvector:pg16`). Schema do **Flywa
 | `V18__product_channel_sync.sql` | T-49.1: bảng `product_channel_sync` (hàng đợi + trạng thái đồng bộ sản phẩm ra từng sàn, decisions #42). Owner: TuTM |
 | `V19__product_channel_sync_aspect.sql` | T-50.2: thêm cột `aspect` (`PRODUCT | PRICE | STOCK`) vào `product_channel_sync`, khoá chính thành (`product_id`, `channel_code`, `aspect`). Số V16 để trống cho PR #273. Owner: TuTM |
 | `V20__skin_profile.sql` | T-19.3: bảng `skin_profile`, `skin_profile_concern`, `skin_profile_allergy` (hồ sơ da, US-19, decisions #48). Owner: LucVT |
+| `V25__marketplace_order.sql` | T-51.3: `customer_order` nhận trạng thái gốc của TikTok Shop và Shopee (CHECK mở rộng, web vẫn `DEMO`), đơn sàn bắt buộc `external_order_id`, thêm `channel_updated_at` (update_time của sàn) và `updated_at`; `customer_order_item.product_id` bỏ NOT NULL, `quantity` chỉ CHECK ≥ 1 (giới hạn 10 của web ở `OrderService`). US-51, decisions #56. Owner: TuTM |
 | `V24__normalize_inci.sql` | T-27.4: bảng `ingredient_alias` (tên gốc viết thường -> tên chuẩn EU/ASEAN, NULL = rác) và chuyển dữ liệu **tại chỗ**: đổi `product_ingredient` sang tên chuẩn, bỏ rác và trùng, đánh lại `position`, xoá tên cũ không dùng, sửa cách viết hoa, gắn lại `active_group`. **Sinh tự động** bởi `tools/catalog/normalize_inci.py`. US-27, decisions #54. Owner: LucVT |
 | `V25__stock_deduction.sql` | T-51.4: `stock_order` (PK `channel_code`, `external_order_id`; `status` `DEDUCTED`/`RESTORED`) chống trừ tồn 2 lần cho cùng đơn sàn, `stock_order_line` (số khách đặt `requested`, số đã trừ `deducted`) để huỷ đơn cộng lại. US-51, decisions #55. Owner: LucVT |
 | `V23__promotion.sql` | T-33.1: bảng `promotion` (voucher, flash sale theo kênh), `promotion_item` (giá sale theo SKU), `price_history` (lịch sử giá niêm yết, chép sẵn giá hiện có làm mốc đầu). US-33, decisions #53. Owner: LucVT |
@@ -77,11 +78,13 @@ DB: PostgreSQL 16 + pgvector (image `pgvector/pgvector:pg16`). Schema do **Flywa
 - `channel_code` FK `sales_channel`; `external_order_id` (mã đơn sàn, web = NULL), unique (`channel_code`, `external_order_id`); `customer_id` FK `customer`, NULL ở S2 vì đặt không cần đăng nhập (G-04).
 - `buyer_external_id` (V22): người mua phía sàn (Shopee `buyer_user_id`, TikTok `user_id`); đơn WEB phải NULL (CHECK `ck_customer_order_buyer`).
 - **Sở hữu đơn (decisions #52):** đơn WEB thuộc `customer_id`. Đơn sàn để `customer_id` NULL, thuộc khách C khi `channel_identity (channel = channel_code, external_id = buyer_external_id)` đang gắn với C, tra lúc đọc (`CustomerOrderRepository.findHistoryIds`). Liên kết muộn vẫn thấy đơn cũ, gỡ liên kết thì đơn ẩn ngay.
-- `status` CHECK chỉ `DEMO` (đơn web thử nghiệm: không thanh toán, không giao, **không trừ `stock`**). US-51 mở rộng CHECK và có trừ tồn kho. `total_amount` >= 0, `created_at`.
+- `status`: `DEMO` cho đơn web thử nghiệm (không thanh toán, không giao, **không trừ `stock`**). Đơn sàn (V25, T-51.3) giữ **trạng thái gốc của sàn**: TikTok `UNPAID, ON_HOLD, AWAITING_SHIPMENT, PARTIALLY_SHIPPING, AWAITING_COLLECTION, IN_TRANSIT, DELIVERED, COMPLETED, CANCELLED`; Shopee `UNPAID, READY_TO_SHIP, PROCESSED, RETRY_SHIP, SHIPPED, TO_CONFIRM_RECEIVE, IN_CANCEL, CANCELLED, TO_RETURN, COMPLETED, INVOICE_PENDING`. Đơn sàn bắt buộc `external_order_id` (CHECK `ck_customer_order_external`). `total_amount` >= 0, `created_at` (= `create_time` của sàn với đơn sàn).
+- `channel_updated_at` (V25): `update_time` của sàn lần ghi gần nhất; dữ liệu cũ hơn bị bỏ qua (webhook sai thứ tự). `updated_at`: lần hub ghi cuối. Đơn web: NULL.
+- Trừ tồn kho khi đơn sàn về là T-51.4 (LucVT), nghe `order.MarketplaceOrderEvents`.
 
-**customer_order_item** (`@ElementCollection` `OrderItem` của `CustomerOrder`): PK (`order_id`, `line_no` từ 1), FK `order_id` CASCADE, `product_id` FK `product`, unique (`order_id`, `product_id`).
+**customer_order_item** (`@ElementCollection` `OrderItem` của `CustomerOrder`): PK (`order_id`, `line_no` từ 1), FK `order_id` CASCADE, `product_id` FK `product` (NULL được từ V25: đơn sàn có SKU hub không có), unique (`order_id`, `product_id`). Đơn sàn: 1 dòng mỗi SKU (TikTok tách mỗi đơn vị thành 1 line item, connector gộp lại).
 - **Chụp lại lúc đặt:** `sku`, `product_name`, `unit_price` (giá web từ `product_channel`). Sản phẩm đổi giá/tên sau này thì đơn cũ không đổi.
-- `quantity` CHECK 1..10; `line_total` CHECK = `unit_price * quantity`.
+- `quantity` CHECK ≥ 1 (V25; đơn web tối đa 10 kiểm ở `OrderService`); `line_total` CHECK = `unit_price * quantity`.
 
 **customer** (`customer/Customer.java`): khách hợp nhất. `display_name`, `email` unique, `phone` unique, `created_at`.
 

@@ -32,6 +32,7 @@ public class HttpTiktokShopClient implements TiktokShopClient {
     static final String UPDATE_INVENTORY = "/product/202309/products/%s/inventory/update";
     static final String ACTIVATE = "/product/202309/products/activate";
     static final String DEACTIVATE = "/product/202309/products/deactivate";
+    static final String ORDER_DETAIL = "/order/202507/orders";
     /** Giới hạn page_size theo docv2. */
     static final int CONVERSATIONS_PAGE = 20;
     static final int MESSAGES_PAGE = 10;
@@ -79,6 +80,14 @@ public class HttpTiktokShopClient implements TiktokShopClient {
                     params, null, c.getAccessToken(), c.getShopCipher(), ConversationsPage.class));
             return new Page<>(page.conversations(), page.nextPageToken());
         });
+    }
+
+    @Override
+    public List<TiktokModels.Order> getOrders(String shopId, List<String> orderIds) {
+        Map<String, String> params = Map.of("ids", String.join(",", orderIds));
+        TiktokModels.OrderList list = tokens.withCredential(shopId, c -> api.call(HttpMethod.GET, ORDER_DETAIL, params,
+                null, c.getAccessToken(), c.getShopCipher(), TiktokModels.OrderList.class));
+        return list == null || list.orders() == null ? List.of() : list.orders();
     }
 
     @Override

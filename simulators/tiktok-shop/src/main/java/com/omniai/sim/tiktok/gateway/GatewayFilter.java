@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 
 /**
- * Cổng chung cho các API mở (/authorization, /event, /customer_service, /product), làm đúng thứ tự sàn kiểm:
+ * Cổng chung cho các API mở (/authorization, /event, /customer_service, /product, /order), làm đúng thứ tự sàn kiểm:
  * rate limit → app_key, timestamp, sign → access token → scope → shop_cipher.
  * Token, OAuth và /sim/* không đi qua cổng này.
  */
@@ -163,6 +163,7 @@ public class GatewayFilter extends OncePerRequestFilter {
                     || path.equals(IMAGE_UPLOAD_PATH);
             return basic ? "seller.product.basic" : "seller.product.write";
         }
+        if (path.startsWith("/order/")) return "seller.order.info";
         if (path.startsWith("/customer_service/")) return "seller.customer_service";
         if (path.startsWith("/event/") || path.startsWith("/authorization/")) return "seller.authorization.info";
         return null;
