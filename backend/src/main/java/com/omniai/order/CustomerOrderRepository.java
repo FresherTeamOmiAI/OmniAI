@@ -1,6 +1,7 @@
 package com.omniai.order;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -8,7 +9,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Long> {
+public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Long>,
+        JpaSpecificationExecutor<CustomerOrder> {
 
     /**
      * Id đơn của khách ở mọi kênh, mới nhất trước (T-23.1, decisions #52). Đơn WEB khớp {@code customer_id}; đơn sàn
