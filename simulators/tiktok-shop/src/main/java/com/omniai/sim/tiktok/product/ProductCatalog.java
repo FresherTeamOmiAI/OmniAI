@@ -142,6 +142,59 @@ public class ProductCatalog {
         }
     }
 
+    /** Sản phẩm + SKU mang {@code seller_sku} (mã SKU của hub). Dùng khi giả lập buyer đặt đơn (US-51). */
+    public record SkuHit(StoredProduct product, StoredSku sku) {
+    }
+
+    public Optional<SkuHit> findBySellerSku(String sellerSku) {
+        for (StoredProduct p : products.values()) {
+            for (StoredSku s : p.skus()) {
+                if (s.sellerSku() != null && s.sellerSku().equalsIgnoreCase(sellerSku)) {
+                    return Optional.of(new SkuHit(p, s));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Sàn giữ hàng khi buyer đặt đơn: trừ {@code quantity} khỏi tồn của SKU. Không đủ hàng thì từ chối
+     * (sàn thật không cho đặt quá tồn). Trả SKU sau khi trừ.
+     */
+    public synchronized StoredSku reserve(String productId, String skuId, int quantity) {
+        StoredProduct p = existing(productId, TiktokErrorCode.PRODUCT_NOT_EXIST);
+        List<StoredSku> updated = new ArrayList<>(p.skus());
+        int i = indexOf(updated, skuId);
+        StoredSku old = updated.get(i);
+        if (quantity <= 0 || old.quantity() < quantity) {
+            throw new IllegalArgumentException("SKU " + old.sellerSku() + " chỉ còn " + old.quantity() + ", không đặt được "
+                    + quantity);
+        }
+        StoredSku now = new StoredSku(old.id(), old.sellerSku(), old.priceAmount(), old.currency(), old.warehouseId(),
+                old.quantity() - quantity);
+        updated.set(i, now);
+        products.put(productId, withSkus(p, updated));
+        return now;
+    }
+
+    /** Đơn bị huỷ thì sàn trả hàng đã giữ về tồn. SKU đã bị xoá thì bỏ qua. */
+    public synchronized void release(String productId, String skuId, int quantity) {
+        StoredProduct p = products.get(productId);
+        if (p == null || quantity <= 0) {
+            return;
+        }
+        List<StoredSku> updated = new ArrayList<>(p.skus());
+        for (int i = 0; i < updated.size(); i++) {
+            StoredSku old = updated.get(i);
+            if (old.id().equals(skuId)) {
+                updated.set(i, new StoredSku(old.id(), old.sellerSku(), old.priceAmount(), old.currency(),
+                        old.warehouseId(), old.quantity() + quantity));
+                products.put(productId, withSkus(p, updated));
+                return;
+            }
+        }
+    }
+
     public Optional<StoredProduct> get(String productId) {
         return Optional.ofNullable(products.get(productId));
     }
