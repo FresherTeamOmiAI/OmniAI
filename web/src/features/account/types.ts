@@ -48,6 +48,7 @@ export interface LinkedView {
 }
 
 export type LinkErrorCode = 'link_code_invalid' | 'link_code_expired' | 'link_locked' | 'identity_already_linked'
+  | 'order_claim_invalid' | 'order_lookup_unavailable'
 
 export interface LinkProblem extends ProblemDetail {
   code?: LinkErrorCode

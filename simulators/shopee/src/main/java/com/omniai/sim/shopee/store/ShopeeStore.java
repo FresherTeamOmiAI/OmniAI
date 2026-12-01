@@ -50,8 +50,13 @@ public class ShopeeStore {
     public record OrderLine(long itemId, String itemSku, String itemName, int quantity, long price, String modelName, String modelSku) {
     }
 
+    /** Người mua và người nhận (V4, US-26). {@code buyerUserId} = 0 khi không có. */
+    public record Buyer(long buyerUserId, String buyerUsername, String recipientName, String recipientPhone) {
+        public static final Buyer NONE = new Buyer(0, "", "", "");
+    }
+
     public record Order(String orderSn, String status, long updateTime, boolean cod, String messageToSeller,
-                        int daysToShip, long shipByDate, OrderLine line) {
+                        int daysToShip, long shipByDate, OrderLine line, Buyer buyer) {
     }
 
     public record Push(String orderSn, String callbackUrl, String rawBody, String authorization) {
@@ -146,11 +151,14 @@ public class ShopeeStore {
             jdbc.update("""
                     INSERT INTO tbl_shopee_order
                         (order_sn, shop_id, order_status, region, currency, total_amount, create_time, update_time,
-                         cod, message_to_seller, days_to_ship, ship_by_date)
-                    VALUES (?, ?, ?, 'VN', 'VND', ?, ?, ?, ?, ?, ?, ?)
+                         cod, message_to_seller, days_to_ship, ship_by_date,
+                         buyer_user_id, buyer_username, recipient_name, recipient_phone)
+                    VALUES (?, ?, ?, 'VN', 'VND', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, order.orderSn(), shopId, order.status(), line.price() * line.quantity(),
                     order.updateTime(), order.updateTime(), order.cod(), order.messageToSeller(),
-                    order.daysToShip(), order.shipByDate());
+                    order.daysToShip(), order.shipByDate(),
+                    order.buyer().buyerUserId() > 0 ? order.buyer().buyerUserId() : null, order.buyer().buyerUsername(),
+                    order.buyer().recipientName(), order.buyer().recipientPhone());
             jdbc.update("""
                     INSERT INTO tbl_shopee_order_item
                         (order_sn, item_id, item_name, item_sku, model_id, model_quantity_purchased,
@@ -171,11 +179,14 @@ public class ShopeeStore {
 
     public Optional<Order> order(String orderSn) {
         List<Order> orders = jdbc.query("""
-                SELECT order_sn, order_status, update_time, cod, message_to_seller, days_to_ship, ship_by_date
+                SELECT order_sn, order_status, update_time, cod, message_to_seller, days_to_ship, ship_by_date,
+                       buyer_user_id, buyer_username, recipient_name, recipient_phone
                 FROM tbl_shopee_order WHERE order_sn = ?
                 """, (rs, row) -> new Order(rs.getString("order_sn"), rs.getString("order_status"),
                 rs.getLong("update_time"), rs.getBoolean("cod"), rs.getString("message_to_seller"),
-                rs.getInt("days_to_ship"), rs.getLong("ship_by_date"), null), orderSn);
+                rs.getInt("days_to_ship"), rs.getLong("ship_by_date"), null,
+                new Buyer(rs.getLong("buyer_user_id"), nz(rs.getString("buyer_username")),
+                        nz(rs.getString("recipient_name")), nz(rs.getString("recipient_phone")))), orderSn);
         if (orders.isEmpty()) {
             return Optional.empty();
         }
@@ -187,7 +198,11 @@ public class ShopeeStore {
                 rs.getLong("model_original_price"), rs.getString("model_name"), rs.getString("model_sku")), orderSn);
         Order stored = orders.getFirst();
         return Optional.of(new Order(stored.orderSn(), stored.status(), stored.updateTime(), stored.cod(),
-                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), line));
+                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), line, stored.buyer()));
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
     /**

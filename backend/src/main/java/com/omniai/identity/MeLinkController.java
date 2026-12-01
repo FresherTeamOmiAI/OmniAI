@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Mã liên kết OMNI phía web (US-22, T-22.1): lấy mã (T-22.2) và xác nhận/từ chối yêu cầu liên kết (T-22.4).
+ * Mã liên kết OMNI phía web (US-22, T-22.1): lấy mã (T-22.2) và xác nhận/từ chối yêu cầu liên kết (T-22.4);
+ * liên kết bằng mã đơn sàn (US-26).
  * Nằm dưới /api/me nên cần JWT của khách; {@code customerId} = {@code sub}.
  */
 @RestController
@@ -27,10 +28,24 @@ public class MeLinkController {
             @AssertTrue(message = "Cần đồng ý xử lý dữ liệu cá nhân") Boolean consent) {
     }
 
-    private final LinkCodeService links;
+    /** US-26: mã đơn sàn + 3 số cuối SĐT nhận hàng + đồng ý. */
+    public record OrderClaimRequest(String channel, String orderId, String phoneLast3,
+            @NotNull(message = "Cần đồng ý xử lý dữ liệu cá nhân")
+            @AssertTrue(message = "Cần đồng ý xử lý dữ liệu cá nhân") Boolean consent) {
+    }
 
-    public MeLinkController(LinkCodeService links) {
+    private final LinkCodeService links;
+    private final OrderClaimService orderClaims;
+
+    public MeLinkController(LinkCodeService links, OrderClaimService orderClaims) {
         this.links = links;
+        this.orderClaims = orderClaims;
+    }
+
+    /** Liên kết bằng mã đơn (US-26, UC-10). 200 kèm kênh + người mua đã che. */
+    @PostMapping("/api/me/order-claims")
+    public LinkCodeService.Linked claimOrder(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody OrderClaimRequest request) {
+        return orderClaims.claim(customerId(jwt), request.channel(), request.orderId(), request.phoneLast3());
     }
 
     @PostMapping("/api/me/link-codes")

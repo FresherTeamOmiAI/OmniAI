@@ -61,3 +61,11 @@
 .btn-danger { background: var(--color-danger); border-color: var(--color-danger); color: #fff; }
 .btn-danger:hover:not(:disabled) { filter: brightness(.92); }
 .btn-danger:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Liên kết bằng mã đơn (/account/link, US-26) */
+.order-claim-form { display: grid; gap: var(--space-3); }
+.order-claim-form > label:not(.login-consent) { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: 600; }
+.order-claim-form .login-consent { font-size: var(--text-sm); }
+.order-claim-form .login-consent input { margin-top: 3px; }
+.order-claim-form > .btn { justify-self: start; }
+.order-claim-last3 { max-width: 8rem; font-variant-numeric: tabular-nums; letter-spacing: .2em; }

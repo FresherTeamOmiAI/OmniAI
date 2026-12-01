@@ -85,6 +85,37 @@ public final class LinkErrors {
     }
 
     /** Không có yêu cầu liên kết này của khách đang đăng nhập: 404. */
+    /** US-26: không có đơn, SĐT không khớp, hoặc đơn không có người mua. Gộp chung để không lộ đơn nào tồn tại. */
+    public static final class OrderClaimInvalid extends LinkError {
+        private final int attemptsLeft;
+
+        OrderClaimInvalid(int attemptsLeft) {
+            super("Không tìm thấy đơn hoặc số điện thoại không khớp");
+            this.attemptsLeft = attemptsLeft;
+        }
+
+        public int attemptsLeft() {
+            return attemptsLeft;
+        }
+
+        @Override
+        public String code() {
+            return "order_claim_invalid";
+        }
+    }
+
+    /** US-26: Order API của sàn lỗi hoặc kênh chưa kết nối. Không tính là 1 lần nhập sai. */
+    public static final class OrderLookupUnavailable extends LinkError {
+        public OrderLookupUnavailable(String message) {
+            super(message);
+        }
+
+        @Override
+        public String code() {
+            return "order_lookup_unavailable";
+        }
+    }
+
     public static final class LinkRequestNotFound extends RuntimeException {
         LinkRequestNotFound(long id) {
             super("Không có yêu cầu liên kết id=" + id);

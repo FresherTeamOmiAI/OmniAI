@@ -168,9 +168,12 @@ public class OpenApiController {
                 body.path("model_name").asString(""),
                 body.path("model_sku").asString(""));
         String status = body.path("status").asString("READY_TO_SHIP");
+        ShopeeStore.Buyer buyer = new ShopeeStore.Buyer(body.path("buyer_user_id").asLong(0),
+                body.path("buyer_username").asString(""), body.path("recipient_name").asString(""),
+                body.path("recipient_phone").asString("").replaceAll("[^0-9+]", ""));
         ShopeeStore.Order order = new ShopeeStore.Order(
                 orderSn, status, now, body.path("cod").asBoolean(false), body.path("message_to_seller").asString(""),
-                daysToShip, now + daysToShip * 86400L, line);
+                daysToShip, now + daysToShip * 86400L, line, buyer);
 
         ObjectNode data = json.createObjectNode();
         data.putArray("items");
@@ -348,6 +351,14 @@ public class OpenApiController {
         return store.item(itemId).orElseThrow(() -> new IllegalArgumentException("Shopee chưa nhận item " + itemId));
     }
 
+    /** {@code 0909123456} -> {@code *******456}. Rỗng thì rỗng. */
+    static String maskPhone(String phone) {
+        if (phone == null || phone.length() <= 3) {
+            return phone == null ? "" : phone;
+        }
+        return "*".repeat(phone.length() - 3) + phone.substring(phone.length() - 3);
+    }
+
     private Map<String, Object> orderBody(ShopeeStore.Order order, Set<String> optional) {
         ShopeeStore.OrderLine line = order.line();
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -363,6 +374,22 @@ public class OpenApiController {
         detail.put("ship_by_date", order.shipByDate());
         if (optional.contains("total_amount")) {
             detail.put("total_amount", line.price() * line.quantity());
+        }
+        ShopeeStore.Buyer buyer = order.buyer();
+        if (optional.contains("buyer_user_id")) {
+            detail.put("buyer_user_id", buyer.buyerUserId());
+        }
+        if (optional.contains("buyer_username")) {
+            detail.put("buyer_username", buyer.buyerUsername());
+        }
+        if (optional.contains("recipient_address")) {
+            // Shopee che SĐT người nhận; simulator giữ lại 3 số cuối để hub đối chiếu (US-26).
+            Map<String, Object> address = new LinkedHashMap<>();
+            address.put("name", buyer.recipientName());
+            address.put("phone", maskPhone(buyer.recipientPhone()));
+            address.put("region", "VN");
+            address.put("full_address", "");
+            detail.put("recipient_address", address);
         }
         if (optional.contains("item_list")) {
             Map<String, Object> item = new LinkedHashMap<>();

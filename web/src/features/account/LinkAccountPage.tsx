@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../../shared/lib/http'
 import { confirmLink, fetchLinkRequests, issueLinkCode, rejectLink } from './api'
+import { OrderClaimCard } from './OrderClaimCard'
 import { logout, useCustomerSession, type CustomerSession } from './session'
 import type { LinkChannel, LinkedView, LinkProblem, LinkRequest } from './types'
 
@@ -256,6 +257,8 @@ function LinkPanel({ session }: { session: CustomerSession }) {
           </ul>
         )}
       </section>
+
+      <OrderClaimCard token={token} onLinked={onLinked} onUnauthorized={handle401} />
     </div>
   )
 }

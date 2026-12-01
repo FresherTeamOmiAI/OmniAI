@@ -487,6 +487,13 @@
       days_to_ship: Number(f.days_to_ship.value || 0), message_to_seller: f.message_to_seller.value.trim(),
       cod: f.cod.checked, deliver: f.deliver.checked,
     };
+    // Người mua + SĐT nhận hàng (US-26: khách liên kết bằng mã đơn + 3 số cuối SĐT)
+    if (f.buyer_user_id.value) {
+      body.buyer_user_id = Number(f.buyer_user_id.value);
+      body.buyer_username = 'buyer' + f.buyer_user_id.value;
+      body.recipient_name = 'Khách ' + f.buyer_user_id.value;
+    }
+    if (f.recipient_phone.value.trim()) body.recipient_phone = f.recipient_phone.value.trim();
     try {
       const r = await api('/api/simulator/shopee/orders', { method: 'POST', body: JSON.stringify(body) });
       state.lastEmit = r;

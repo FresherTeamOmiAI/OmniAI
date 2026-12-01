@@ -583,7 +583,7 @@
       const cls = o.status === 'CANCELLED' ? 'err' : o.status === 'COMPLETED' || o.status === 'DELIVERED' ? 'ok' : 'warn';
       return `<tr>
         <td class="mono">${esc(o.id)}</td>
-        <td>${esc(o.user_id)}</td>
+        <td>${esc(o.user_id)}${o.recipient_address ? `<div class="small muted mono">${esc(o.recipient_address.phone_number)}</div>` : ''}</td>
         <td class="small">${esc(orderItems(o))}</td>
         <td>${esc(fmtVnd(o.payment.total_amount))}</td>
         <td><span class="tag ${cls}">${esc(o.status)}</span></td>

@@ -223,9 +223,13 @@ public class OrderBook {
         return "b" + Integer.toHexString(buyerUserId.hashCode()) + "@chat.seller.tiktok.com";
     }
 
-    /** Địa chỉ giả, số điện thoại đã che như sàn. */
-    private static RecipientAddress address(String buyerUserId) {
-        return new RecipientAddress("Buyer " + buyerUserId, "(+84)9***-***" + Math.floorMod(buyerUserId.hashCode(), 100),
+    /**
+     * Địa chỉ giả, số điện thoại đã che như sàn. Lộ 3 số cuối (cố định theo người mua) để hub đối chiếu khi khách
+     * liên kết bằng mã đơn + 3 số cuối SĐT (US-26).
+     */
+    static RecipientAddress address(String buyerUserId) {
+        return new RecipientAddress("Buyer " + buyerUserId,
+                "(+84)9***-**" + String.format("%03d", Math.floorMod(buyerUserId.hashCode(), 1000)),
                 "Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh", "VN");
     }
 

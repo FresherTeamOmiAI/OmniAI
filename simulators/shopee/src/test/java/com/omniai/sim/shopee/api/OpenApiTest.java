@@ -98,6 +98,34 @@ class OpenApiTest {
     }
 
     @Test
+    void orderDetailReturnsBuyerAndMaskedRecipientPhone() throws Exception {
+        MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"item_id":1,"item_sku":"LUMI-SUN-01","item_name":"Kem","quantity":1,"price":100000,
+                                 "buyer_user_id":556677,"buyer_username":"lan.nguyen","recipient_name":"Lan",
+                                 "recipient_phone":"0909 123 456"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String orderSn = json.readTree(emitted.getResponse().getContentAsString()).get("order_sn").asString();
+
+        mvc.perform(signed(get(OpenApiController.ORDER_DETAIL_PATH)
+                        .param("order_sn_list", orderSn)
+                        .param("response_optional_fields", "buyer_user_id,buyer_username,recipient_address"),
+                OpenApiController.ORDER_DETAIL_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response.order_list[0].buyer_user_id").value(556677))
+                .andExpect(jsonPath("$.response.order_list[0].buyer_username").value("lan.nguyen"))
+                .andExpect(jsonPath("$.response.order_list[0].recipient_address.phone").value("*******456"));
+        // Không xin thì không trả
+        mvc.perform(signed(get(OpenApiController.ORDER_DETAIL_PATH).param("order_sn_list", orderSn),
+                        OpenApiController.ORDER_DETAIL_PATH))
+                .andExpect(jsonPath("$.response.order_list[0].recipient_address").doesNotExist())
+                .andExpect(jsonPath("$.response.order_list[0].buyer_user_id").doesNotExist());
+    }
+
+    @Test
     void emittedOrderIsSignedAndDetailMatches() throws Exception {
         MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders")
                         .contentType(MediaType.APPLICATION_JSON)
