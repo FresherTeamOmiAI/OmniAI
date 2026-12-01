@@ -1,0 +1,53 @@
+package com.omniai.sim.tiktok.order;
+
+import java.util.List;
+
+/**
+ * DTO nhóm Orders theo docv2 (Get Order List 202309, Get Order Detail 202507; docs/channel-api/tiktok-dto.md mục
+ * Orders). Chỉ giữ các trường simulator dùng. Tiền là chuỗi số (VND không có phần lẻ), thời gian là Unix giây.
+ * TikTok không có {@code quantity} ở line item: mỗi đơn vị hàng là một line item riêng (US-51).
+ */
+public final class OrderModels {
+
+    private OrderModels() {
+    }
+
+    /** Trạng thái đơn theo docv2. */
+    public static final List<String> STATUSES = List.of("UNPAID", "ON_HOLD", "AWAITING_SHIPMENT", "PARTIALLY_SHIPPING",
+            "AWAITING_COLLECTION", "IN_TRANSIT", "DELIVERED", "COMPLETED", "CANCELLED");
+
+    public record Payment(String currency, String subTotal, String shippingFee, String sellerDiscount,
+                          String platformDiscount, String totalAmount, String originalTotalProductPrice) {
+    }
+
+    /** {@code recipient_address} không có khi đơn ở UNPAID / ON_HOLD (docv2). */
+    public record RecipientAddress(String name, String phoneNumber, String fullAddress, String regionCode) {
+    }
+
+    public record LineItem(String id, String skuId, String productId, String productName, String skuName,
+                           String sellerSku, String originalPrice, String salePrice, String currency,
+                           String displayStatus) {
+    }
+
+    public record Order(String id, String status, String userId, String buyerMessage, String buyerEmail,
+                        long createTime, Long paidTime, long updateTime, Payment payment,
+                        RecipientAddress recipientAddress, List<LineItem> lineItems) {
+    }
+
+    /** data của Get Order List. */
+    public record OrderPage(List<Order> orders, String nextPageToken, int totalCount) {
+    }
+
+    /** data của Get Order Detail. */
+    public record OrderList(List<Order> orders) {
+    }
+
+    /** Body của Get Order List (các trường lọc simulator hỗ trợ). */
+    public record SearchRequest(String orderStatus, Long createTimeGe, Long createTimeLt, Long updateTimeGe,
+                                Long updateTimeLt, String buyerUserId) {
+    }
+
+    /** data của webhook ORDER_STATUS_CHANGE (type 1). Trường theo trang Event docv2, chưa đối chiếu lại. */
+    public record OrderStatusChange(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
+    }
+}

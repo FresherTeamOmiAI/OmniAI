@@ -226,7 +226,8 @@ class DemoOrderApiTest {
                 "INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'DEMO', 0) RETURNING id", Long.class);
         String item = "INSERT INTO customer_order_item (order_id, line_no, product_id, sku, product_name, unit_price, quantity, line_total)"
                 + " VALUES (?, 1, ?, 'X', 'X', 100, ?, ?)";
-        assertThatThrownBy(() -> jdbc.update(item, orderId, ceraId, 11, 1100)).isInstanceOf(DataIntegrityViolationException.class);
+        // V25: DB chỉ còn CHECK quantity >= 1 (đơn sàn lấy đúng số sàn gửi); tối đa 10 của web kiểm ở OrderService.
+        assertThatThrownBy(() -> jdbc.update(item, orderId, ceraId, 0, 0)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
