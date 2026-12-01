@@ -21,7 +21,8 @@ import java.util.Optional;
  *       của cùng đơn tới đồng thời thì bên chậm dính unique và ném lỗi; bên gọi thử lại sẽ đi nhánh cập nhật.</li>
  *   <li>Webhook đến sai thứ tự: chỉ ghi khi {@code update_time} của sàn không cũ hơn lần ghi trước.</li>
  *   <li>Dòng đơn gắn sản phẩm hub theo SKU (kể cả SKU đang ẩn); không có thì {@code product_id} null.</li>
- *   <li>Không trừ tồn kho: việc đó của T-51.4, nghe {@link MarketplaceOrderEvents}.</li>
+ *   <li>Trừ tồn / cộng lại khi huỷ: {@link MarketplaceStockListener} (T-51.4) nghe {@link MarketplaceOrderEvents}
+ *       trong cùng transaction.</li>
  * </ul>
  */
 @Service
