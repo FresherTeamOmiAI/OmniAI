@@ -53,6 +53,7 @@ public class CustomerOrder {
     @Column(name = "customer_id")
     private Long customerId;
 
+    /** {@link #STATUS_DEMO} cho đơn web; đơn sàn giữ trạng thái gốc của sàn (V25, T-51.3). */
     @Column(nullable = false, length = 20)
     private String status;
 
@@ -61,6 +62,14 @@ public class CustomerOrder {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
+
+    /** {@code update_time} phía sàn của lần ghi gần nhất (V25). Webhook cũ hơn mốc này bị bỏ qua. Đơn web: null. */
+    @Column(name = "channel_updated_at")
+    private Instant channelUpdatedAt;
+
+    /** Lần hub ghi đơn gần nhất (V25). */
+    @Column(name = "updated_at")
+    private Instant updatedAt;
 
     /** line_no bắt đầu từ 1 theo thứ tự trong list. */
     @ElementCollection(fetch = FetchType.EAGER)

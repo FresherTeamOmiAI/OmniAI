@@ -1,6 +1,6 @@
 # TikTok Shop: bảng đối chiếu API cho simulator và đồng bộ hub ↔ kênh
 
-> Cập nhật: 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
+> Cập nhật: 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
 > DTO chi tiết từng API (request, response, mã lỗi): [tiktok-dto.md](tiktok-dto.md), sinh bằng `tools/channel-api/extract_tiktok_dto.py`.
 
 ## 1. Nguồn và độ tin cậy
@@ -96,6 +96,7 @@ Scope cần cấp: `seller.authorization.info`, `seller.customer_service`; từ 
 - Đăng ký theo `event_type` (Event API). Có 17 loại, xem [tiktok-dto.md](tiktok-dto.md#update-shop-webhook).
 - **Envelope (chưa đối chiếu):** `{type: int, tts_notification_id: string, shop_id: string, timestamp: int (giây), data: object}`.
   - Mã `type` mà hub dùng: 1 ORDER_STATUS_CHANGE, 6 SELLER_DEAUTHORIZATION, 7 UPCOMING_AUTHORIZATION_EXPIRATION, 13 NEW_CONVERSATION, 14 NEW_MESSAGE.
+  - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #56).
   - `data` của NEW_MESSAGE: `{message_id, conversation_id, type, content (chuỗi JSON), create_time, is_visible, index, sender{im_user_id, role}}`, cùng dạng với message trong Get Conversation Messages.
 - **Chữ ký (chưa đối chiếu):** header `Authorization` = hex(`HMAC-SHA256(key = app_secret, msg = app_key + raw_body)`).
   - Hub kiểm trên **body thô**, so bằng thời gian hằng (`MessageDigest.isEqual`). Sai thì trả 401.
@@ -141,8 +142,8 @@ Cột "Sim S2": ✅ = simulator có code (S2; Products ở S4, US-50: Edit chưa
 | Products | Activate / Deactivate / Delete / Recover | `POST /product/202309/products/activate`, `/deactivate`, `DELETE /product/202309/products`, `POST .../recover` | seller.product.basic/delete | Đi: ẩn/hiện | ✅ (S4) | 49 |
 | Products | Get Categories / Category Attributes / Category Rules / Brands / Recommend Category | `GET /product/202309/categories...`, `GET /product/202309/brands`, `POST /product/202309/categories/recommend` | seller.product.basic | | | 49 |
 | Products | Upload Product Image | `POST /product/202309/images/upload` | seller.product.basic | Đi: ảnh | ✅ (S4) | 47, 49 |
-| Orders | Get Order List | `POST /order/202309/orders/search` | seller.order.info | Về: đơn hàng | | 51 |
-| Orders | Get Order Detail | `GET /order/202507/orders?ids=` | seller.order.info | Về | | 51 |
+| Orders | Get Order List | `POST /order/202309/orders/search` | seller.order.info | Về: đơn hàng | ✅ (S5, sim; hub chưa gọi) | 51 |
+| Orders | Get Order Detail | `GET /order/202507/orders?ids=` | seller.order.info | Về | ✅ (S5) | 51 |
 | Orders | Get Order Price Details | `GET /order/202407/orders/{id}/price_detail` | seller.order.info | Về | | 51 |
 | Promotion | Create / Update / Get / Search Activity | `/promotion/202309/activities...` | seller.promotion.write/info | Đi: khuyến mãi | | 52 |
 | Promotion | Update / Remove Activity Products, Deactivate, Republish | `PUT`/`DELETE .../activities/{id}/products`, `POST .../deactivate`, `POST /promotion/202607/.../republish` | seller.promotion.write | Đi | | 52 |

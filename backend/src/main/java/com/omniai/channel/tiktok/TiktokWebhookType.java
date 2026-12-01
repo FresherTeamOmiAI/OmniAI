@@ -14,7 +14,8 @@ public final class TiktokWebhookType {
 
     /** event_type hub đăng ký qua Update Shop Webhook sau khi seller ủy quyền. */
     public static final java.util.List<String> SUBSCRIBED_EVENTS = java.util.List.of(
-            "NEW_MESSAGE", "NEW_CONVERSATION", "SELLER_DEAUTHORIZATION", "UPCOMING_AUTHORIZATION_EXPIRATION");
+            "NEW_MESSAGE", "NEW_CONVERSATION", "SELLER_DEAUTHORIZATION", "UPCOMING_AUTHORIZATION_EXPIRATION",
+            "ORDER_STATUS_CHANGE");
 
     private TiktokWebhookType() {
     }

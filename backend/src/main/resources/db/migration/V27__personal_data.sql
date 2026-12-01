@@ -16,7 +16,7 @@ CREATE TABLE consent_log (
 
 CREATE INDEX ix_consent_log_subject ON consent_log (subject_ref, occurred_at);
 
--- Consent đã có trước V26: đăng nhập web (PERSONAL_DATA), liên kết kênh sàn (CHANNEL_LINK), hồ sơ da (HEALTH_DATA).
+-- Consent đã có trước V27: đăng nhập web (PERSONAL_DATA), liên kết kênh sàn (CHANNEL_LINK), hồ sơ da (HEALTH_DATA).
 INSERT INTO consent_log (subject_ref, consent_type, action, occurred_at)
 SELECT c.privacy_ref, CASE WHEN ci.channel = 'WEB' THEN 'PERSONAL_DATA' ELSE 'CHANNEL_LINK' END, 'GRANTED', ci.consent_at
 FROM channel_identity ci JOIN customer c ON c.id = ci.customer_id
