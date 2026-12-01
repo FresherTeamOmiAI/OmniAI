@@ -59,3 +59,40 @@ export interface AuthProblem extends ProblemDetail {
   attemptsLeft?: number
   retryAfterSeconds?: number
 }
+
+// Dữ liệu cá nhân (US-30, T-30.1): khớp com.omniai.privacy.PersonalDataService, api-contracts.md mục "Dữ liệu cá nhân".
+
+export type ConsentType = 'PERSONAL_DATA' | 'CHANNEL_LINK' | 'HEALTH_DATA'
+
+export interface ConsentEntry {
+  type: ConsentType
+  action: 'GRANTED' | 'WITHDRAWN'
+  at: string
+}
+
+export interface IdentityData {
+  id: number
+  channel: 'WEB' | LinkChannel
+  externalId: string
+  linkedBy: string | null
+  consentAt: string | null
+  createdAt: string
+  /** false với danh tính WEB: đó là tài khoản, muốn gỡ thì xoá tài khoản. */
+  unlinkable: boolean
+}
+
+export interface PersonalDataOverview {
+  customer: { id: number; email: string; displayName: string | null; phone: string | null; createdAt: string }
+  identities: IdentityData[]
+  hasSkinProfile: boolean
+  conversations: number
+  messages: number
+  orders: number
+  consents: ConsentEntry[]
+}
+
+export interface ErasedView {
+  conversations: number
+  ordersAnonymized: number
+  identities: number
+}

@@ -1,5 +1,7 @@
 import { postJson, requestJson } from '../../shared/lib/http'
-import type { CustomerView, LinkCodeIssued, LinkedView, LinkRequest, LoginView, OtpIssued } from './types'
+import type {
+  CustomerView, ErasedView, LinkCodeIssued, LinkedView, LinkRequest, LoginView, OtpIssued, PersonalDataOverview,
+} from './types'
 
 /** Gửi OTP 6 số tới email (US-13). Form bắt buộc tick đồng ý xử lý dữ liệu cá nhân nên luôn gửi consent=true. */
 export function requestOtp(email: string): Promise<OtpIssued> {
@@ -33,4 +35,29 @@ export function confirmLink(token: string, id: number): Promise<LinkedView> {
 
 export function rejectLink(token: string, id: number): Promise<void> {
   return requestJson(`/api/me/link-requests/${id}/reject`, { method: 'POST', headers: bearer(token) })
+}
+
+// Dữ liệu cá nhân (US-30, UC-12)
+
+export function fetchPersonalData(token: string): Promise<PersonalDataOverview> {
+  return requestJson('/api/me/data', { headers: bearer(token) })
+}
+
+/** Toàn bộ dữ liệu dạng JSON để khách lưu về máy. */
+export function exportPersonalData(token: string): Promise<unknown> {
+  return requestJson('/api/me/data/export', { headers: bearer(token) })
+}
+
+export function unlinkIdentity(token: string, id: number): Promise<void> {
+  return requestJson(`/api/me/identities/${id}`, { method: 'DELETE', headers: bearer(token) })
+}
+
+/** Xoá hồ sơ da = rút đồng ý lưu dữ liệu sức khoẻ (US-19 API, log consent ở US-30). */
+export function deleteSkinProfile(token: string): Promise<void> {
+  return requestJson('/api/me/profile', { method: 'DELETE', headers: bearer(token) })
+}
+
+/** Bước 2 của xoá tài khoản: gõ lại email. */
+export function erasePersonalData(token: string, confirmEmail: string): Promise<ErasedView> {
+  return requestJson('/api/me/data/erase', { method: 'POST', headers: bearer(token), body: { confirmEmail } })
 }

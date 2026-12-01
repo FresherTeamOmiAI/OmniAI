@@ -7,7 +7,7 @@ import java.util.List;
 public record SkinProfileView(Long customerId, String skinType, List<String> skinConcerns, List<String> allergies,
                               boolean pregnant, SkinProfile.Source source, Instant healthConsentAt, Instant updatedAt) {
 
-    static SkinProfileView of(SkinProfile p) {
+    public static SkinProfileView of(SkinProfile p) {
         return new SkinProfileView(p.getCustomerId(), p.getSkinType(), List.copyOf(p.getSkinConcerns()),
                 List.copyOf(p.getAllergies()), p.isPregnant(), p.getSource(), p.getHealthConsentAt(), p.getUpdatedAt());
     }
