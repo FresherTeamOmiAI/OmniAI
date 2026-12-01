@@ -11,6 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -64,18 +65,32 @@ public class ShopeeApiClient {
 
     /** POST có ký. Trả {@code response} của envelope; lỗi thì ném {@link ShopeeApiException}. */
     public JsonNode post(String path, Object body) {
+        return call(path, Map.of(), body);
+    }
+
+    /** GET có ký (vd. {@code v2.order.get_order_detail}, T-51.3). {@code params} là query ngoài phần ký. */
+    public JsonNode get(String path, Map<String, String> params) {
+        return call(path, params, null);
+    }
+
+    private JsonNode call(String path, Map<String, String> params, Object body) {
         long timestamp = clock.instant().getEpochSecond();
         String partnerId = Long.toString(props.getPartnerId());
         String shopId = Long.toString(props.getShopId());
         String sign = ShopeeSign.api(partnerId, path, timestamp, props.getAccessToken(), shopId, props.getPartnerKey());
-        var uri = UriComponentsBuilder.fromUriString(props.getApiBaseUrl()).path(path)
+        var builder = UriComponentsBuilder.fromUriString(props.getApiBaseUrl()).path(path)
                 .queryParam("partner_id", partnerId).queryParam("timestamp", timestamp)
                 .queryParam("access_token", props.getAccessToken()).queryParam("shop_id", shopId)
-                .queryParam("sign", sign).encode().build().toUri();
+                .queryParam("sign", sign);
+        params.forEach(builder::queryParam);
+        var uri = builder.encode().build().toUri();
         String raw;
         try {
-            raw = http.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(json.writeValueAsString(body))
-                    .exchange((request, response) -> {
+            var request = body == null
+                    ? http.get().uri(uri)
+                    : http.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(json.writeValueAsString(body));
+            raw = request
+                    .exchange((req, response) -> {
                         int status = response.getStatusCode().value();
                         String text = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
                         if (status >= 500) {

@@ -6,6 +6,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Long> {
 
@@ -25,6 +26,8 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Lo
             ORDER BY o.created_at DESC, o.id DESC
             LIMIT :limit""")
     List<Long> findHistoryIds(@Param("customerId") long customerId, @Param("limit") int limit);
+
+    Optional<CustomerOrder> findByChannelCodeAndExternalOrderId(String channelCode, String externalOrderId);
 
     /** Đơn kèm các dòng sản phẩm trong 1 câu (tránh mỗi đơn 1 câu đọc dòng). Không giữ thứ tự của {@code ids}. */
     @Query("SELECT DISTINCT o FROM CustomerOrder o LEFT JOIN FETCH o.items WHERE o.id IN :ids")

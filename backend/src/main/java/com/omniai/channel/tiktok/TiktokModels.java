@@ -112,6 +112,27 @@ public final class TiktokModels {
     public record SendMessageResponse(String messageId) {
     }
 
+    // ---------- Orders (docv2 Get Order Detail 202507, US-51) ----------
+
+    public record OrderPayment(String currency, String subTotal, String totalAmount) {
+    }
+
+    /** TikTok không có quantity: mỗi đơn vị hàng là 1 line item. */
+    public record OrderLineItem(String id, String skuId, String productId, String productName, String sellerSku,
+                                String salePrice, String originalPrice, String currency) {
+    }
+
+    public record Order(String id, String status, String userId, long createTime, long updateTime,
+                        OrderPayment payment, List<OrderLineItem> lineItems) {
+    }
+
+    public record OrderList(List<Order> orders) {
+    }
+
+    /** data của webhook ORDER_STATUS_CHANGE (type 1). Hub chỉ dùng order_id rồi gọi Get Order Detail. */
+    public record OrderStatusChangeEvent(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
+    }
+
     // ---------- Webhook (chưa đối chiếu) ----------
 
     public record WebhookEnvelope(int type, String ttsNotificationId, String shopId, long timestamp, JsonNode data) {
