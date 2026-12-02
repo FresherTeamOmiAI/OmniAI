@@ -5,6 +5,7 @@ import { ShopeeProductPage, TiktokProductPage } from '../features/marketplace'
 import { PolicyPlaygroundPage } from '../features/policy-playground'
 import { ProductAdminPage } from '../features/product-admin'
 import { PromotionAdminPage } from '../features/promotion-admin'
+import { OrderAdminPage } from '../features/order-admin'
 import { ProductDetailPage, StorePage } from '../features/store'
 import { ShopLayout } from './ShopLayout'
 
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="account/data" element={<PersonalDataPage />} />
           <Route path="admin/products" element={<ProductAdminPage />} />
           <Route path="admin/promotions" element={<PromotionAdminPage />} />
+          <Route path="admin/orders" element={<OrderAdminPage />} />
           <Route path="admin/conversations" element={<ConversationInboxPage />} />
           <Route path="admin/policy" element={<PolicyPlaygroundPage />} />
           <Route path="*" element={<NotFoundPage />} />

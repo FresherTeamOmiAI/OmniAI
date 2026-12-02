@@ -109,4 +109,36 @@ public class StockService {
         }
         return new Result(false, deducted, unknown, oversold);
     }
+
+    /**
+     * Đơn sàn bị huỷ: cộng lại đúng số đã trừ (kể cả đơn bán vượt chỉ trừ một phần), đúng 1 lần (DEDUCTED -> RESTORED).
+     * Đơn chưa từng trừ hoặc đã cộng lại thì không làm gì. Phát {@link ProductChanged} để đẩy tồn mới ra các sàn.
+     *
+     * @return số sản phẩm được cộng lại tồn
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public int restoreMarketplaceOrder(String channel, String externalOrderId) {
+        int marked = jdbc.update("UPDATE stock_order SET status = 'RESTORED' WHERE channel_code = ? "
+                + "AND external_order_id = ? AND status = 'DEDUCTED'", channel, externalOrderId);
+        if (marked == 0) {
+            return 0;
+        }
+        Map<Long, Integer> back = new TreeMap<>();
+        jdbc.query("SELECT product_id, deducted FROM stock_order_line WHERE channel_code = ? AND external_order_id = ? "
+                + "AND deducted > 0", rs -> {
+            back.put(rs.getLong(1), rs.getInt(2));
+        }, channel, externalOrderId);
+        for (Map.Entry<Long, Integer> e : back.entrySet()) {
+            Product p = em.find(Product.class, e.getKey());
+            if (p == null) {
+                continue;
+            }
+            em.refresh(p, LockModeType.PESSIMISTIC_WRITE);
+            p.setStock(p.getStock() + e.getValue());
+            em.flush();
+            events.publishEvent(new ProductChanged(e.getKey()));
+        }
+        log.info("Đơn {} {} huỷ: cộng lại tồn {} sản phẩm", channel, externalOrderId, back.size());
+        return back.size();
+    }
 }
