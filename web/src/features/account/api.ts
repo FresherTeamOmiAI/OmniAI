@@ -1,6 +1,6 @@
 import { postJson, requestJson } from '../../shared/lib/http'
 import type {
-  CustomerView, ErasedView, LinkCodeIssued, LinkedView, LinkRequest, LoginView, OtpIssued, PersonalDataOverview,
+  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LoginView, OtpIssued, PersonalDataOverview,
 } from './types'
 
 /** Gửi OTP 6 số tới email (US-13). Form bắt buộc tick đồng ý xử lý dữ liệu cá nhân nên luôn gửi consent=true. */
@@ -26,6 +26,13 @@ export function issueLinkCode(token: string): Promise<LinkCodeIssued> {
 /** Danh tính sàn đã gõ mã, đang chờ khách xác nhận (T-22.4). */
 export function fetchLinkRequests(token: string): Promise<LinkRequest[]> {
   return requestJson('/api/me/link-requests', { headers: bearer(token) })
+}
+
+/** Liên kết bằng mã đơn sàn + 3 số cuối SĐT (US-26). Chỉ gọi khi khách đã tick đồng ý nên luôn gửi consent=true. */
+export function claimOrder(token: string, channel: LinkChannel, orderId: string, phoneLast3: string): Promise<LinkedView> {
+  return requestJson('/api/me/order-claims', {
+    method: 'POST', headers: bearer(token), body: { channel, orderId, phoneLast3, consent: true },
+  })
 }
 
 /** Chỉ gọi khi khách đã tick đồng ý trên trang nên luôn gửi consent=true. */

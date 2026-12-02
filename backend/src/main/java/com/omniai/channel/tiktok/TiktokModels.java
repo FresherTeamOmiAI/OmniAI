@@ -122,8 +122,17 @@ public final class TiktokModels {
                                 String salePrice, String originalPrice, String currency) {
     }
 
+    /** {@code recipient_address}: SĐT đã che, vd. {@code (+84)9***-**456}. Không có khi đơn UNPAID / ON_HOLD. */
+    public record RecipientAddress(String name, String phoneNumber, String fullAddress, String regionCode) {
+    }
+
     public record Order(String id, String status, String userId, long createTime, long updateTime,
-                        OrderPayment payment, List<OrderLineItem> lineItems) {
+                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+
+        public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
+                     List<OrderLineItem> lineItems) {
+            this(id, status, userId, createTime, updateTime, payment, lineItems, null);
+        }
     }
 
     public record OrderList(List<Order> orders) {
