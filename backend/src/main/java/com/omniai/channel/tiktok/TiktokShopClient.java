@@ -47,6 +47,32 @@ public interface TiktokShopClient {
     /** Update Inventory (202309), 1 kho. */
     void updateInventory(String shopId, String productId, String skuId, String warehouseId, int quantity);
 
+    // ---------- Promotion (US-52) ----------
+
+    default TiktokModels.ActivityResult createActivity(String shopId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("createActivity");
+    }
+
+    default TiktokModels.ActivityResult updateActivity(String shopId, String activityId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("updateActivity");
+    }
+
+    default TiktokModels.Activity getActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("getActivity");
+    }
+
+    default void updateActivityProducts(String shopId, String activityId, TiktokModels.ActivityProductsBody body) {
+        throw new UnsupportedOperationException("updateActivityProducts");
+    }
+
+    default void removeActivityProducts(String shopId, String activityId, TiktokModels.RemoveActivityProductsBody body) {
+        throw new UnsupportedOperationException("removeActivityProducts");
+    }
+
+    default void deactivateActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("deactivateActivity");
+    }
+
     /** Get Product (202309), để đọc trạng thái duyệt và lý do từ chối (US-54). */
     default TiktokModels.ProductDetail getProduct(String shopId, String productId) {
         throw new UnsupportedOperationException("getProduct");
@@ -61,6 +87,16 @@ public interface TiktokShopClient {
     }
 
     // ---------- Orders (US-51) ----------
+
+    /** Ship Package (Fulfillment 202309): shop xác nhận giao package, bên vận chuyển đến lấy (PICKUP). */
+    default void shipPackage(String shopId, String packageId) {
+        throw new UnsupportedOperationException("shipPackage");
+    }
+
+    /** Cancel Order (Return &amp; Refund 202309, chưa đối chiếu docv2): seller huỷ đơn. */
+    default TiktokModels.CancelOrderResult cancelOrder(String shopId, String orderId, String cancelReason) {
+        throw new UnsupportedOperationException("cancelOrder");
+    }
 
     /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */
     default List<TiktokModels.Order> getOrders(String shopId, List<String> orderIds) {

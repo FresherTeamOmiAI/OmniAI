@@ -3,6 +3,8 @@ package com.omniai.sim.tiktok.control;
 import com.omniai.sim.tiktok.order.OrderBook;
 import com.omniai.sim.tiktok.order.OrderModels;
 import com.omniai.sim.tiktok.product.ProductCatalog;
+import com.omniai.sim.tiktok.promotion.PromotionBook;
+import com.omniai.sim.tiktok.promotion.PromotionModels;
 import com.omniai.sim.tiktok.product.ProductModels;
 
 import com.omniai.sim.tiktok.auth.TokenStore;
@@ -48,10 +50,11 @@ public class SimControlController {
     private final ProductCatalog products;
     private final ApiCallLog apiCalls;
     private final OrderBook orders;
+    private final PromotionBook promotions;
 
     public SimControlController(CustomerService cs, WebhookDispatcher webhooks, WebhookRegistry registry,
                                 TokenStore tokens, Faults faults, ProductCatalog products, ApiCallLog apiCalls,
-                                OrderBook orders) {
+                                OrderBook orders, PromotionBook promotions) {
         this.cs = cs;
         this.webhooks = webhooks;
         this.registry = registry;
@@ -60,6 +63,7 @@ public class SimControlController {
         this.products = products;
         this.apiCalls = apiCalls;
         this.orders = orders;
+        this.promotions = promotions;
     }
 
     /** wait_ms > 0: chờ shop trả lời trong hội thoại đó tối đa wait_ms (bench dùng để đo độ trễ đầu-cuối). */
@@ -139,6 +143,12 @@ public class SimControlController {
         return orders.all();
     }
 
+    /** Khuyến mãi hub đã tạo trên sàn (T-52.3), mới trước, kèm giá theo SKU và trạng thái tính theo giờ. */
+    @GetMapping("/promotions")
+    public List<PromotionModels.Activity> promotions() {
+        return promotions.all();
+    }
+
     /** Xóa hội thoại, token, webhook đã đăng ký, sản phẩm, đơn, log giao webhook, log API của /ui và tắt mọi fault. */
     @PostMapping("/reset")
     public Map<String, Object> reset() {
@@ -149,6 +159,7 @@ public class SimControlController {
         faults.reset();
         products.clear();
         orders.clear();
+        promotions.clear();
         apiCalls.clear();
         return Map.of("reset", true);
     }

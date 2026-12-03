@@ -29,9 +29,25 @@ public final class OrderModels {
                            String displayStatus) {
     }
 
+    /** {@code packages[].id}: simulator tạo 1 package / đơn lúc đặt (T-53.2, Ship Package dùng id này). */
+    public record OrderPackage(String id) {
+    }
+
     public record Order(String id, String status, String userId, String buyerMessage, String buyerEmail,
                         long createTime, Long paidTime, long updateTime, Payment payment,
-                        RecipientAddress recipientAddress, List<LineItem> lineItems) {
+                        RecipientAddress recipientAddress, List<LineItem> lineItems, List<OrderPackage> packages,
+                        Long rtsTime, String cancellationInitiator, String cancelReason) {
+    }
+
+    /** Body của Ship Package (docv2 Fulfillment 202309), các trường simulator nhận. */
+    public record ShipRequest(String handoverMethod) {
+    }
+
+    /** Body của Cancel Order (Return &amp; Refund 202309). CHƯA ĐỐI CHIẾU docv2 (docs/channel-api/tiktok.md mục 7.1). */
+    public record CancelRequest(String orderId, String cancelReason) {
+    }
+
+    public record CancelResult(String cancelId, String cancelStatus) {
     }
 
     /** data của Get Order List. */

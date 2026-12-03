@@ -1,6 +1,6 @@
 # TikTok Shop: bảng đối chiếu API cho simulator và đồng bộ hub ↔ kênh
 
-> Cập nhật: 2026-12-03 · T-55.3 hub đọc đánh giá qua API riêng của simulator `GET /product/202309/reviews` (mục 7.2); 2026-12-03 · T-54.3 hub xử lý webhook PRODUCT_AUDIT_STATUS_CHANGE (type 35) và gọi Get Product (mục 5); 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
+> Cập nhật: 2026-12-03 · US-53 Ship Package (docv2) và Cancel Order (chưa đối chiếu) trên simulator, hub xác nhận / huỷ đơn; 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-03 · T-55.3 hub đọc đánh giá qua API riêng của simulator `GET /product/202309/reviews` (mục 7.2); 2026-12-03 · T-54.3 hub xử lý webhook PRODUCT_AUDIT_STATUS_CHANGE (type 35) và gọi Get Product (mục 5); 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
 > DTO chi tiết từng API (request, response, mã lỗi): [tiktok-dto.md](tiktok-dto.md), sinh bằng `tools/channel-api/extract_tiktok_dto.py`.
 
 ## 1. Nguồn và độ tin cậy
@@ -97,7 +97,7 @@ Scope cần cấp: `seller.authorization.info`, `seller.customer_service`; từ 
 - **Envelope (chưa đối chiếu):** `{type: int, tts_notification_id: string, shop_id: string, timestamp: int (giây), data: object}`.
   - Mã `type` mà hub dùng: 1 ORDER_STATUS_CHANGE, 6 SELLER_DEAUTHORIZATION, 7 UPCOMING_AUTHORIZATION_EXPIRATION, 13 NEW_CONVERSATION, 14 NEW_MESSAGE, 35 PRODUCT_AUDIT_STATUS_CHANGE.
   - `data` của PRODUCT_AUDIT_STATUS_CHANGE (**chưa đối chiếu**, US-54): hub chỉ đọc `product_id` (thêm `update_time` nếu có) rồi gọi Get Product `GET /product/202309/products/{product_id}` lấy `status`, `update_time`, `audit.status`, `audit_failed_reasons[]` (theo [tiktok-dto.md](tiktok-dto.md#get-product)). Simulator cần trả các field này (T-54.2).
-  - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #56).
+  - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #63).
   - `data` của NEW_MESSAGE: `{message_id, conversation_id, type, content (chuỗi JSON), create_time, is_visible, index, sender{im_user_id, role}}`, cùng dạng với message trong Get Conversation Messages.
 - **Chữ ký (chưa đối chiếu):** header `Authorization` = hex(`HMAC-SHA256(key = app_secret, msg = app_key + raw_body)`).
   - Hub kiểm trên **body thô**, so bằng thời gian hằng (`MessageDigest.isEqual`). Sai thì trả 401.
@@ -145,10 +145,11 @@ Cột "Sim S2": ✅ = simulator có code (S2; Products ở S4, US-50: Edit chưa
 | Products | Upload Product Image | `POST /product/202309/images/upload` | seller.product.basic | Đi: ảnh | ✅ (S4) | 47, 49 |
 | Orders | Get Order List | `POST /order/202309/orders/search` | seller.order.info | Về: đơn hàng | ✅ (S5, sim; hub chưa gọi) | 51 |
 | Orders | Get Order Detail | `GET /order/202507/orders?ids=` | seller.order.info | Về | ✅ (S5) | 51 |
+| Fulfillment | Ship Package | `POST /fulfillment/202309/packages/{package_id}/ship` | seller.fulfillment.basic | Đi: shop xác nhận giao đơn | ✅ (S6) | 53 |
 | Orders | Get Order Price Details | `GET /order/202407/orders/{id}/price_detail` | seller.order.info | Về | | 51 |
-| Promotion | Create / Update / Get / Search Activity | `/promotion/202309/activities...` | seller.promotion.write/info | Đi: khuyến mãi | | 52 |
-| Promotion | Update / Remove Activity Products, Deactivate, Republish | `PUT`/`DELETE .../activities/{id}/products`, `POST .../deactivate`, `POST /promotion/202607/.../republish` | seller.promotion.write | Đi | | 52 |
-| Promotion | Get Coupon / Search Coupon List | `GET /promotion/202406/coupons/{id}`, `POST .../coupons/search` | seller.promotion.info | Về: voucher để bot nhắc | | 52 |
+| Promotion | Create / Update / Get / Search Activity | `/promotion/202309/activities...` | seller.promotion.write/info | Đi: khuyến mãi | ✅ (S6) | 52 |
+| Promotion | Update / Remove Activity Products, Deactivate, Republish | `PUT`/`DELETE .../activities/{id}/products`, `POST .../deactivate`, `POST /promotion/202607/.../republish` | seller.promotion.write | Đi | ✅ (S6, trừ Republish) | 52 |
+| Promotion | Get Coupon / Search Coupon List | `GET /promotion/202406/coupons/{id}`, `POST .../coupons/search` | seller.promotion.info | Về: voucher để bot nhắc. **Không có API tạo coupon**: voucher hub không đẩy ra TikTok được (decisions #64) | | 52 |
 | Fulfillment | Search Package / Get Package Detail / Ship Package | `POST /fulfillment/202309/packages/search`, `GET .../packages/{id}`, `POST .../packages/{id}/ship` | seller.fulfillment.basic | Đi: trạng thái đơn | | 53 |
 
 Các enum chính:
@@ -171,7 +172,7 @@ Huỷ đơn **không** nằm trong nhóm Orders (Orders chỉ có danh sách lý
 
 | API | Method + path | Đi/Về | Nguồn |
 |---|---|---|---|
-| Cancel Order (seller huỷ) | `POST /return_refund/202309/cancellations` | Đi: hub huỷ đơn | useresponse Cancel Order |
+| Cancel Order (seller huỷ) | `POST /return_refund/202309/cancellations` | Đi: hub huỷ đơn. **Đã code (S6, T-53.2)** theo giả định body `{order_id, cancel_reason}`, lý do `seller_cancel_out_of_stock` / `seller_cancel_buyer_request` / `seller_cancel_unreachable_address`, scope `seller.return_refund.basic` | useresponse Cancel Order |
 | Search Cancellations | `POST /return_refund/202309/cancellations/search` | Về: yêu cầu huỷ của buyer | useresponse Claims Handle |
 | Approve Cancellation | `POST /return_refund/202309/cancellations/{cancel_id}/approve` | Đi: chấp nhận huỷ | useresponse Claims Handle |
 | Reject Cancellation | (chưa có nguồn) | Đi | |

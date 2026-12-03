@@ -117,7 +117,8 @@ public class OrderBook {
         boolean paid = !"UNPAID".equals(initial);
         Order order = new Order(Ids.next(), initial, buyerUserId.trim(),
                 buyerMessage == null ? "" : buyerMessage, anonymizedEmail(buyerUserId), now, paid ? now : null, now,
-                payment, paid ? address(buyerUserId) : null, List.copyOf(lines));
+                payment, paid ? address(buyerUserId) : null, List.copyOf(lines),
+                List.of(new OrderModels.OrderPackage(Ids.next())), null, null, null);
         orders.put(order.id(), order);
         notifyChange(order);
         return order;
@@ -125,6 +126,48 @@ public class OrderBook {
 
     /** Sàn đổi trạng thái đơn (buyer trả tiền, giao hàng, huỷ...). Huỷ thì trả hàng về tồn. */
     public synchronized Order changeStatus(String orderId, String status) {
+        return changeStatus(orderId, status, null, null);
+    }
+
+    /**
+     * Ship Package (T-53.2): shop xác nhận giao package của đơn đang {@code AWAITING_SHIPMENT} → {@code AWAITING_COLLECTION}
+     * (chờ đơn vị vận chuyển lấy hàng), ghi {@code rts_time}, bắn ORDER_STATUS_CHANGE.
+     */
+    public synchronized Order shipPackage(String packageId) {
+        Order order = orders.values().stream()
+                .filter(o -> o.packages() != null && o.packages().stream().anyMatch(p -> p.id().equals(packageId)))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(TiktokErrorCode.FULFILL_INVALID_PARAM, "package_id " + packageId + "."));
+        if (!"AWAITING_SHIPMENT".equals(order.status())) {
+            throw new ApiException(TiktokErrorCode.FULFILL_SHIP_FAILED, "Order status is " + order.status() + ".");
+        }
+        return changeStatus(order.id(), "AWAITING_COLLECTION", null, null);
+    }
+
+    /** Lý do seller huỷ simulator nhận (giả định, chờ đối chiếu trang cancel-reasons của docv2). */
+    static final java.util.Set<String> SELLER_CANCEL_REASONS = java.util.Set.of(
+            "seller_cancel_out_of_stock", "seller_cancel_buyer_request", "seller_cancel_unreachable_address");
+
+    /**
+     * Cancel Order (Return &amp; Refund, T-53.2): seller huỷ đơn chưa giao cho vận chuyển. Huỷ ngay (sàn thật có thể
+     * cần buyer đồng ý với đơn đã trả tiền), trả hàng về tồn, bắn ORDER_STATUS_CHANGE.
+     */
+    public synchronized OrderModels.CancelResult cancelBySeller(String orderId, String reason) {
+        Order order = orderId == null ? null : orders.get(orderId);
+        if (order == null) {
+            throw new ApiException(TiktokErrorCode.INVALID_PARAMS, "order_id " + orderId + ".");
+        }
+        if (reason == null || !SELLER_CANCEL_REASONS.contains(reason)) {
+            throw new ApiException(TiktokErrorCode.INVALID_PARAMS, "cancel_reason must be one of " + SELLER_CANCEL_REASONS + ".");
+        }
+        if (!List.of("UNPAID", "ON_HOLD", "AWAITING_SHIPMENT", "AWAITING_COLLECTION").contains(order.status())) {
+            throw new ApiException(TiktokErrorCode.INVALID_PARAMS, "Order in status " + order.status() + " cannot be cancelled.");
+        }
+        changeStatus(orderId, "CANCELLED", "SELLER", reason);
+        return new OrderModels.CancelResult(Ids.next(), "CANCELLATION_REQUEST_COMPLETE");
+    }
+
+    private Order changeStatus(String orderId, String status, String initiator, String cancelReason) {
         Order old = orders.get(orderId);
         if (old == null) {
             throw new IllegalArgumentException("Không có đơn " + orderId);
@@ -148,7 +191,10 @@ public class OrderBook {
                 .toList();
         Order updated = new Order(old.id(), status, old.userId(), old.buyerMessage(), old.buyerEmail(), old.createTime(),
                 paid ? (old.paidTime() != null ? old.paidTime() : now) : null, now, old.payment(),
-                paid && !"ON_HOLD".equals(status) ? address(old.userId()) : null, lines);
+                paid && !"ON_HOLD".equals(status) ? address(old.userId()) : null, lines, old.packages(),
+                "AWAITING_COLLECTION".equals(status) ? Long.valueOf(now) : old.rtsTime(),
+                "CANCELLED".equals(status) ? (initiator != null ? initiator : "SYSTEM") : null,
+                "CANCELLED".equals(status) ? cancelReason : null);
         orders.put(orderId, updated);
         notifyChange(updated);
         return updated;
