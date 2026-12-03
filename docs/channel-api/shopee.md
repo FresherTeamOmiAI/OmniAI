@@ -1,5 +1,6 @@
 # Đối chiếu API Shopee dùng cho simulator
 
+> Cập nhật: 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
 > Đọc lại trên open.shopee.com ngày 2026-11-11. Owner: ChienPX. Phục vụ T-50.3 và T-51.1.
 > Cập nhật: 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`)
 
@@ -10,7 +11,7 @@ Nguồn đã mở:
 - `violation_item_push`, code `16` (**chưa đối chiếu**, US-54, hub làm ở T-54.3, simulator ở T-54.1): hub đọc `data.item_id`, `data.item_status`, `data.item_status_details[]` (`violation_type`, `violation_reason`, `suggestion`), `data.update_time`. Thiếu `item_status` thì hub gọi `v2.product.get_item_base_info?item_id_list=` đọc `item_list[0].item_status`. Xem [de-xuat-event-US54-US55.md](de-xuat-event-US54-US55.md).
 - `order_status_push`, code `3`. Payload mẫu có `data.items`, `data.ordersn`, `data.status`, `data.completed_scenario`, `data.update_time`, rồi `shop_id`, `code`, `timestamp`. https://open.shopee.com/push-mechanism/5
 - Trạng thái đơn: `UNPAID`, `PENDING`, `READY_TO_SHIP`, `PROCESSED`, `RETRY_SHIP`, `SHIPPED`, `TO_CONFIRM_RECEIVE`, `IN_CANCEL`, `CANCELLED`, `TO_RETURN`, `COMPLETED`. https://open.shopee.com/developer-guide/31
-- Chi tiết đơn: `GET /api/v2/order/get_order_detail`. `order_sn`, `region`, `currency`, `cod`, `order_status`, `message_to_seller`, `create_time`, `update_time`, `days_to_ship`, `ship_by_date` trả mặc định. `item_list`, `total_amount`, `buyer_user_id`, `buyer_username`, `recipient_address` chỉ trả khi gọi kèm `response_optional_fields`. Simulator che `recipient_address.phone` nhưng lộ 3 số cuối (US-26; cách che của sàn thật chưa đối chiếu). `order_sn_list` tối đa 50. https://open.shopee.com/documents/v2/v2.order.get_order_detail?module=94&type=1
+- Chi tiết đơn: `GET /api/v2/order/get_order_detail`. `order_sn`, `region`, `currency`, `cod`, `order_status`, `message_to_seller`, `create_time`, `update_time`, `days_to_ship`, `ship_by_date` trả mặc định. `item_list`, `total_amount`, `buyer_user_id`, `buyer_username`, `recipient_address` chỉ trả khi gọi kèm `response_optional_fields`. Simulator che `recipient_address.phone` nhưng lộ 3 số cuối (US-26; cách che của sàn thật chưa đối chiếu). Hub xin `buyer_user_id,item_list,total_amount,recipient_address` và giữ người nhận (`name`, `phone`, `state` = tỉnh, `city` = quận, thiếu thì tách `full_address`; chưa đối chiếu) cho US-37 (T-37.3). `order_sn_list` tối đa 50. https://open.shopee.com/documents/v2/v2.order.get_order_detail?module=94&type=1
 - Giá: `POST /api/v2/product/update_price`. `price_list` từ 1 đến 50. `model_id` không bắt buộc, `0` nếu không có biến thể. `original_price` là float; VN chỉ được số nguyên. https://open.shopee.com/documents/v2/v2.product.update_price?module=89&type=1
 - Tồn: `POST /api/v2/product/update_stock`. `stock_list` từ 1 đến 50, mỗi dòng có `seller_stock[]` với `location_id` (không có kho thì không gửi; mẫu tài liệu dùng `"-"`) và `stock` int64. https://open.shopee.com/documents/v2/v2.product.update_stock?module=89&type=1
 
