@@ -70,7 +70,15 @@ public class TiktokOrderConnector {
         return new MarketplaceOrder(CHANNEL, o.id(), o.userId(), o.status(), total,
                 o.createTime() > 0 ? Instant.ofEpochSecond(o.createTime()) : null,
                 o.updateTime() > 0 ? Instant.ofEpochSecond(o.updateTime()) : null,
-                List.copyOf(merged.values()));
+                List.copyOf(merged.values()), recipient(o.recipientAddress()));
+    }
+
+    /**
+     * Người nhận (T-37.3). Model hiện chỉ có {@code full_address} ("..., quận, tỉnh"); TikTok thật còn có
+     * {@code district_info[]} theo cấp, chưa đọc (simulator chưa trả).
+     */
+    static MarketplaceOrder.Recipient recipient(TiktokModels.RecipientAddress a) {
+        return a == null ? null : MarketplaceOrder.Recipient.of(a.name(), a.phoneNumber(), null, null, a.fullAddress());
     }
 
     /** Tiền của TikTok là chuỗi số; VND không có phần lẻ. */

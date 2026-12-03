@@ -21,6 +21,8 @@ import java.util.Optional;
  *       của cùng đơn tới đồng thời thì bên chậm dính unique và ném lỗi; bên gọi thử lại sẽ đi nhánh cập nhật.</li>
  *   <li>Webhook đến sai thứ tự: chỉ ghi khi {@code update_time} của sàn không cũ hơn lần ghi trước.</li>
  *   <li>Dòng đơn gắn sản phẩm hub theo SKU (kể cả SKU đang ẩn); không có thì {@code product_id} null.</li>
+ *   <li>Người nhận (V33, T-37.3): lưu bản mới nhất sàn trả, kể cả khi trạng thái không đổi; dùng cho hồ sơ danh
+ *       tính (US-37).</li>
  *   <li>Trừ tồn / cộng lại khi huỷ: {@link MarketplaceStockListener} (T-51.4) nghe {@link MarketplaceOrderEvents}
  *       trong cùng transaction.</li>
  * </ul>
@@ -61,6 +63,7 @@ public class MarketplaceOrderService {
         order.setChannelCode(in.channel());
         order.setExternalOrderId(in.externalOrderId());
         order.setBuyerExternalId(blankToNull(in.buyerExternalId()));
+        order.setRecipient(in.recipient());
         order.setStatus(in.status());
         order.setTotalAmount(in.totalAmount());
         order.setCreatedAt(in.createdAt() != null ? in.createdAt() : now);
@@ -90,6 +93,16 @@ public class MarketplaceOrderService {
         if (known != null && in.updatedAt() != null && in.updatedAt().isBefore(known)) {
             log.info("Đơn {} {}: bỏ qua dữ liệu cũ ({} < {})", in.channel(), in.externalOrderId(), in.updatedAt(), known);
             return new Saved(order.getId(), Outcome.STALE);
+        }
+        // Người nhận: TikTok chỉ trả từ AWAITING_SHIPMENT, khách có thể đổi địa chỉ trước khi giao. Lấy bản mới nhất,
+        // sàn không trả thì giữ bản cũ. Không phát sự kiện: tồn kho không phụ thuộc người nhận.
+        // Đã ghi dữ liệu của lần này thì nâng mốc update_time, để webhook cũ hơn đến sau không ghi đè.
+        if (in.recipient() != null && !in.recipient().equals(order.getRecipient())) {
+            order.setRecipient(in.recipient());
+            if (in.updatedAt() != null) {
+                order.setChannelUpdatedAt(in.updatedAt());
+            }
+            order.setUpdatedAt(clock.instant());
         }
         String from = order.getStatus();
         if (from.equals(in.status())) {

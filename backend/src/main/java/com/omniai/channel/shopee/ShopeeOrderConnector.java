@@ -26,7 +26,7 @@ public class ShopeeOrderConnector {
     static final String CHANNEL = "SHOPEE";
     static final int ORDER_STATUS_PUSH = 3;
     static final String ORDER_DETAIL_PATH = "/api/v2/order/get_order_detail";
-    static final String OPTIONAL_FIELDS = "buyer_user_id,item_list,total_amount";
+    static final String OPTIONAL_FIELDS = "buyer_user_id,item_list,total_amount,recipient_address";
 
     private final ShopeeApiClient api;
     private final MarketplaceOrderService orders;
@@ -84,6 +84,18 @@ public class ShopeeOrderConnector {
         return new MarketplaceOrder(CHANNEL, o.path("order_sn").asString(), buyer.isBlank() || "0".equals(buyer) ? null : buyer,
                 o.path("order_status").asString(), total,
                 created > 0 ? Instant.ofEpochSecond(created) : null,
-                updated > 0 ? Instant.ofEpochSecond(updated) : null, lines);
+                updated > 0 ? Instant.ofEpochSecond(updated) : null, lines, recipient(o.path("recipient_address")));
+    }
+
+    /**
+     * Người nhận (T-37.3) từ {@code recipient_address}. Shopee VN: {@code state} = tỉnh, {@code city} = quận / huyện
+     * (theo tài liệu v2 get_order_detail, CHƯA ĐỐI CHIẾU với đơn thật); thiếu thì tách từ {@code full_address}.
+     */
+    static MarketplaceOrder.Recipient recipient(JsonNode a) {
+        if (a == null || !a.isObject()) {
+            return null;
+        }
+        return MarketplaceOrder.Recipient.of(a.path("name").asString(null), a.path("phone").asString(null),
+                a.path("state").asString(null), a.path("city").asString(null), a.path("full_address").asString(null));
     }
 }

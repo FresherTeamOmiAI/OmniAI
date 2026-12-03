@@ -101,7 +101,7 @@ export function ChatWidget() {
     return (
       <button ref={launcherRef} type="button" className="chat-launcher" aria-expanded="false" onClick={() => toggle(true)}>
         <ChatIcon />
-        <span>Tư vấn mỹ phẩm</span>
+        <span className="chat-launcher-label">Tư vấn mỹ phẩm</span>
         <span className={`chat-status-dot chat-status-${status}`} aria-hidden="true" />
         <span className="sr-only">, {STATUS_LABEL[status]}</span>
       </button>

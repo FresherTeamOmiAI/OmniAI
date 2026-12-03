@@ -82,6 +82,8 @@ class PersonalDataApiTest {
         long product = jdbc.queryForObject("SELECT min(id) FROM product", Long.class);
         order("WEB", null, lan.getId(), null, product);
         order("SHOPEE", "SPX-PRIV-1", null, BUYER, product);
+        jdbc.update("UPDATE customer_order SET recipient_name = 'Lan Nguyễn', recipient_phone = '*******456', "
+                + "recipient_province = 'TP. Hồ Chí Minh', recipient_district = 'Quận 1' WHERE external_order_id = 'SPX-PRIV-1'");
         order("WEB", null, mai.getId(), null, product);
 
         mvc.perform(put("/api/me/profile").header("Authorization", lanBearer).contentType(MediaType.APPLICATION_JSON)
@@ -162,6 +164,10 @@ class PersonalDataApiTest {
                 .andExpect(jsonPath("$.conversations[0].messages[0].text").value("Da dầu dùng gì?"))
                 .andExpect(jsonPath("$.orders.length()").value(2))
                 .andExpect(jsonPath("$.orders[1].externalOrderId").value("SPX-PRIV-1"))
+                // Người nhận của đơn sàn (V33) là dữ liệu của khách: có trong bản tải về; đơn web không có
+                .andExpect(jsonPath("$.orders[1].recipient.phone").value("*******456"))
+                .andExpect(jsonPath("$.orders[1].recipient.district").value("Quận 1"))
+                .andExpect(jsonPath("$.orders[0].recipient").doesNotExist())
                 .andExpect(jsonPath("$.orders[0].items[0].quantity").value(2));
     }
 
@@ -226,7 +232,8 @@ class PersonalDataApiTest {
         assertThat(count("SELECT count(*) FROM link_code_attempt WHERE external_id = ?", BUYER)).isZero();
         // Đơn còn cho thống kê, không còn nối về người
         assertThat(count("SELECT count(*) FROM customer_order WHERE external_order_id = 'SPX-PRIV-1' "
-                + "AND buyer_external_id IS NULL AND customer_id IS NULL")).isEqualTo(1);
+                + "AND buyer_external_id IS NULL AND customer_id IS NULL AND recipient_name IS NULL "
+                + "AND recipient_phone IS NULL AND recipient_province IS NULL AND recipient_district IS NULL")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM customer_order WHERE customer_id = ?", id)).isZero();
         // Log consent: chỉ mã ẩn danh, loại, hành động, thời điểm; mã không còn nối về khách nào
         List<String> log = jdbc.queryForList("SELECT consent_type || ':' || action FROM consent_log WHERE subject_ref = ? "

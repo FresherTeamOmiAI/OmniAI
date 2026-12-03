@@ -1,6 +1,6 @@
 import { postJson, requestJson } from '../../shared/lib/http'
 import type {
-  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LoginView, OtpIssued, PersonalDataOverview,
+  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LinkSuggestion, LoginView, OtpIssued, PersonalDataOverview,
 } from './types'
 
 /** Gửi OTP 6 số tới email (US-13). Form bắt buộc tick đồng ý xử lý dữ liệu cá nhân nên luôn gửi consent=true. */
@@ -42,6 +42,20 @@ export function confirmLink(token: string, id: number): Promise<LinkedView> {
 
 export function rejectLink(token: string, id: number): Promise<void> {
   return requestJson(`/api/me/link-requests/${id}/reject`, { method: 'POST', headers: bearer(token) })
+}
+
+// Gợi ý liên kết xác suất (US-37, UC-11): "Có phải bạn cũng mua ở X?". Hub không gắn gì tới khi khách xác nhận.
+
+export function fetchLinkSuggestions(token: string): Promise<LinkSuggestion[]> {
+  return requestJson('/api/me/link-suggestions', { headers: bearer(token) })
+}
+
+export function confirmSuggestion(token: string, id: number): Promise<LinkedView> {
+  return requestJson(`/api/me/link-suggestions/${id}/confirm`, { method: 'POST', headers: bearer(token), body: { consent: true } })
+}
+
+export function rejectSuggestion(token: string, id: number): Promise<void> {
+  return requestJson(`/api/me/link-suggestions/${id}/reject`, { method: 'POST', headers: bearer(token) })
 }
 
 // Dữ liệu cá nhân (US-30, UC-12)

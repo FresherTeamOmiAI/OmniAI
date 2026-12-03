@@ -134,6 +134,10 @@
 /* Điện thoại: panel thành sheet dưới, chừa vùng an toàn */
 @media (max-width: 640px) {
   .chat-launcher { right: var(--space-4); bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
+  /* Chỉ còn icon tròn để không che chữ của trang (T-45.4); tên nút vẫn đọc được cho trình đọc màn hình */
+  .chat-launcher { width: 52px; padding: 0; justify-content: center; }
+  .chat-launcher-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .chat-launcher .chat-status-dot { position: absolute; top: 6px; right: 6px; }
   .chat {
     right: 0; bottom: 0; width: 100%; height: min(85dvh, 640px);
     border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
