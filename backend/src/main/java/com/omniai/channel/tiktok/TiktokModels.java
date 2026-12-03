@@ -149,6 +149,15 @@ public final class TiktokModels {
                                 List<AuditFailedReason> auditFailedReasons) {
     }
 
+    /** Trang đánh giá của API riêng simulator (US-55, T-55.2); {@code next_page_token} rỗng / null khi hết. */
+    public record ReviewList(List<Review> reviews, String nextPageToken) {
+    }
+
+    /** 1 đánh giá; {@code create_time} là giây Unix, {@code rating} 1–5. Không phải schema TikTok (TikTok không có API này). */
+    public record Review(String reviewId, String productId, String skuId, String orderId, int rating, String content,
+                         String buyerNickname, long createTime) {
+    }
+
     /** {@code audit.status}: NONE, AUDITING, FAILED, PRE_APPROVED, APPROVED. */
     public record ProductAudit(String status) {
     }

@@ -107,6 +107,12 @@ omniai:
     max-concurrent: 40
     timeout: 10s
   # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
+  # Đọc đánh giá sản phẩm từ sàn (US-55, T-55.3): job ProductRatingJob
+  rating:
+    enabled: ${RATING_ENABLED:true}
+    poll-interval-ms: 300000
+    page-size: 50
+    max-pages: 20
   sync:
     enabled: ${SYNC_ENABLED:true}
     poll-interval-ms: 1000
