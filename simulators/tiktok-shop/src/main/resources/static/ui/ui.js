@@ -380,6 +380,7 @@
           </tbody></table>
           <div class="product-foot">
             <span class="tag ${p.status === 'ACTIVATE' ? 'ok' : 'warn'}">${esc(p.status)}</span>
+            ${auditTag(p)}
             <span class="muted small" title="update_time">${esc(fmtSecFull(p.update_time))}</span>
           </div>
         </div>
@@ -387,6 +388,41 @@
     }).join('');
     state.productStamp = new Map(state.products.map(p => [p.id, p.update_time]));
   }
+
+  // Duyệt sản phẩm (T-54.2): AUDITING → APPROVED / FAILED kèm audit_failed_reasons.
+  function auditTag(p) {
+    const st = p.audit ? p.audit.status : '';
+    if (!st) return '';
+    const cls = st === 'APPROVED' ? 'ok' : st === 'FAILED' ? 'err' : 'warn';
+    return `<span class="tag ${cls}" title="audit.status">duyệt: ${esc(st)}</span>`;
+  }
+
+  function auditReasons(p) {
+    const list = p.audit_failed_reasons || [];
+    if (!list.length) return '';
+    return `<ul class="small">${list.map(r => `<li><b>${esc(r.position)}</b>: ${r.reasons.map(esc).join('; ')}
+      <br><span class="muted">Gợi ý: ${r.suggestions.map(esc).join('; ')}</span></li>`).join('')}</ul>`;
+  }
+
+  async function forceAudit(productId, status) {
+    const reason = status === 'FAILED' ? prompt('Lý do từ chối', 'Nội dung vi phạm chính sách sàn') : null;
+    if (status === 'FAILED' && reason === null) return;
+    try {
+      await api(`/sim/products/${encodeURIComponent(productId)}/audit`, {
+        method: 'POST', body: JSON.stringify({ status, reasons: reason ? [reason] : [] }),
+      });
+      toast(status === 'APPROVED' ? 'Đã duyệt, đã bắn webhook' : 'Đã từ chối, đã bắn webhook');
+      await loadProducts();
+      showProduct(productId);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-audit]');
+    if (b) forceAudit(b.dataset.product, b.dataset.audit);
+  });
 
   function showProduct(id) {
     const p = state.products.find(x => x.id === id);
@@ -398,6 +434,11 @@
       <dl class="kv">
         <dt>product_id</dt><dd class="mono">${esc(p.id)}</dd>
         <dt>Trạng thái</dt><dd>${esc(p.status)}</dd>
+        <dt>Duyệt (audit)</dt><dd>${auditTag(p)}${auditReasons(p)}
+          <div class="row">
+            <button class="btn" type="button" data-audit="APPROVED" data-product="${esc(p.id)}">Ép duyệt</button>
+            <button class="btn" type="button" data-audit="FAILED" data-product="${esc(p.id)}">Ép từ chối</button>
+          </div></dd>
         <dt>category_id</dt><dd class="mono">${esc(p.category_id)}</dd>
         <dt>brand_id</dt><dd class="mono">${esc(p.brand_id ?? '(không)')}</dd>
         <dt>package_weight</dt><dd>${esc(p.package_weight ? p.package_weight.value + ' ' + p.package_weight.unit : '')}</dd>

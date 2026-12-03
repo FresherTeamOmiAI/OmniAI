@@ -22,7 +22,20 @@ public record SimProperties(
         RateLimit rateLimit,
         Webhook webhook,
         @DefaultValue Products products,
-        @DefaultValue FaultDefaults faults) {
+        @DefaultValue FaultDefaults faults,
+        @DefaultValue Audit audit) {
+
+    /**
+     * Simulator tự duyệt sản phẩm hub tạo/sửa (US-54, T-54.2).
+     *
+     * @param delay        kết luận sau chừng này (sàn thật mất vài phút tới vài ngày)
+     * @param policyFiles  YAML luật kênh dùng để duyệt, cùng bộ với PolicyEngine của hub; file thiếu thì bỏ qua,
+     *                     không file nào đọc được thì dùng luật dựng sẵn (link, số điện thoại, kênh khác, y khoa)
+     */
+    public record Audit(@DefaultValue("1500ms") Duration delay,
+                        @DefaultValue({"../../shared/policies/common.yaml", "../../shared/policies/tiktok.yaml"})
+                        List<String> policyFiles) {
+    }
 
     public record Shop(String id, String name, String region, String sellerType, String cipher, String code) {
     }

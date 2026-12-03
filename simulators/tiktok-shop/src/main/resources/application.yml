@@ -41,6 +41,13 @@ sim:
   timestamp-skew: 5m
   rate-limit:
     max-concurrent: 50
+  # Tự duyệt sản phẩm hub tạo/sửa (US-54, T-54.2): kiểm tiêu đề, mô tả theo YAML luật kênh rồi bắn
+  # PRODUCT_AUDIT_STATUS_CHANGE. Đường dẫn tính từ thư mục chạy simulator (simulators/tiktok-shop).
+  audit:
+    delay: ${SIM_AUDIT_DELAY:1500ms}
+    policy-files:
+      - ${SIM_POLICY_DIR:../../shared/policies}/common.yaml
+      - ${SIM_POLICY_DIR:../../shared/policies}/tiktok.yaml
   # Lỗi bật sẵn khi khởi động (US-29, T-29.2); POST /sim/faults đổi lúc chạy, POST /sim/reset về lại giá trị này.
   faults:
     api-latency-ms: ${SIM_FAULT_API_LATENCY_MS:0}
