@@ -1,7 +1,8 @@
 package com.omniai.channel.tiktok;
 
 import com.omniai.channel.MessageRouter;
-import com.omniai.channel.RecentIds;
+import com.omniai.channel.IdempotencyConfig.IdempotencyProperties;
+import com.omniai.channel.IdempotencyStore;
 import com.omniai.channel.credential.ChannelCredential;
 import com.omniai.channel.tiktok.TiktokModels.NewMessageEvent;
 import com.omniai.channel.tiktok.TiktokModels.WebhookEnvelope;
@@ -54,15 +55,22 @@ public class TiktokWebhookProcessor implements DisposableBean {
     private final int maxAttempts;
     private final Duration backoff;
     private final ScheduledExecutorService retries;
-    /** Tin buyer đã trả lời (theo message_id): Send Message không có idempotency key, gửi 2 lần là khách nhận 2 tin. */
-    private final RecentIds answered = new RecentIds(10_000);
+    /**
+     * Tin buyer đã trả lời (theo message_id, Redis T-29.1): Send Message không có idempotency key, gửi 2 lần là khách
+     * nhận 2 tin. Sàn có thể phát 2 notification khác id cho cùng một tin nên chặn thêm ở đây.
+     */
+    private final IdempotencyStore answered;
+    private final IdempotencyProperties idem;
 
     public TiktokWebhookProcessor(TiktokChatAdapter adapter, MessageRouter router, TiktokShopClient client,
                                   TiktokTokenManager tokens, PolicyEngine policyEngine, ConversationRecorder recorder,
                                   TiktokProperties props, TiktokOrderConnector orders,
-                                  TiktokReviewConnector reviews) {
+                                  TiktokReviewConnector reviews, IdempotencyStore answered,
+                                  IdempotencyProperties idem) {
         this.orders = orders;
         this.reviews = reviews;
+        this.answered = answered;
+        this.idem = idem;
         this.adapter = adapter;
         this.router = router;
         this.client = client;
@@ -108,7 +116,8 @@ public class TiktokWebhookProcessor implements DisposableBean {
                     event.sender() == null ? null : event.sender().role(), event.type());
             return;
         }
-        if (!answered.markIfNew(event.messageId())) {
+        String key = "tiktok:answered:" + envelope.shopId() + ":" + event.messageId();
+        if (!answered.claim(key, idem.ttl())) {
             log.info("TikTok: tin {} đã trả lời rồi, bỏ qua", event.messageId());
             return;
         }
@@ -118,8 +127,13 @@ public class TiktokWebhookProcessor implements DisposableBean {
         try {
             reply = router.handle(message);
         } catch (RuntimeException e) {
-            answered.forget(event.messageId());
+            answered.release(key);
             throw e;
+        }
+        if (reply.isSilent()) {
+            log.info("TikTok: hội thoại {} đang do nhân viên xử lý, bot không trả lời tin {}", event.conversationId(),
+                    event.messageId());
+            return;
         }
         // Đã có câu trả lời: từ đây không forget nữa, việc gửi lại do deliver() lo để khách không nhận 2 tin.
         deliver(new Outgoing(envelope.shopId(), event.conversationId(), message, reply.finalText()), 1);

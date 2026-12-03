@@ -380,6 +380,7 @@
           </tbody></table>
           <div class="product-foot">
             <span class="tag ${p.status === 'ACTIVATE' ? 'ok' : 'warn'}">${esc(p.status)}</span>
+            ${auditTag(p)}
             <span class="muted small" title="update_time">${esc(fmtSecFull(p.update_time))}</span>
           </div>
         </div>
@@ -387,6 +388,41 @@
     }).join('');
     state.productStamp = new Map(state.products.map(p => [p.id, p.update_time]));
   }
+
+  // Duyệt sản phẩm (T-54.2): AUDITING → APPROVED / FAILED kèm audit_failed_reasons.
+  function auditTag(p) {
+    const st = p.audit ? p.audit.status : '';
+    if (!st) return '';
+    const cls = st === 'APPROVED' ? 'ok' : st === 'FAILED' ? 'err' : 'warn';
+    return `<span class="tag ${cls}" title="audit.status">duyệt: ${esc(st)}</span>`;
+  }
+
+  function auditReasons(p) {
+    const list = p.audit_failed_reasons || [];
+    if (!list.length) return '';
+    return `<ul class="small">${list.map(r => `<li><b>${esc(r.position)}</b>: ${r.reasons.map(esc).join('; ')}
+      <br><span class="muted">Gợi ý: ${r.suggestions.map(esc).join('; ')}</span></li>`).join('')}</ul>`;
+  }
+
+  async function forceAudit(productId, status) {
+    const reason = status === 'FAILED' ? prompt('Lý do từ chối', 'Nội dung vi phạm chính sách sàn') : null;
+    if (status === 'FAILED' && reason === null) return;
+    try {
+      await api(`/sim/products/${encodeURIComponent(productId)}/audit`, {
+        method: 'POST', body: JSON.stringify({ status, reasons: reason ? [reason] : [] }),
+      });
+      toast(status === 'APPROVED' ? 'Đã duyệt, đã bắn webhook' : 'Đã từ chối, đã bắn webhook');
+      await loadProducts();
+      showProduct(productId);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-audit]');
+    if (b) forceAudit(b.dataset.product, b.dataset.audit);
+  });
 
   function showProduct(id) {
     const p = state.products.find(x => x.id === id);
@@ -398,16 +434,61 @@
       <dl class="kv">
         <dt>product_id</dt><dd class="mono">${esc(p.id)}</dd>
         <dt>Trạng thái</dt><dd>${esc(p.status)}</dd>
+        <dt>Duyệt (audit)</dt><dd>${auditTag(p)}${auditReasons(p)}
+          <div class="row">
+            <button class="btn" type="button" data-audit="APPROVED" data-product="${esc(p.id)}">Ép duyệt</button>
+            <button class="btn" type="button" data-audit="FAILED" data-product="${esc(p.id)}">Ép từ chối</button>
+          </div></dd>
         <dt>category_id</dt><dd class="mono">${esc(p.category_id)}</dd>
         <dt>brand_id</dt><dd class="mono">${esc(p.brand_id ?? '(không)')}</dd>
         <dt>package_weight</dt><dd>${esc(p.package_weight ? p.package_weight.value + ' ' + p.package_weight.unit : '')}</dd>
         <dt>Tạo / cập nhật</dt><dd>${esc(fmtSecFull(p.create_time))} / ${esc(fmtSecFull(p.update_time))}</dd>
       </dl>
       <div><h4 class="muted small">Mô tả (HTML hub gửi, hiển thị trong khung cách ly)</h4><iframe sandbox="" title="Mô tả"></iframe></div>
+      <div><h4 class="muted small">Đánh giá của buyer (T-55.2, không phải API TikTok; hub đọc qua GET /product/202309/reviews)</h4>
+        <form class="row wrap" data-review-form="${esc(p.id)}">
+          <label>Sao <select name="rating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+          <label class="grow">Nội dung <input name="content" maxlength="2000" placeholder="vd: Dùng 2 tuần da dịu hẳn"></label>
+          <label>order_id (tuỳ chọn) <input name="order_id" class="mono"></label>
+          <button class="btn primary" type="submit">Thêm đánh giá</button>
+        </form>
+        <ul class="small" id="reviewList"><li class="muted">Đang tải…</li></ul>
+      </div>
       <div><h4 class="muted small">JSON simulator đang giữ</h4><pre class="json">${esc(pretty(p))}</pre></div>`;
     $('iframe', body).srcdoc = '<meta charset="utf-8"><style>body{font:14px system-ui;margin:10px;color:#161823}</style>' + (p.description || '<i>(trống)</i>');
     $('#detail').showModal();
+    loadReviews(p.id);
   }
+
+  async function loadReviews(productId) {
+    const list = $('#reviewList');
+    if (!list) return;
+    try {
+      const all = (await api('/sim/reviews')).filter(r => r.product_id === productId);
+      list.innerHTML = all.length ? all.map(r => `<li>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}
+        <b>${esc(r.buyer_nickname)}</b> · ${esc(fmtSecFull(r.create_time))}${r.order_id ? ` · đơn <span class="mono">${esc(r.order_id)}</span>` : ''}
+        <br>${esc(r.content || '(không có nội dung)')}</li>`).join('') : '<li class="muted">Chưa có đánh giá.</li>';
+    } catch (e) {
+      list.innerHTML = `<li class="muted">Không tải được: ${esc(e.message)}</li>`;
+    }
+  }
+
+  document.addEventListener('submit', async e => {
+    const form = e.target.closest('[data-review-form]');
+    if (!form) return;
+    e.preventDefault();
+    const productId = form.dataset.reviewForm;
+    try {
+      await api('/sim/reviews', { method: 'POST', body: JSON.stringify({
+        product_id: productId, rating: Number(form.rating.value), content: form.content.value,
+        order_id: form.order_id.value.trim() || null }) });
+      form.content.value = '';
+      toast('Đã thêm đánh giá, hub đọc ở lượt kế (≤ 5 phút)');
+      loadReviews(productId);
+    } catch (err) {
+      toast('Thêm đánh giá lỗi: ' + err.message, true);
+    }
+  });
 
   // ---------- API hub gọi ----------
 
@@ -638,7 +719,8 @@
     const form = $('#faultForm');
     form.api_latency_ms.value = f.api_latency_ms;
     form.webhook_delay_ms.value = f.webhook_delay_ms;
-    form.webhook_duplicate.checked = f.webhook_duplicate;
+    form.webhook_duplicates.value = f.webhook_duplicates;
+    form.webhook_reorder_ms.value = f.webhook_reorder_ms;
     form.block_sending.checked = f.block_sending;
     form.sensitive_words.value = f.sensitive_words.join(', ');
     const scopes = [...new Set([...KNOWN_SCOPES, ...f.revoked_scopes])];
@@ -647,7 +729,8 @@
     const on = [];
     if (f.api_latency_ms) on.push(`trễ API ${f.api_latency_ms} ms`);
     if (f.webhook_delay_ms) on.push(`trễ webhook ${f.webhook_delay_ms} ms`);
-    if (f.webhook_duplicate) on.push('webhook trùng');
+    if (f.webhook_duplicates) on.push(`webhook trùng ×${f.webhook_duplicates + 1}`);
+    if (f.webhook_reorder_ms) on.push(`xáo thứ tự ≤ ${f.webhook_reorder_ms} ms`);
     if (f.block_sending) on.push('chặn gửi');
     if (f.sensitive_words.length) on.push(`${f.sensitive_words.length} từ nhạy cảm`);
     if (f.revoked_scopes.length) on.push(`thu hồi ${f.revoked_scopes.length} scope`);
@@ -660,7 +743,8 @@
     const body = {
       api_latency_ms: Number(form.api_latency_ms.value || 0),
       webhook_delay_ms: Number(form.webhook_delay_ms.value || 0),
-      webhook_duplicate: form.webhook_duplicate.checked,
+      webhook_duplicates: Number(form.webhook_duplicates.value || 0),
+      webhook_reorder_ms: Number(form.webhook_reorder_ms.value || 0),
       block_sending: form.block_sending.checked,
       sensitive_words: form.sensitive_words.value.split(',').map(s => s.trim()).filter(Boolean),
       revoked_scopes: $$('#scopeBoxes input:checked').map(i => i.value),
@@ -677,7 +761,8 @@
     try {
       fillFaults(await api('/sim/faults', {
         method: 'POST',
-        body: JSON.stringify({ api_latency_ms: 0, webhook_delay_ms: 0, webhook_duplicate: false, block_sending: false,
+        body: JSON.stringify({ api_latency_ms: 0, webhook_delay_ms: 0, webhook_duplicates: 0, webhook_reorder_ms: 0,
+          block_sending: false,
           sensitive_words: [], revoked_scopes: [] }),
       }));
       toast('Đã tắt hết fault');

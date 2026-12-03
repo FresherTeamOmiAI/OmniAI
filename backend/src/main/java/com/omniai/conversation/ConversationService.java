@@ -31,6 +31,7 @@ public class ConversationService implements ConversationRecorder {
     private static final int MAX_ERROR_LENGTH = 1000;
     private static final Sort LIST_SORT = Sort.by(Sort.Order.desc("lastMessageAt"), Sort.Order.desc("id"));
     private static final Sort MESSAGE_SORT = Sort.by("createdAt", "id");
+    private static final tools.jackson.databind.json.JsonMapper META_JSON = tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final ConversationRepository conversations;
     private final ConversationMessageRepository messages;
@@ -83,6 +84,9 @@ public class ConversationService implements ConversationRecorder {
         row.setDeliveryError(error == null ? null : truncate(error));
         if (status == DeliveryStatus.FAILED) {
             row.setHandoff(true);
+            // Gửi tin lỗi hẳn: đưa hội thoại vào hàng chờ nhân viên (US-35). Câu của nhân viên không đi qua đây.
+            conversations.requestHandoff(message.channel(), externalIdOf(message),
+                    Conversation.HandoffReason.DELIVERY_FAILED, Instant.now());
         }
         if (sentText != null) {
             row.setText(sentText);
@@ -110,7 +114,7 @@ public class ConversationService implements ConversationRecorder {
                 .map(MessageView::of));
     }
 
-    private static String externalIdOf(CanonicalMessage message) {
+    static String externalIdOf(CanonicalMessage message) {
         return message.conversationId() != null
                 ? message.conversationId()
                 : message.channel().name().toLowerCase() + ":" + message.channelUserId();
@@ -123,7 +127,21 @@ public class ConversationService implements ConversationRecorder {
     private Long conversationIdOf(CanonicalMessage message, Instant at) {
         String externalId = externalIdOf(message);
         String userId = message.channelUserId() == null ? "" : message.channelUserId();
-        return conversations.upsert(message.channel().name(), externalId, userId, message.customerId(), at);
+        return conversations.upsert(message.channel().name(), externalId, userId, message.customerId(), at,
+                metaJson(message));
+    }
+
+    /** Metadata của tin (shopId, id hội thoại trên sàn...) dạng JSON, để admin trả lời đúng chỗ (US-35); rỗng thì null. */
+    private static String metaJson(CanonicalMessage message) {
+        if (message.metadata() == null || message.metadata().isEmpty()) {
+            return null;
+        }
+        try {
+            return META_JSON.writeValueAsString(message.metadata());
+        } catch (RuntimeException e) {
+            log.warn("Không ghi được metadata của {}: {}", message.messageId(), e.toString());
+            return null;
+        }
     }
 
     private static ConversationMessage newRow(CanonicalMessage message, Direction direction, Instant at) {

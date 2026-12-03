@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
         "sim.redirect-uri=http://localhost/callback",
         "sim.webhook.timeout=500ms",
         "sim.webhook.backoff=20ms",
+        "sim.audit.delay=200ms",
 })
 public abstract class SimTestSupport {
 

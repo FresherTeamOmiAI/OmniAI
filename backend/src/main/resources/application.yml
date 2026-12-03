@@ -21,6 +21,12 @@ spring:
       pageable:
         # Không cho 1 request kéo cả catalog (?size=2000). size > 100 bị hạ về 100.
         max-page-size: 100
+    # Redis của docker-compose (US-29). Timeout ngắn: Redis treo thì chuyển sang chống trùng trong bộ nhớ ngay.
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 500ms
+      timeout: 500ms
   flyway:
     enabled: true
   # SMTP cho OTP (OTP_SENDER=smtp): host/port/tài khoản lấy từ env SPRING_MAIL_*, vd Gmail + App Password.
@@ -118,6 +124,13 @@ omniai:
     poll-interval-ms: 1000
     max-attempts: 4
     retry-backoff: 2s
+  # Chống trùng webhook/tin của kênh (US-29, T-29.1). redis (mặc định): đúng cả khi chạy nhiều instance, Redis lỗi thì
+  # tạm dùng bộ nhớ (decisions #66). memory: một instance, test.
+  idempotency:
+    store: ${IDEMPOTENCY_STORE:redis}
+    ttl: 24h
+    wait-timeout: 35s
+    retry-after: 30s
   # Ảnh sản phẩm trên Supabase Storage (decisions #26). Backend chỉ ghép URL public, không cần khoá service.
   # SUPABASE_URL trống thì imageUrl = null (web hiện khung trống).
   images:

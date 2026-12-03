@@ -37,6 +37,9 @@ public class ConversationMessage {
     /** Trạng thái gửi câu OUT ra kênh gửi async (V17, T-25.4). null = kênh đồng bộ hoặc tin IN. */
     public enum DeliveryStatus { RETRYING, SENT, FAILED }
 
+    /** Ai viết câu OUT: BOT (AI Brain, câu cố định của hub) hay AGENT (admin trả lời thay bot, US-35). */
+    public enum Author { BOT, AGENT }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -78,6 +81,13 @@ public class ConversationMessage {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Author author = Author.BOT;
+
+    @Column(name = "agent_name", length = 100)
+    private String agentName;
 
     @ElementCollection
     @BatchSize(size = 100)

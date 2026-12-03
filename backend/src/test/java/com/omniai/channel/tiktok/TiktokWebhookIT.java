@@ -216,6 +216,44 @@ class TiktokWebhookIT {
         verify(shopClient, after(500).times(1)).sendText(anyString(), anyString(), anyString());
     }
 
+    @Test
+    void duplicatedAndShuffledWebhooksAnswerEveryMessageExactlyOnce() throws Exception {
+        // US-29 (T-29.2 fault profile ở hub): 10 tin, mỗi tin 3 bản cùng notification, gửi song song, xáo thứ tự,
+        // Brain chậm để bản trùng tới khi lượt đầu chưa xong. Mỗi khách nhận đúng 1 câu, không tin nào mất.
+        when(brainClient.ask(any(), any())).thenAnswer(inv -> {
+            Thread.sleep(200);
+            return new BrainResponse(REPLY, "test", List.of(), false);
+        });
+        List<String> conversations = new java.util.ArrayList<>();
+        List<String> bodies = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            String conversation = id();
+            conversations.add(conversation);
+            String body = newMessage(id(), conversation, "BUYER", "Tin số " + i);
+            bodies.add(body);
+            bodies.add(body);
+            bodies.add(body);
+        }
+        java.util.Collections.shuffle(bodies, new java.util.Random(29));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<Integer>> sent = new java.util.ArrayList<>();
+            for (String body : bodies) {
+                sent.add(pool.submit(() -> postSigned(body).andReturn().getResponse().getStatus()));
+            }
+            for (var f : sent) {
+                assertThat(f.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            pool.shutdown();
+        }
+        for (String conversation : conversations) {
+            verify(shopClient, timeout(10_000)).sendText(SHOP, conversation, REPLY);
+        }
+        verify(shopClient, after(1_000).times(10)).sendText(anyString(), anyString(), anyString());
+        verify(brainClient, times(10)).ask(any(), any());
+    }
+
     // ---------- lọc tin ----------
 
     @Test

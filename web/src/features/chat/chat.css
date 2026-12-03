@@ -100,6 +100,8 @@
 .mkt-row-shopee .mkt-buy { background: #ee4d2d; }
 .mkt-row-tiktok .mkt-buy { background: #fe2c55; }
 .chat-note { padding: var(--space-2) var(--space-3); background: var(--color-accent-soft); border-radius: var(--radius-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-line-agent { background: var(--color-primary-soft); }
+.chat-agent { display: block; margin-bottom: var(--space-1); color: var(--color-heading); font-size: var(--text-xs); font-weight: 600; }
 .chat-handoff { display: block; margin-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); font-style: normal; font-weight: 600; }
 
 /* Hộp minh hoạ khi sản phẩm chưa có ảnh: màu lấy từ token --tone-* */

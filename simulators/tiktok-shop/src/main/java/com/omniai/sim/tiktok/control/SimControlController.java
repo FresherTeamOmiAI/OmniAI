@@ -4,6 +4,7 @@ import com.omniai.sim.tiktok.order.OrderBook;
 import com.omniai.sim.tiktok.order.OrderModels;
 import com.omniai.sim.tiktok.product.ProductCatalog;
 import com.omniai.sim.tiktok.promotion.PromotionBook;
+import com.omniai.sim.tiktok.review.ReviewBook;
 import com.omniai.sim.tiktok.promotion.PromotionModels;
 import com.omniai.sim.tiktok.product.ProductModels;
 
@@ -51,10 +52,12 @@ public class SimControlController {
     private final ApiCallLog apiCalls;
     private final OrderBook orders;
     private final PromotionBook promotions;
+    private final ReviewBook reviews;
 
     public SimControlController(CustomerService cs, WebhookDispatcher webhooks, WebhookRegistry registry,
                                 TokenStore tokens, Faults faults, ProductCatalog products, ApiCallLog apiCalls,
-                                OrderBook orders, PromotionBook promotions) {
+                                OrderBook orders, PromotionBook promotions, ReviewBook reviews) {
+        this.reviews = reviews;
         this.cs = cs;
         this.webhooks = webhooks;
         this.registry = registry;
@@ -149,7 +152,7 @@ public class SimControlController {
         return promotions.all();
     }
 
-    /** Xóa hội thoại, token, webhook đã đăng ký, sản phẩm, đơn, log giao webhook, log API của /ui và tắt mọi fault. */
+    /** Xóa hội thoại, token, webhook đã đăng ký, sản phẩm, đơn, đánh giá, log giao webhook, log API của /ui và tắt mọi fault. */
     @PostMapping("/reset")
     public Map<String, Object> reset() {
         cs.clear();
@@ -160,6 +163,7 @@ public class SimControlController {
         products.clear();
         orders.clear();
         promotions.clear();
+        reviews.clear();
         apiCalls.clear();
         return Map.of("reset", true);
     }

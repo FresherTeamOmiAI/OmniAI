@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Gửi push như Shopee: POST raw body tới {@code sim.push-callback-url}, chữ ký ở header {@code Authorization}
  * (HMAC của {@code url + "|" + body}). Hub không trả 2xx trong {@code sim.push.timeout} thì gửi lại, tối đa
  * {@code max-attempts} lần, backoff tăng dần. Mỗi lần giao ghi vào {@link #deliveries()} cho trang /ui (chỉ trong bộ nhớ).
- * Hub xử lý push đồng bộ: body trả về có {@code final_text} là câu shop đã trả lời.
+ * Hub xử lý push đồng bộ: body trả về có {@code final_text} là câu shop đã trả lời. {@link PushFaults} bật trùng, trễ,
+ * sai thứ tự (T-29.2): mỗi bản (gốc và trùng) chạy song song, tự chờ trước khi gửi.
  */
 @Component
 public class PushDispatcher {
@@ -40,19 +41,22 @@ public class PushDispatcher {
     /**
      * Kết quả giao 1 push. {@code ref} là order_sn (code 3) hoặc message_id (code 10). {@code time} là mili giây epoch.
      */
-    public record Delivery(long id, long time, int code, String ref, String address, boolean delivered,
-                           String finalText, List<Attempt> attempts) {
+    public record Delivery(long id, long time, int code, String ref, String address, boolean duplicate,
+                           boolean delivered, String finalText, List<Attempt> attempts) {
     }
 
     private final SimProperties props;
     private final JsonMapper json;
     private final ExecutorService executor;
     private final Clock clock;
+    private final PushFaults faults;
     private final HttpClient http;
     private final AtomicLong nextId = new AtomicLong();
     private final Deque<Delivery> deliveries = new ConcurrentLinkedDeque<>();
 
-    public PushDispatcher(SimProperties props, JsonMapper json, ExecutorService pushExecutor, Clock clock) {
+    public PushDispatcher(SimProperties props, JsonMapper json, ExecutorService pushExecutor, Clock clock,
+                          PushFaults faults) {
+        this.faults = faults;
         this.props = props;
         this.json = json;
         this.executor = pushExecutor;
@@ -63,7 +67,15 @@ public class PushDispatcher {
     /** Gửi bất đồng bộ, trả ngay. */
     public void dispatch(int code, String ref, String rawBody, String authorization) {
         long time = clock.millis();
-        executor.submit(() -> deliver(time, code, ref, props.pushCallbackUrl(), rawBody, authorization));
+        int copies = 1 + faults.duplicates();
+        for (int i = 0; i < copies; i++) {
+            boolean duplicate = i > 0;
+            long wait = faults.nextWaitMs();
+            executor.submit(() -> {
+                sleep(wait);
+                deliver(time, code, ref, props.pushCallbackUrl(), rawBody, authorization, duplicate);
+            });
+        }
     }
 
     /** Mới nhất trước. */
@@ -77,7 +89,8 @@ public class PushDispatcher {
         deliveries.clear();
     }
 
-    private void deliver(long time, int code, String ref, String address, String body, String authorization) {
+    private void deliver(long time, int code, String ref, String address, String body, String authorization,
+                         boolean duplicate) {
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(URI.create(address))
@@ -87,7 +100,7 @@ public class PushDispatcher {
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                     .build();
         } catch (IllegalArgumentException e) {
-            record(time, code, ref, address, false, null,
+            record(time, code, ref, address, duplicate, false, null,
                     List.of(new Attempt(1, null, 0, "URL không hợp lệ: " + e.getMessage(), null)));
             return;
         }
@@ -120,12 +133,12 @@ public class PushDispatcher {
         if (!delivered) {
             log.warn("Push code {} ({}) tới {} thất bại sau {} lần", code, ref, address, attempts.size());
         }
-        record(time, code, ref, address, delivered, finalText, attempts);
+        record(time, code, ref, address, duplicate, delivered, finalText, attempts);
     }
 
-    private void record(long time, int code, String ref, String address, boolean delivered, String finalText,
-                        List<Attempt> attempts) {
-        deliveries.addLast(new Delivery(nextId.incrementAndGet(), time, code, ref, address, delivered, finalText,
+    private void record(long time, int code, String ref, String address, boolean duplicate, boolean delivered,
+                        String finalText, List<Attempt> attempts) {
+        deliveries.addLast(new Delivery(nextId.incrementAndGet(), time, code, ref, address, duplicate, delivered, finalText,
                 List.copyOf(attempts)));
         while (deliveries.size() > MAX_DELIVERY_LOG) {
             deliveries.pollFirst();

@@ -38,7 +38,7 @@ public class WebhookDispatcher {
     public record Attempt(int attempt, Integer httpStatus, long latencyMs, String error) {
     }
 
-    /** Kết quả giao 1 notification. duplicate = bản gửi lần 2 do fault webhook_duplicate. */
+    /** Kết quả giao 1 notification. duplicate = bản gửi thêm do fault webhook_duplicates. */
     public record Delivery(String ttsNotificationId, String eventType, String shopId, String address,
                            boolean duplicate, boolean delivered, List<Attempt> attempts) {
     }
@@ -75,13 +75,19 @@ public class WebhookDispatcher {
         String body = jsonMapper.writeValueAsString(envelope);
 
         registry.addressFor(shopId, type).ifPresentOrElse(
-                address -> executor.submit(() -> {
-                    sleep(faults.webhookDelayMs());
-                    deliver(notificationId, type, shopId, address, body, false);
-                    if (faults.webhookDuplicate()) {
-                        deliver(notificationId, type, shopId, address, body, true);
+                address -> {
+                    // Bản gốc và các bản trùng chạy song song, mỗi bản tự chờ (trễ + ngẫu nhiên) nên có thể
+                    // tới đồng thời hoặc sai thứ tự so với webhook phát sau (T-29.2).
+                    int copies = 1 + faults.webhookDuplicates();
+                    for (int i = 0; i < copies; i++) {
+                        boolean duplicate = i > 0;
+                        long wait = faults.nextWebhookWaitMs();
+                        executor.submit(() -> {
+                            sleep(wait);
+                            deliver(notificationId, type, shopId, address, body, duplicate);
+                        });
                     }
-                }),
+                },
                 () -> log.info("Không có địa chỉ webhook cho {} của shop {}, bỏ qua", type, shopId));
         return notificationId;
     }

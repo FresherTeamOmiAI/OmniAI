@@ -30,6 +30,7 @@ class PushDispatcherTest {
     private volatile int failStatus = 500;
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final List<String> signatures = new CopyOnWriteArrayList<>();
+    private PushFaults faults;
 
     @BeforeEach
     void startHub() throws IOException {
@@ -59,8 +60,12 @@ class PushDispatcherTest {
         String url = "http://127.0.0.1:" + hub.getAddress().getPort() + "/api/channels/shopee/push";
         SimProperties props = new SimProperties(2000001L, "test-partner-key", 10001L, "shop", "test-access-token", url,
                 new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
-                new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"));
-        return new PushDispatcher(props, JsonMapper.builder().build(), executor, Clock.systemUTC());
+                new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
+                new SimProperties.Faults(0, 0, 0));
+        if (faults == null) {
+            faults = new PushFaults(props);
+        }
+        return new PushDispatcher(props, JsonMapper.builder().build(), executor, Clock.systemUTC(), faults);
     }
 
     @Test
@@ -95,5 +100,39 @@ class PushDispatcherTest {
         assertThat(delivery.finalText()).isNull();
         assertThat(delivery.attempts()).hasSize(3).allSatisfy(a -> assertThat(a.httpStatus()).isEqualTo(401));
         assertThat(bodies).hasSize(3);
+    }
+
+    @Test
+    void duplicateAndDelayFaultsSendSameBodyAgainAfterTheDelay() {
+        // T-29.2: 2 bản thêm, trễ 300 ms: hub nhận 3 lần cùng body và chữ ký, không lần nào tới trước 300 ms.
+        SimProperties props = new SimProperties(2000001L, "k", 10001L, "shop", "t", "http://x",
+                new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
+                new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
+                new SimProperties.Faults(0, 0, 0));
+        faults = new PushFaults(props);
+        assertThat(faults.apply(new PushFaults.Settings(300L, 2, 0L)).pushDuplicates()).isEqualTo(2);
+        PushDispatcher pushes = dispatcher();
+
+        long started = System.nanoTime();
+        pushes.dispatch(10, "77", "{\"code\":10}", "chu-ky");
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> pushes.deliveries().size() == 3);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(300));
+        assertThat(bodies).hasSize(3).containsOnly("{\"code\":10}");
+        assertThat(signatures).containsOnly("chu-ky");
+        assertThat(pushes.deliveries()).filteredOn(PushDispatcher.Delivery::duplicate).hasSize(2);
+    }
+
+    @Test
+    void duplicatesAreCappedAndResetRestoresConfig() {
+        SimProperties props = new SimProperties(2000001L, "k", 10001L, "shop", "t", "http://x",
+                new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
+                new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
+                new SimProperties.Faults(0, 1, 50));
+        PushFaults f = new PushFaults(props);
+        assertThat(f.snapshot()).isEqualTo(new PushFaults.Settings(0L, 1, 50L));
+        assertThat(f.apply(new PushFaults.Settings(null, 99, null)).pushDuplicates()).isEqualTo(PushFaults.MAX_DUPLICATES);
+        f.reset();
+        assertThat(f.snapshot()).isEqualTo(new PushFaults.Settings(0L, 1, 50L));
     }
 }

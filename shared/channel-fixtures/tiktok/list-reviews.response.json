@@ -1,0 +1,21 @@
+{
+  "code": 0,
+  "message": "Success",
+  "request_id": "202612030915000101000000000000000A",
+  "data": {
+    "reviews": [
+      {
+        "review_id": "7494049642642900012",
+        "product_id": "7494049642642800001",
+        "sku_id": "7494049642642800002",
+        "order_id": "7494049642642700005",
+        "rating": 5,
+        "content": "Serum thấm nhanh, da dịu hẳn",
+        "buyer_nickname": "Lan Nguyễn",
+        "create_time": 1764753300
+      }
+    ],
+    "next_page_token": "cjox",
+    "total_count": 2
+  }
+}
