@@ -85,9 +85,17 @@ public class PersonalDataService {
                             Instant createdAt, RecipientData recipient, List<OrderLineData> items) {
     }
 
+    /**
+     * Gợi ý liên kết hub đã đưa cho khách (US-37) và quyết định của khách. Không có mã / đơn của người mua sàn được gợi
+     * ý: gợi ý bị từ chối có thể là người khác (decisions #71).
+     */
+    public record LinkSuggestionData(String channel, double score, List<String> reasons, String status,
+                                     Instant createdAt, Instant decidedAt) {
+    }
+
     public record Export(Instant exportedAt, CustomerData customer, List<IdentityData> identities,
                          SkinProfileView skinProfile, List<ConversationData> conversations, List<OrderData> orders,
-                         List<ConsentLog.Entry> consents) {
+                         List<LinkSuggestionData> linkSuggestions, List<ConsentLog.Entry> consents) {
     }
 
     public record Erased(int conversations, int ordersAnonymized, int identities) {
@@ -129,7 +137,7 @@ public class PersonalDataService {
         Customer c = require(customerId);
         SkinProfileView profile = profiles.findById(customerId).map(SkinProfileView::of).orElse(null);
         return new Export(clock.instant(), customerData(c), identityData(customerId), profile,
-                conversations(customerId), orders(customerId), consents.history(customerId));
+                conversations(customerId), orders(customerId), linkSuggestions(customerId), consents.history(customerId));
     }
 
     // ---------- tách liên kết ----------
@@ -222,6 +230,17 @@ public class PersonalDataService {
                         i.getLinkedBy() == null ? null : i.getLinkedBy().name(), i.getConsentAt(), i.getCreatedAt(),
                         i.getChannel() != ChannelType.WEB))
                 .toList();
+    }
+
+    private List<LinkSuggestionData> linkSuggestions(long customerId) {
+        return jdbc.query("SELECT channel, score, reasons, status, created_at, decided_at FROM link_suggestion "
+                + "WHERE customer_id = ? ORDER BY created_at, id", (rs, i) -> new LinkSuggestionData(rs.getString("channel"),
+                rs.getBigDecimal("score").doubleValue(), reasonList(rs.getString("reasons")), rs.getString("status"),
+                instant(rs, "created_at"), instant(rs, "decided_at")), customerId);
+    }
+
+    private static List<String> reasonList(String reasons) {
+        return reasons == null || reasons.isBlank() ? List.of() : List.of(reasons.split(","));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
