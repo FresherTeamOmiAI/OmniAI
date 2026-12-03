@@ -445,10 +445,50 @@
         <dt>Tạo / cập nhật</dt><dd>${esc(fmtSecFull(p.create_time))} / ${esc(fmtSecFull(p.update_time))}</dd>
       </dl>
       <div><h4 class="muted small">Mô tả (HTML hub gửi, hiển thị trong khung cách ly)</h4><iframe sandbox="" title="Mô tả"></iframe></div>
+      <div><h4 class="muted small">Đánh giá của buyer (T-55.2, không phải API TikTok; hub đọc qua GET /product/202309/reviews)</h4>
+        <form class="row wrap" data-review-form="${esc(p.id)}">
+          <label>Sao <select name="rating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+          <label class="grow">Nội dung <input name="content" maxlength="2000" placeholder="vd: Dùng 2 tuần da dịu hẳn"></label>
+          <label>order_id (tuỳ chọn) <input name="order_id" class="mono"></label>
+          <button class="btn primary" type="submit">Thêm đánh giá</button>
+        </form>
+        <ul class="small" id="reviewList"><li class="muted">Đang tải…</li></ul>
+      </div>
       <div><h4 class="muted small">JSON simulator đang giữ</h4><pre class="json">${esc(pretty(p))}</pre></div>`;
     $('iframe', body).srcdoc = '<meta charset="utf-8"><style>body{font:14px system-ui;margin:10px;color:#161823}</style>' + (p.description || '<i>(trống)</i>');
     $('#detail').showModal();
+    loadReviews(p.id);
   }
+
+  async function loadReviews(productId) {
+    const list = $('#reviewList');
+    if (!list) return;
+    try {
+      const all = (await api('/sim/reviews')).filter(r => r.product_id === productId);
+      list.innerHTML = all.length ? all.map(r => `<li>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}
+        <b>${esc(r.buyer_nickname)}</b> · ${esc(fmtSecFull(r.create_time))}${r.order_id ? ` · đơn <span class="mono">${esc(r.order_id)}</span>` : ''}
+        <br>${esc(r.content || '(không có nội dung)')}</li>`).join('') : '<li class="muted">Chưa có đánh giá.</li>';
+    } catch (e) {
+      list.innerHTML = `<li class="muted">Không tải được: ${esc(e.message)}</li>`;
+    }
+  }
+
+  document.addEventListener('submit', async e => {
+    const form = e.target.closest('[data-review-form]');
+    if (!form) return;
+    e.preventDefault();
+    const productId = form.dataset.reviewForm;
+    try {
+      await api('/sim/reviews', { method: 'POST', body: JSON.stringify({
+        product_id: productId, rating: Number(form.rating.value), content: form.content.value,
+        order_id: form.order_id.value.trim() || null }) });
+      form.content.value = '';
+      toast('Đã thêm đánh giá, hub đọc ở lượt kế (≤ 5 phút)');
+      loadReviews(productId);
+    } catch (err) {
+      toast('Thêm đánh giá lỗi: ' + err.message, true);
+    }
+  });
 
   // ---------- API hub gọi ----------
 
