@@ -47,8 +47,21 @@ export interface LinkedView {
   linkedAt: string
 }
 
+/**
+ * Gợi ý liên kết xác suất (US-37, T-37.4): người mua sàn chưa liên kết, giống khách (điểm ≥ 0,8). Không có tên, SĐT,
+ * mã người mua (gợi ý có thể sai người); `reasons` là mã bằng chứng làm tăng điểm, vd. `NAME_SAME`, `PHONE_TAIL_SAME`.
+ */
+export interface LinkSuggestion {
+  id: number
+  channel: LinkChannel
+  orderCount: number
+  lastOrderAt: string | null
+  score: number
+  reasons: string[]
+}
+
 export type LinkErrorCode = 'link_code_invalid' | 'link_code_expired' | 'link_locked' | 'identity_already_linked'
-  | 'order_claim_invalid' | 'order_lookup_unavailable'
+  | 'order_claim_invalid' | 'order_lookup_unavailable' | 'suggestion_stale'
 
 export interface LinkProblem extends ProblemDetail {
   code?: LinkErrorCode

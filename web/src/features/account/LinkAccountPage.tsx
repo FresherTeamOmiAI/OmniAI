@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../../shared/lib/http'
 import { confirmLink, fetchLinkRequests, issueLinkCode, rejectLink } from './api'
+import { LinkSuggestionCard } from './LinkSuggestionCard'
 import { OrderClaimCard } from './OrderClaimCard'
 import { logout, useCustomerSession, type CustomerSession } from './session'
 import type { LinkChannel, LinkedView, LinkProblem, LinkRequest } from './types'
 
 // Liên kết tài khoản Shopee/TikTok bằng mã OMNI (US-22, SRS UC-08).
 // T-22.2: lấy mã, xem thời gian còn lại. T-22.4: xác nhận yêu cầu liên kết + đồng ý xử lý dữ liệu.
+// T-37.5: gợi ý "Có phải bạn cũng mua ở X?" (LinkSuggestionCard) ở đầu trang khi hub tìm thấy.
 // Backend chỉ lưu hash của mã nên trang giữ mã trong sessionStorage để F5 vẫn còn.
 
 const CODE_KEY = 'omniai.link.code'
@@ -97,6 +99,8 @@ function LinkPanel({ session }: { session: CustomerSession }) {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  // Liên kết thêm sàn thì có thêm mốc để so: tải lại gợi ý (US-37).
+  const [linkCount, setLinkCount] = useState(0)
 
   const codeLeft = code ? secondsLeft(code.expiresAt, now) : 0
   const codeActive = codeLeft > 0
@@ -187,6 +191,7 @@ function LinkPanel({ session }: { session: CustomerSession }) {
 
   function onLinked(view: LinkedView) {
     setLinked((prev) => [view, ...prev])
+    setLinkCount((n) => n + 1)
     saveCode(null)
     setCode(null)
     void refresh()
@@ -207,6 +212,8 @@ function LinkPanel({ session }: { session: CustomerSession }) {
           Đã liên kết tài khoản {CHANNEL_LABEL[l.channel]} {l.channelUser}.
         </p>
       ))}
+
+      <LinkSuggestionCard token={token} reloadKey={linkCount} onLinked={onLinked} onUnauthorized={handle401} />
 
       <section className="link-card" aria-labelledby="link-code-title">
         <h2 id="link-code-title">1. Lấy mã liên kết</h2>
