@@ -161,7 +161,8 @@ function DataPanel({ session }: { session: CustomerSession }) {
           <dt>Tạo tài khoản</dt><dd>{dateTime(data.customer.createdAt)}</dd>
           <dt>Hội thoại</dt><dd>{data.conversations} hội thoại, {data.messages} tin nhắn</dd>
           <dt>Đơn hàng</dt><dd>{data.orders} đơn</dd>
-          <dt>Hồ sơ da</dt><dd>{data.hasSkinProfile ? 'Có' : 'Chưa có'}</dd>
+          <dt>Hồ sơ da</dt>
+          <dd>{data.hasSkinProfile ? 'Có' : 'Chưa có'} · <Link to="/account/profile">{data.hasSkinProfile ? 'Xem, sửa' : 'Khai hồ sơ da'}</Link></dd>
         </dl>
         <button type="button" className="btn btn-ghost" onClick={download} disabled={busy}>
           Tải dữ liệu về (JSON)
