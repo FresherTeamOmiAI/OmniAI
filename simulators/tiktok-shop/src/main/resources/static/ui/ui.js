@@ -638,7 +638,8 @@
     const form = $('#faultForm');
     form.api_latency_ms.value = f.api_latency_ms;
     form.webhook_delay_ms.value = f.webhook_delay_ms;
-    form.webhook_duplicate.checked = f.webhook_duplicate;
+    form.webhook_duplicates.value = f.webhook_duplicates;
+    form.webhook_reorder_ms.value = f.webhook_reorder_ms;
     form.block_sending.checked = f.block_sending;
     form.sensitive_words.value = f.sensitive_words.join(', ');
     const scopes = [...new Set([...KNOWN_SCOPES, ...f.revoked_scopes])];
@@ -647,7 +648,8 @@
     const on = [];
     if (f.api_latency_ms) on.push(`trễ API ${f.api_latency_ms} ms`);
     if (f.webhook_delay_ms) on.push(`trễ webhook ${f.webhook_delay_ms} ms`);
-    if (f.webhook_duplicate) on.push('webhook trùng');
+    if (f.webhook_duplicates) on.push(`webhook trùng ×${f.webhook_duplicates + 1}`);
+    if (f.webhook_reorder_ms) on.push(`xáo thứ tự ≤ ${f.webhook_reorder_ms} ms`);
     if (f.block_sending) on.push('chặn gửi');
     if (f.sensitive_words.length) on.push(`${f.sensitive_words.length} từ nhạy cảm`);
     if (f.revoked_scopes.length) on.push(`thu hồi ${f.revoked_scopes.length} scope`);
@@ -660,7 +662,8 @@
     const body = {
       api_latency_ms: Number(form.api_latency_ms.value || 0),
       webhook_delay_ms: Number(form.webhook_delay_ms.value || 0),
-      webhook_duplicate: form.webhook_duplicate.checked,
+      webhook_duplicates: Number(form.webhook_duplicates.value || 0),
+      webhook_reorder_ms: Number(form.webhook_reorder_ms.value || 0),
       block_sending: form.block_sending.checked,
       sensitive_words: form.sensitive_words.value.split(',').map(s => s.trim()).filter(Boolean),
       revoked_scopes: $$('#scopeBoxes input:checked').map(i => i.value),
@@ -677,7 +680,8 @@
     try {
       fillFaults(await api('/sim/faults', {
         method: 'POST',
-        body: JSON.stringify({ api_latency_ms: 0, webhook_delay_ms: 0, webhook_duplicate: false, block_sending: false,
+        body: JSON.stringify({ api_latency_ms: 0, webhook_delay_ms: 0, webhook_duplicates: 0, webhook_reorder_ms: 0,
+          block_sending: false,
           sensitive_words: [], revoked_scopes: [] }),
       }));
       toast('Đã tắt hết fault');

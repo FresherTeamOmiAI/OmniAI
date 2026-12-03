@@ -101,6 +101,31 @@ class WebhookTest extends SimTestSupport {
     }
 
     @Test
+    void duplicatesFaultSendsTheSameNotificationNTimesInParallel() throws Exception {
+        // T-29.2: 2 bản thêm => 3 lần cùng tts_notification_id; xáo thứ tự vẫn giao đủ.
+        JsonNode faults = post("/sim/faults", "{\"webhook_duplicates\":2,\"webhook_reorder_ms\":300}");
+        assertThat(faults.get("webhook_duplicates").asInt()).isEqualTo(2);
+        assertThat(faults.get("webhook_duplicate").asBoolean()).isTrue();
+        buyer("b1", "hi");
+        List<Received> messages = nextOfType(14, 3);
+        assertThat(messages).extracting(m -> json.readTree(m.body()).get("tts_notification_id").asString())
+                .containsOnly(json.readTree(messages.get(0).body()).get("tts_notification_id").asString());
+        await().atMost(Duration.ofSeconds(5)).until(() -> deliveries().stream()
+                .filter(d -> d.get("event_type").asString().equals("NEW_MESSAGE")).count() == 3);
+        assertThat(deliveries()).filteredOn(d -> d.get("event_type").asString().equals("NEW_MESSAGE"))
+                .filteredOn(d -> d.get("duplicate").asBoolean()).hasSize(2);
+    }
+
+    @Test
+    void duplicatesAreCappedAndResetRestoresConfiguredDefaults() throws Exception {
+        assertThat(post("/sim/faults", "{\"webhook_duplicates\":50}").get("webhook_duplicates").asInt()).isEqualTo(5);
+        post("/sim/reset", "{}");
+        JsonNode after = getJson("/sim/faults");
+        assertThat(after.get("webhook_duplicates").asInt()).isZero();
+        assertThat(after.get("webhook_reorder_ms").asInt()).isZero();
+    }
+
+    @Test
     void eventApiRegistersAndDeletesWebhookAddress() throws Exception {
         String token = accessToken();
         String alt = receiverUrl() + "/alt";

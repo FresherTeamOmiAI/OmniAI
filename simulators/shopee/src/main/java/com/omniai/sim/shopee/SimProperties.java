@@ -15,7 +15,17 @@ public record SimProperties(
         @DefaultValue("test-access-token") String accessToken,
         @DefaultValue("http://127.0.0.1:8080/api/channels/shopee/push") String pushCallbackUrl,
         @DefaultValue Push push,
-        @DefaultValue Datasource datasource) {
+        @DefaultValue Datasource datasource,
+        @DefaultValue Faults faults) {
+
+    /**
+     * Lỗi bật sẵn khi đẩy push (US-29, T-29.2). {@code pushDuplicates}: số bản gửi thêm (0..5), gửi song song;
+     * {@code pushReorderMs}: mỗi bản chờ thêm ngẫu nhiên 0..n ms để xáo thứ tự.
+     */
+    public record Faults(@DefaultValue("0") long pushDelayMs,
+                         @DefaultValue("0") int pushDuplicates,
+                         @DefaultValue("0") long pushReorderMs) {
+    }
 
     /** Gửi push tới hub: hết {@code timeout} hoặc không 2xx thì gửi lại, tối đa {@code maxAttempts} lần. */
     public record Push(@DefaultValue("30s") Duration timeout,

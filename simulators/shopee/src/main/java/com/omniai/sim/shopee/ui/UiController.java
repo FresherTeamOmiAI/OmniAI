@@ -2,11 +2,13 @@ package com.omniai.sim.shopee.ui;
 
 import com.omniai.sim.shopee.SimProperties;
 import com.omniai.sim.shopee.push.PushDispatcher;
+import com.omniai.sim.shopee.push.PushFaults;
 import com.omniai.sim.shopee.store.ShopeeStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
@@ -34,9 +36,11 @@ public class UiController {
     private final ApiCallLog calls;
     private final JsonMapper json;
     private final Clock clock;
+    private final PushFaults faults;
 
     public UiController(SimProperties props, ShopeeStore store, PushDispatcher pushes, ApiCallLog calls,
-                        JsonMapper json, Clock clock) {
+                        JsonMapper json, Clock clock, PushFaults faults) {
+        this.faults = faults;
         this.props = props;
         this.store = store;
         this.pushes = pushes;
@@ -122,12 +126,24 @@ public class UiController {
         return Map.of("cleared", true);
     }
 
+    /** Lỗi giả lập khi đẩy push (T-29.2). Không phải API Shopee. */
+    @GetMapping("/sim/faults")
+    public PushFaults.Settings faults() {
+        return faults.snapshot();
+    }
+
+    @PostMapping("/sim/faults")
+    public PushFaults.Settings updateFaults(@RequestBody PushFaults.Settings update) {
+        return faults.apply(update);
+    }
+
     /** Xóa mọi bảng tbl_shopee_*, log push và log API. Khóa test giữ nguyên. */
     @PostMapping("/sim/reset")
     public Map<String, Object> reset() {
         store.reset();
         pushes.clear();
         calls.clear();
+        faults.reset();
         return Map.of("reset", true);
     }
 

@@ -41,6 +41,12 @@ sim:
   timestamp-skew: 5m
   rate-limit:
     max-concurrent: 50
+  # Lỗi bật sẵn khi khởi động (US-29, T-29.2); POST /sim/faults đổi lúc chạy, POST /sim/reset về lại giá trị này.
+  faults:
+    api-latency-ms: ${SIM_FAULT_API_LATENCY_MS:0}
+    webhook-delay-ms: ${SIM_FAULT_WEBHOOK_DELAY_MS:0}
+    webhook-duplicates: ${SIM_FAULT_WEBHOOK_DUPLICATES:0}
+    webhook-reorder-ms: ${SIM_FAULT_WEBHOOK_REORDER_MS:0}
   webhook:
     timeout: 3s
     max-attempts: 3
