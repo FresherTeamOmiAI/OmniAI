@@ -1,5 +1,5 @@
 @echo off
-rem Chay toan bo test: backend va Shopee sim (mvn test, can Docker cho Testcontainers), TikTok sim, ai-brain pytest, bench pytest, web build.
+rem Chay toan bo test: backend va Shopee sim (mvnw test, can Docker cho Testcontainers), TikTok sim, ai-brain pytest, bench pytest, web build.
 rem In bang PASS/FAIL cuoi cung; exit code 1 neu co phan FAIL.
 setlocal
 call "%~dp0_env.bat"
@@ -13,13 +13,13 @@ if errorlevel 1 (
   set "FAILED=1"
 ) else (
   cd /d "%ROOT%\backend"
-  call mvn -q test
+  call "%ROOT%\mvnw.cmd" -q test
   if errorlevel 1 (set "R_BACKEND=FAIL" & set "FAILED=1") else (set "R_BACKEND=PASS")
 )
 
 echo === [2/6] tiktok sim: mvn test ===
 cd /d "%ROOT%\simulators\tiktok-shop"
-call mvn -q test
+call "%ROOT%\mvnw.cmd" -q test
 if errorlevel 1 (set "R_SIM=FAIL" & set "FAILED=1") else (set "R_SIM=PASS")
 
 echo === [3/6] shopee sim: mvn test ===
@@ -30,7 +30,7 @@ if errorlevel 1 (
   set "FAILED=1"
 ) else (
   cd /d "%ROOT%\simulators\shopee"
-  call mvn -q test
+  call "%ROOT%\mvnw.cmd" -q test
   if errorlevel 1 (set "R_SHOPEE=FAIL" & set "FAILED=1") else (set "R_SHOPEE=PASS")
 )
 

@@ -7,4 +7,4 @@ title OmniAI - Shopee Sim
 cd /d "%ROOT%\simulators\shopee"
 if not defined SHOPEE_SIM_PORT set "SHOPEE_SIM_PORT=8091"
 echo Shopee simulator: http://localhost:%SHOPEE_SIM_PORT%/ui
-call mvn spring-boot:run
+call "%ROOT%\mvnw.cmd" spring-boot:run

@@ -9,4 +9,4 @@ if errorlevel 1 (
   echo [canh bao] Postgres chua chay - backend se loi ket noi DB. Chay infra-up.bat truoc.
 )
 echo Backend: http://localhost:8080/actuator/health
-call mvn spring-boot:run
+call "%ROOT%\mvnw.cmd" spring-boot:run

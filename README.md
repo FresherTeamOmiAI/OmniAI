@@ -71,7 +71,7 @@ tools/        tracking/ (sinh Excel, đồng bộ GitHub), systembat/ (script .b
 
 ## Cài đặt
 
-Cần: **JDK 21**, **Maven 3.9+**, **Python 3.11+**, **Node.js 20.19+**, **Docker Desktop** (bắt buộc: Postgres khi chạy app, Testcontainers khi chạy test).
+Cần: **JDK 21**, **Python 3.11+**, **Node.js 20.19+**, **Docker Desktop** (bắt buộc: Postgres khi chạy app, Testcontainers khi chạy test). Không cần cài Maven: repo có Maven wrapper ở thư mục gốc (`mvnw`, `mvnw.cmd`), lần đầu tự tải Maven 3.9.16 vào `~/.m2/wrapper`. Cả 3 project Maven (`backend`, `simulators/tiktok-shop`, `simulators/shopee`) gọi wrapper ở gốc, ví dụ `..\mvnw.cmd test` trong `backend` (Git Bash: `../mvnw test`).
 
 ```bash
 cp .env.example .env          # BẮT BUỘC điền LLM_API_KEY (Google AI Studio hoặc Groq); các giá trị khác chạy được ngay
@@ -103,7 +103,7 @@ uvicorn app.main:app --reload --port 8000
 **2. Backend** (cổng 8080)
 ```bash
 cd backend
-mvn spring-boot:run              # cần docker compose up -d trước
+..\mvnw.cmd spring-boot:run      # cần docker compose up -d trước (Git Bash: ../mvnw)
 ```
 
 **3. Web** (cổng 5173)
@@ -126,7 +126,7 @@ python -m bench.run              # cần backend + ai-brain đang chạy; báo c
 ### Chạy test
 
 ```bash
-cd backend  && mvn test                      # PolicyEngine, MessageRouter, khởi động Spring trên Postgres thật (Testcontainers, cần Docker)
+cd backend  && ..\mvnw.cmd test              # PolicyEngine, MessageRouter, khởi động Spring trên Postgres thật (Testcontainers, cần Docker)
 cd ai-brain && .venv\Scripts\python -m pytest       # dùng stub trong tests/, không gọi LLM, không cần key
 cd bench    && .venv\Scripts\python -m pytest
 cd web      && npm run build
