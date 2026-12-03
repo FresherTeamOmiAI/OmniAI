@@ -1,6 +1,6 @@
 # TikTok Shop: bảng đối chiếu API cho simulator và đồng bộ hub ↔ kênh
 
-> Cập nhật: 2026-12-03 · US-53 Ship Package (docv2) và Cancel Order (chưa đối chiếu) trên simulator, hub xác nhận / huỷ đơn; 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-03 · T-55.3 hub đọc đánh giá qua API riêng của simulator `GET /product/202309/reviews` (mục 7.2); 2026-12-03 · T-54.3 hub xử lý webhook PRODUCT_AUDIT_STATUS_CHANGE (type 35) và gọi Get Product (mục 5); 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
+> Cập nhật: 2026-12-03 · T-55.2 simulator có `GET /product/202309/reviews` + `/sim/reviews` (mục 7.2); 2026-12-03 · US-29 chống trùng bằng Redis, fault trùng/trễ/xáo thứ tự (mục 5, 9); US-54 simulator tự duyệt sản phẩm, webhook PRODUCT_AUDIT_STATUS_CHANGE (mục 5, 9); 2026-12-03 · US-53 Ship Package (docv2) và Cancel Order (chưa đối chiếu) trên simulator, hub xác nhận / huỷ đơn; 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-03 · T-55.3 hub đọc đánh giá qua API riêng của simulator `GET /product/202309/reviews` (mục 7.2); 2026-12-03 · T-54.3 hub xử lý webhook PRODUCT_AUDIT_STATUS_CHANGE (type 35) và gọi Get Product (mục 5); 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
 > DTO chi tiết từng API (request, response, mã lỗi): [tiktok-dto.md](tiktok-dto.md), sinh bằng `tools/channel-api/extract_tiktok_dto.py`.
 
 ## 1. Nguồn và độ tin cậy
@@ -106,7 +106,9 @@ Scope cần cấp: `seller.authorization.info`, `seller.customer_service`; từ 
 - **Chống trùng (idempotency):**
   - Theo `tts_notification_id` (sàn gửi lại cùng sự kiện).
   - Theo `CHANNEL:message_id` trong `MessageRouter` (cùng tin đến qua 2 sự kiện khác nhau).
-  - Hiện cả hai lưu trong bộ nhớ; S7 (US-29) chuyển sang Redis.
+  - Thêm theo `shop_id:message_id` ở `TiktokWebhookProcessor` để không gửi Send Message 2 lần.
+  - Cả ba lưu trong Redis (T-29.1, `omniai:idem:*`, giữ 24 h), nên chạy nhiều instance hub vẫn đúng. Redis lỗi thì tạm dùng bộ nhớ (decisions #66).
+- **PRODUCT_AUDIT_STATUS_CHANGE (type 35, US-54, số type chưa đối chiếu):** `data = {product_id, status: APPROVED|FAILED, update_time}`. Simulator bắn sau khi tự duyệt sản phẩm (T-54.2); hub đọc lý do bằng Get Product (`audit`, `audit_failed_reasons`).
 - **Retry của simulator:** không nhận 2xx hoặc quá 3 giây thì gửi lại tối đa 3 lần, có backoff. Mỗi lần giao đều ghi log ở `GET /sim/deliveries`.
 
 ## 6. Rate limit
@@ -185,7 +187,7 @@ URL docv2 đã thử (2026-11-18, chỉ nhận khung JavaScript): `https://partn
 ### 7.2 Đánh giá sản phẩm (US-55)
 **Không thấy API đánh giá** trong 10 nhóm đã lưu (Authorization, Seller, Event, Customer Service, Products, Orders, Promotion, Fulfillment, Fulfillment by TikTok, Logistics; `grep -ri review` trên 169 trang chỉ ra "review" theo nghĩa duyệt sản phẩm, duyệt yêu cầu bồi thường). Tìm web 2026-11-18: API đánh giá chính thức duy nhất thấy được là **Research API** của TikTok for Developers (`POST https://open.tiktokapis.com/v2/research/tts/review/`, scope `research.data.basic`, [trang tài liệu](https://developers.tiktok.com/docs/en/research-api-specs-query-tiktok-shop-reviews)). API này dành cho nghiên cứu, không phải API của seller, nên không dùng được cho hub. Các dịch vụ "TikTok Shop reviews API" khác là scraper không chính thức.
 **Kết luận tạm:** chưa có bằng chứng Partner API có đánh giá cho seller. Chưa kết luận "không có" vì chưa mở được mục lục docv2. Nếu đúng là không có thì US-55 (S8) đổi thành chỉ giả lập trên simulator hoặc bỏ kênh TikTok, PO quyết.
-**Hub đã làm (T-55.3):** gọi `GET /product/202309/reviews?product_id=&page_token=&page_size=`, đây là **API riêng của simulator**, không phải API TikTok (`TiktokShopClient.listReviews`, hình dạng ở [de-xuat-event-US54-US55.md](de-xuat-event-US54-US55.md)). Simulator chưa có (T-55.2). Nếu PO bỏ kênh TikTok khỏi US-55 thì chỉ cần bỏ bean `TiktokRatingSource`.
+**Hub đã làm (T-55.3):** gọi `GET /product/202309/reviews?product_id=&page_token=&page_size=`, đây là **API riêng của simulator**, không phải API TikTok (`TiktokShopClient.listReviews`, hình dạng ở [de-xuat-event-US54-US55.md](de-xuat-event-US54-US55.md)). Simulator đã có (T-55.2): mới trước, `page_size` 1..50, `next_page_token` rỗng khi hết, kèm `total_count`; tạo đánh giá bằng `POST /sim/reviews` hoặc form trong chi tiết sản phẩm ở `:8090/ui`. Fixture chung `shared/channel-fixtures/tiktok/list-reviews.response.json`. Nếu PO bỏ kênh TikTok khỏi US-55 thì chỉ cần bỏ bean `TiktokRatingSource`.
 
 ## 8. Gợi ý thêm (thiếu hoặc chưa hợp lý) và lý do
 
@@ -221,6 +223,8 @@ URL docv2 đã thử (2026-11-18, chỉ nhận khung JavaScript): `https://partn
 | Hàng đợi xử lý của hub đầy | | Trả 503 (`busy`), bỏ đánh dấu `tts_notification_id` để lần gửi lại được nhận | `TiktokWebhookIT` |
 | Vượt 50 request đồng thời | HTTP 429 | Backoff, tối đa 3 lần | sim `RateLimitTest` |
 | Webhook trùng / trễ / hub trả 5xx | Gửi lại tối đa 3 lần | Chống trùng theo `tts_notification_id` | hub `TiktokWebhookIT` |
+| Fault US-29: mỗi webhook N bản song song, trễ, xáo thứ tự (`/sim/faults` `webhook_duplicates`, `webhook_delay_ms`, `webhook_reorder_ms`) | | Mỗi tin buyer đúng 1 câu trả lời (Redis, T-29.1) | hub `TiktokWebhookIT.duplicatedAndShuffled...`, sim `WebhookTest`, `bench.faults` |
+| Sản phẩm vi phạm (link, SĐT, kênh khác, từ ngữ y khoa) | Get Product `audit.status=FAILED` + `audit_failed_reasons`, webhook type 35, sản phẩm `FAILED` | Hiện trạng thái và lý do (T-54.3, LucVT) | sim `ProductAuditTest` |
 | Brain chậm > 3 s | | Webhook vẫn trả 200 ngay, tin gửi sau | như trên |
 
 **Xung đột tồn kho** (thiết kế cho US-50/51, chưa code ở S2):

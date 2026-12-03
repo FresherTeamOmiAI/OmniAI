@@ -59,9 +59,22 @@ public final class ProductModels {
                             int quantity) {
     }
 
-    /** Trạng thái sản phẩm theo docv2: ACTIVATE, SELLER_DEACTIVATED (chưa giả lập PENDING/FAILED duyệt, US-54). */
+    /** {@code audit.status} của Get Product: AUDITING, FAILED, APPROVED (simulator bỏ NONE, PRE_APPROVED). */
+    public record Audit(String status) {
+    }
+
+    /** Một mục của {@code audit_failed_reasons} (Get Product, tiktok-dto.md). */
+    public record AuditFailedReason(String listingPlatform, String position, List<String> reasons,
+                                    List<String> suggestions) {
+    }
+
+    /**
+     * Trạng thái bán theo docv2: ACTIVATE, SELLER_DEACTIVATED, FAILED (sàn từ chối khi duyệt, US-54). Duyệt nội dung
+     * ở {@code audit} và {@code auditFailedReasons} (T-54.2).
+     */
     public record StoredProduct(String id, String title, String description, String categoryId, String brandId,
                                 List<String> mainImages, List<StoredSku> skus, Weight packageWeight, String status,
-                                long createTime, long updateTime) {
+                                long createTime, long updateTime, Audit audit,
+                                List<AuditFailedReason> auditFailedReasons) {
     }
 }

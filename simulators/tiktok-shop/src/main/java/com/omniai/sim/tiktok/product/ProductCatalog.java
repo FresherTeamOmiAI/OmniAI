@@ -14,6 +14,9 @@ import com.omniai.sim.tiktok.product.ProductModels.StoredProduct;
 import com.omniai.sim.tiktok.product.ProductModels.StoredSku;
 import com.omniai.sim.tiktok.product.ProductModels.UploadedImage;
 import com.omniai.sim.tiktok.product.ProductModels.Weight;
+import com.omniai.sim.tiktok.product.ProductModels.Audit;
+import com.omniai.sim.tiktok.product.ProductModels.AuditFailedReason;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -29,6 +32,9 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Sản phẩm của shop giả lập, giữ trong bộ nhớ (simulator không có DB, decisions #28). Kiểm dữ liệu theo các mã lỗi
  * docv2 của Create/Edit Product, Update Price, Update Inventory; mỗi sản phẩm 1 hoặc nhiều SKU, 1 kho.
+ * <p>
+ * Tạo/sửa sản phẩm thì {@code audit.status = AUDITING} và phát {@link Submitted}; {@link ProductAuditor} kết luận sau
+ * ít giây (T-54.2). Mỗi lần gửi duyệt có {@code version} riêng, nên kết luận cũ (bị sửa đè, bị ép kết quả) bị bỏ.
  */
 @Component
 public class ProductCatalog {
@@ -37,8 +43,19 @@ public class ProductCatalog {
     private static final int MAX_DESCRIPTION = 10_000;
     private static final int MAX_TITLE = 255;
 
+    public static final String AUDITING = "AUDITING";
+    public static final String APPROVED = "APPROVED";
+    public static final String FAILED = "FAILED";
+
+    /** Sản phẩm vừa được gửi duyệt (tạo hoặc sửa). */
+    public record Submitted(String productId, long version) {
+    }
+
     private final SimProperties.Products config;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
+    private final Map<String, Long> auditVersion = new ConcurrentHashMap<>();
+    private final AtomicLong nextAuditVersion = new AtomicLong();
     private final Map<String, StoredProduct> products = new ConcurrentHashMap<>();
     private final Map<String, String> byIdempotencyKey = new ConcurrentHashMap<>();
     private final Map<String, UploadedImage> images = new ConcurrentHashMap<>();
@@ -47,9 +64,10 @@ public class ProductCatalog {
     private final AtomicLong imageBytes = new AtomicLong();
     private static final long MAX_IMAGE_BYTES = 256L * 1024 * 1024;
 
-    public ProductCatalog(SimProperties props, Clock clock) {
+    public ProductCatalog(SimProperties props, Clock clock, ApplicationEventPublisher events) {
         this.config = props.products();
         this.clock = clock;
+        this.events = events;
     }
 
     // ---------- ảnh ----------
@@ -89,6 +107,7 @@ public class ProductCatalog {
         if (r.idempotencyKey() != null) {
             byIdempotencyKey.put(r.idempotencyKey(), p.id());
         }
+        submit(p.id());
         return response(p);
     }
 
@@ -99,7 +118,46 @@ public class ProductCatalog {
         StoredProduct p = build(productId, r, old.skus(), old.status(), old.createTime(),
                 clock.instant().getEpochSecond());
         products.put(productId, p);
+        submit(productId);
         return response(p);
+    }
+
+    // ---------- duyệt (US-54, T-54.2) ----------
+
+    private void submit(String productId) {
+        long version = nextAuditVersion.incrementAndGet();
+        auditVersion.put(productId, version);
+        events.publishEvent(new Submitted(productId, version));
+    }
+
+    /**
+     * Ghi kết luận duyệt nếu {@code version} vẫn là lần gửi duyệt mới nhất. FAILED thì sản phẩm thôi bán (status
+     * FAILED); APPROVED thì sản phẩm đang FAILED bán lại (ACTIVATE), sản phẩm seller đã tắt giữ nguyên.
+     */
+    public synchronized Optional<StoredProduct> conclude(String productId, long version, String auditStatus,
+                                                         List<AuditFailedReason> reasons) {
+        StoredProduct p = products.get(productId);
+        if (p == null || auditVersion.getOrDefault(productId, -1L) != version) {
+            return Optional.empty();
+        }
+        String status = switch (auditStatus) {
+            case FAILED -> "SELLER_DEACTIVATED".equals(p.status()) ? p.status() : "FAILED";
+            case APPROVED -> "FAILED".equals(p.status()) ? "ACTIVATE" : p.status();
+            default -> p.status();
+        };
+        StoredProduct updated = new StoredProduct(p.id(), p.title(), p.description(), p.categoryId(), p.brandId(),
+                p.mainImages(), p.skus(), p.packageWeight(), status, p.createTime(), clock.instant().getEpochSecond(),
+                new Audit(auditStatus), FAILED.equals(auditStatus) ? List.copyOf(reasons) : List.of());
+        products.put(productId, updated);
+        return Optional.of(updated);
+    }
+
+    /** Ép kết quả duyệt (POST /sim/products/{id}/audit): huỷ lượt duyệt đang chờ rồi ghi ngay. */
+    public synchronized StoredProduct force(String productId, String auditStatus, List<AuditFailedReason> reasons) {
+        existing(productId, TiktokErrorCode.PRODUCT_ID_NOT_EXIST);
+        long version = nextAuditVersion.incrementAndGet();
+        auditVersion.put(productId, version);
+        return conclude(productId, version, auditStatus, reasons).orElseThrow();
     }
 
     public synchronized void updatePrice(String productId, List<Sku> skus) {
@@ -138,7 +196,8 @@ public class ProductCatalog {
         for (String id : productIds) {
             StoredProduct p = products.get(id);
             products.put(id, new StoredProduct(p.id(), p.title(), p.description(), p.categoryId(), p.brandId(),
-                    p.mainImages(), p.skus(), p.packageWeight(), status, p.createTime(), now));
+                    p.mainImages(), p.skus(), p.packageWeight(), status, p.createTime(), now, p.audit(),
+                    p.auditFailedReasons()));
         }
     }
 
@@ -212,6 +271,7 @@ public class ProductCatalog {
     public void clear() {
         products.clear();
         byIdempotencyKey.clear();
+        auditVersion.clear();
         images.clear();
         imageData.clear();
         imageBytes.set(0);
@@ -301,7 +361,7 @@ public class ProductCatalog {
         }
         List<String> imageUris = r.mainImages().stream().map(Image::uri).toList();
         return new StoredProduct(id, r.title(), r.description(), r.categoryId(), r.brandId(), imageUris, skus,
-                r.packageWeight(), status, created, updated);
+                r.packageWeight(), status, created, updated, new Audit(AUDITING), List.of());
     }
 
     private StoredProduct existing(String productId, TiktokErrorCode notFound) {
@@ -326,7 +386,8 @@ public class ProductCatalog {
 
     private StoredProduct withSkus(StoredProduct p, List<StoredSku> skus) {
         return new StoredProduct(p.id(), p.title(), p.description(), p.categoryId(), p.brandId(), p.mainImages(),
-                List.copyOf(skus), p.packageWeight(), p.status(), p.createTime(), clock.instant().getEpochSecond());
+                List.copyOf(skus), p.packageWeight(), p.status(), p.createTime(), clock.instant().getEpochSecond(),
+                p.audit(), p.auditFailedReasons());
     }
 
     private static ProductResponse response(StoredProduct p) {

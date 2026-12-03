@@ -8,6 +8,8 @@ export interface ChatLine {
   from: 'me' | 'bot'
   text: string
   handoff?: boolean
+  /** Câu nhân viên shop gõ (admin trả lời thay bot, US-35), không phải bot. */
+  agent?: boolean
   error?: boolean
   /** Thẻ sản phẩm của các dòng gợi ý trong câu (T-43.3); widget không tải catalog nữa. */
   products?: ProductCard[]
@@ -98,7 +100,9 @@ export function useChatSocket() {
           ])
           return
         }
-        const reply = data as BotReply
+        const reply = data as BotReply & { agent?: boolean }
+        // US-35: nhân viên đang lo hội thoại thì bot không trả lời (finalText rỗng): chỉ tắt trạng thái chờ.
+        if (!reply.finalText) return
         setLines((prev) => [
           ...prev,
           {
@@ -106,6 +110,7 @@ export function useChatSocket() {
             from: 'bot',
             text: reply.finalText,
             handoff: reply.handoff,
+            agent: reply.agent === true,
             products: reply.products ?? [],
           },
         ])

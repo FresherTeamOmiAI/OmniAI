@@ -58,6 +58,20 @@ class TiktokContractTest {
     }
 
     @Test
+    void readsSimulatorReviewList() {
+        // US-55: API riêng của simulator (T-55.2), hub đọc ở TiktokRatingSource (T-55.3).
+        TiktokModels.ReviewList page = data("list-reviews.response.json", TiktokModels.ReviewList.class);
+        assertThat(page.nextPageToken()).isEqualTo("cjox");
+        TiktokModels.Review review = page.reviews().getFirst();
+        assertThat(review.reviewId()).isEqualTo("7494049642642900012");
+        assertThat(review.skuId()).isEqualTo("7494049642642800002");
+        assertThat(review.orderId()).isEqualTo("7494049642642700005");
+        assertThat(review.rating()).isEqualTo(5);
+        assertThat(review.buyerNickname()).isEqualTo("Lan Nguyễn");
+        assertThat(review.createTime()).isEqualTo(1764753300L);
+    }
+
+    @Test
     void sendMessageRequestSerializesLikeDocv2Example() {
         JsonNode expected = fixture("send-message.request.json");
         JsonNode actual = TiktokModels.JSON.valueToTree(

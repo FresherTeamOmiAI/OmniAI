@@ -1,6 +1,8 @@
 package com.omniai.channel.shopee;
 
-import com.omniai.channel.RecentIds;
+import com.omniai.channel.IdempotencyConfig.IdempotencyProperties;
+import com.omniai.channel.IdempotencyStore;
+import com.omniai.channel.MemoryIdempotencyStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,17 +36,28 @@ public class ShopeePushController {
     private final ShopeePushProcessor processor;
     private final Clock clock;
     private final JsonMapper json = JsonMapper.builder().build();
-    private final RecentIds seen = new RecentIds(10_000);
+    private final IdempotencyStore seen;
+    private final IdempotencyProperties idem;
 
     @Autowired
-    public ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor) {
-        this(properties, processor, Clock.systemUTC());
+    public ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor,
+                                IdempotencyStore seen, IdempotencyProperties idem) {
+        this(properties, processor, Clock.systemUTC(), seen, idem);
     }
 
+    /** Test: chống trùng trong bộ nhớ. */
     ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, Clock clock) {
+        this(properties, processor, clock, new MemoryIdempotencyStore(),
+                new IdempotencyProperties("memory", null, null, null));
+    }
+
+    ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, Clock clock,
+                         IdempotencyStore seen, IdempotencyProperties idem) {
         this.properties = properties;
         this.processor = processor;
         this.clock = clock;
+        this.seen = seen;
+        this.idem = idem;
     }
 
     @PostMapping("/push")
@@ -70,7 +83,8 @@ public class ShopeePushController {
             return error(HttpStatus.UNAUTHORIZED, "stale_timestamp");
         }
         String messageId = push.path("data").path("content").path("message_id").asString("");
-        if (!messageId.isBlank() && !seen.markIfNew(messageId)) {
+        String key = "shopee:message:" + push.path("shop_id").asString("") + ":" + messageId;
+        if (!messageId.isBlank() && !seen.claim(key, idem.ttl())) {
             log.info("Shopee push {} trùng, bỏ qua", messageId);
             return ResponseEntity.ok(ack(null));
         }
@@ -78,7 +92,7 @@ public class ShopeePushController {
             return ResponseEntity.ok(ack(processor.onPush(push)));
         } catch (RuntimeException e) {
             if (!messageId.isBlank()) {
-                seen.forget(messageId);
+                seen.release(key);
             }
             log.error("Shopee: xử lý push lỗi: {}", e.toString());
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "process_failed");
