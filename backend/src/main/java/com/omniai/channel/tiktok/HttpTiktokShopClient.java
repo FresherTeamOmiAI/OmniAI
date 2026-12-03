@@ -28,6 +28,9 @@ public class HttpTiktokShopClient implements TiktokShopClient {
     static final String IMAGE_UPLOAD = "/product/202309/images/upload";
     static final String CREATE_PRODUCT = "/product/202309/products";
     static final String EDIT_PRODUCT = "/product/202509/products/%s";
+    static final String GET_PRODUCT = "/product/202309/products/%s";
+    /** Không phải API TikTok: API riêng của simulator (US-55, T-55.2). */
+    static final String LIST_REVIEWS = "/product/202309/reviews";
     static final String UPDATE_PRICE = "/product/202309/products/%s/prices/update";
     static final String UPDATE_INVENTORY = "/product/202309/products/%s/inventory/update";
     static final String ACTIVATE = "/product/202309/products/activate";
@@ -207,6 +210,24 @@ public class HttpTiktokShopClient implements TiktokShopClient {
     public TiktokModels.ProductResult editProduct(String shopId, String productId, TiktokModels.ProductBody body) {
         return tokens.withCredential(shopId, c -> api.call(HttpMethod.PUT, EDIT_PRODUCT.formatted(productId), Map.of(),
                 body, c.getAccessToken(), c.getShopCipher(), TiktokModels.ProductResult.class));
+    }
+
+    @Override
+    public TiktokModels.ProductDetail getProduct(String shopId, String productId) {
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.GET, GET_PRODUCT.formatted(productId), Map.of(),
+                null, c.getAccessToken(), c.getShopCipher(), TiktokModels.ProductDetail.class));
+    }
+
+    @Override
+    public TiktokModels.ReviewList listReviews(String shopId, String productId, String pageToken, int pageSize) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("product_id", productId);
+        params.put("page_size", Integer.toString(pageSize));
+        if (pageToken != null) {
+            params.put("page_token", pageToken);
+        }
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.GET, LIST_REVIEWS, params, null,
+                c.getAccessToken(), c.getShopCipher(), TiktokModels.ReviewList.class));
     }
 
     @Override

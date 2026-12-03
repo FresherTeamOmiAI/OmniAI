@@ -1,6 +1,6 @@
 # TikTok Shop: bảng đối chiếu API cho simulator và đồng bộ hub ↔ kênh
 
-> Cập nhật: 2026-12-03 · US-29 chống trùng bằng Redis, fault trùng/trễ/xáo thứ tự (mục 5, 9); US-54 simulator tự duyệt sản phẩm, webhook PRODUCT_AUDIT_STATUS_CHANGE (mục 5, 9); 2026-12-03 · US-53 Ship Package (docv2) và Cancel Order (chưa đối chiếu) trên simulator, hub xác nhận / huỷ đơn; 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
+> Cập nhật: 2026-12-03 · US-29 chống trùng bằng Redis, fault trùng/trễ/xáo thứ tự (mục 5, 9); US-54 simulator tự duyệt sản phẩm, webhook PRODUCT_AUDIT_STATUS_CHANGE (mục 5, 9); 2026-12-03 · US-53 Ship Package (docv2) và Cancel Order (chưa đối chiếu) trên simulator, hub xác nhận / huỷ đơn; 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-03 · T-55.3 hub đọc đánh giá qua API riêng của simulator `GET /product/202309/reviews` (mục 7.2); 2026-12-03 · T-54.3 hub xử lý webhook PRODUCT_AUDIT_STATUS_CHANGE (type 35) và gọi Get Product (mục 5); 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
 > DTO chi tiết từng API (request, response, mã lỗi): [tiktok-dto.md](tiktok-dto.md), sinh bằng `tools/channel-api/extract_tiktok_dto.py`.
 
 ## 1. Nguồn và độ tin cậy
@@ -95,7 +95,8 @@ Scope cần cấp: `seller.authorization.info`, `seller.customer_service`; từ 
 
 - Đăng ký theo `event_type` (Event API). Có 17 loại, xem [tiktok-dto.md](tiktok-dto.md#update-shop-webhook).
 - **Envelope (chưa đối chiếu):** `{type: int, tts_notification_id: string, shop_id: string, timestamp: int (giây), data: object}`.
-  - Mã `type` mà hub dùng: 1 ORDER_STATUS_CHANGE, 6 SELLER_DEAUTHORIZATION, 7 UPCOMING_AUTHORIZATION_EXPIRATION, 13 NEW_CONVERSATION, 14 NEW_MESSAGE.
+  - Mã `type` mà hub dùng: 1 ORDER_STATUS_CHANGE, 6 SELLER_DEAUTHORIZATION, 7 UPCOMING_AUTHORIZATION_EXPIRATION, 13 NEW_CONVERSATION, 14 NEW_MESSAGE, 35 PRODUCT_AUDIT_STATUS_CHANGE.
+  - `data` của PRODUCT_AUDIT_STATUS_CHANGE (**chưa đối chiếu**, US-54): hub chỉ đọc `product_id` (thêm `update_time` nếu có) rồi gọi Get Product `GET /product/202309/products/{product_id}` lấy `status`, `update_time`, `audit.status`, `audit_failed_reasons[]` (theo [tiktok-dto.md](tiktok-dto.md#get-product)). Simulator cần trả các field này (T-54.2).
   - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #63).
   - `data` của NEW_MESSAGE: `{message_id, conversation_id, type, content (chuỗi JSON), create_time, is_visible, index, sender{im_user_id, role}}`, cùng dạng với message trong Get Conversation Messages.
 - **Chữ ký (chưa đối chiếu):** header `Authorization` = hex(`HMAC-SHA256(key = app_secret, msg = app_key + raw_body)`).
@@ -186,6 +187,7 @@ URL docv2 đã thử (2026-11-18, chỉ nhận khung JavaScript): `https://partn
 ### 7.2 Đánh giá sản phẩm (US-55)
 **Không thấy API đánh giá** trong 10 nhóm đã lưu (Authorization, Seller, Event, Customer Service, Products, Orders, Promotion, Fulfillment, Fulfillment by TikTok, Logistics; `grep -ri review` trên 169 trang chỉ ra "review" theo nghĩa duyệt sản phẩm, duyệt yêu cầu bồi thường). Tìm web 2026-11-18: API đánh giá chính thức duy nhất thấy được là **Research API** của TikTok for Developers (`POST https://open.tiktokapis.com/v2/research/tts/review/`, scope `research.data.basic`, [trang tài liệu](https://developers.tiktok.com/docs/en/research-api-specs-query-tiktok-shop-reviews)). API này dành cho nghiên cứu, không phải API của seller, nên không dùng được cho hub. Các dịch vụ "TikTok Shop reviews API" khác là scraper không chính thức.
 **Kết luận tạm:** chưa có bằng chứng Partner API có đánh giá cho seller. Chưa kết luận "không có" vì chưa mở được mục lục docv2. Nếu đúng là không có thì US-55 (S8) đổi thành chỉ giả lập trên simulator hoặc bỏ kênh TikTok, PO quyết.
+**Hub đã làm (T-55.3):** gọi `GET /product/202309/reviews?product_id=&page_token=&page_size=`, đây là **API riêng của simulator**, không phải API TikTok (`TiktokShopClient.listReviews`, hình dạng ở [de-xuat-event-US54-US55.md](de-xuat-event-US54-US55.md)). Simulator chưa có (T-55.2). Nếu PO bỏ kênh TikTok khỏi US-55 thì chỉ cần bỏ bean `TiktokRatingSource`.
 
 ## 8. Gợi ý thêm (thiếu hoặc chưa hợp lý) và lý do
 

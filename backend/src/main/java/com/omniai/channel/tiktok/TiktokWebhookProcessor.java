@@ -51,6 +51,7 @@ public class TiktokWebhookProcessor implements DisposableBean {
     private final PolicyEngine policyEngine;
     private final ConversationRecorder recorder;
     private final TiktokOrderConnector orders;
+    private final TiktokReviewConnector reviews;
     private final int maxAttempts;
     private final Duration backoff;
     private final ScheduledExecutorService retries;
@@ -63,9 +64,11 @@ public class TiktokWebhookProcessor implements DisposableBean {
 
     public TiktokWebhookProcessor(TiktokChatAdapter adapter, MessageRouter router, TiktokShopClient client,
                                   TiktokTokenManager tokens, PolicyEngine policyEngine, ConversationRecorder recorder,
-                                  TiktokProperties props, TiktokOrderConnector orders, IdempotencyStore answered,
+                                  TiktokProperties props, TiktokOrderConnector orders,
+                                  TiktokReviewConnector reviews, IdempotencyStore answered,
                                   IdempotencyProperties idem) {
         this.orders = orders;
+        this.reviews = reviews;
         this.answered = answered;
         this.idem = idem;
         this.adapter = adapter;
@@ -88,6 +91,7 @@ public class TiktokWebhookProcessor implements DisposableBean {
             switch (envelope.type()) {
                 case TiktokWebhookType.NEW_MESSAGE -> onNewMessage(envelope);
                 case TiktokWebhookType.ORDER_STATUS_CHANGE -> orders.onStatusChange(envelope);
+                case TiktokWebhookType.PRODUCT_AUDIT_STATUS_CHANGE -> reviews.onAuditChange(envelope);
                 case TiktokWebhookType.NEW_CONVERSATION ->
                         log.info("TikTok: hội thoại mới ở shop {}: {}", envelope.shopId(), envelope.data());
                 case TiktokWebhookType.SELLER_DEAUTHORIZATION -> {

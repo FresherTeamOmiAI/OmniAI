@@ -27,9 +27,11 @@ public class AdminSyncController {
     static final int MAX_IDS = 100;
 
     private final ProductSyncService service;
+    private final ProductReviewService reviews;
 
-    public AdminSyncController(ProductSyncService service) {
+    public AdminSyncController(ProductSyncService service, ProductReviewService reviews) {
         this.service = service;
+        this.reviews = reviews;
     }
 
     /** Kênh có connector đồng bộ (mã sales_channel). */
@@ -45,6 +47,18 @@ public class AdminSyncController {
             throw bad("ids phải có 1 đến " + MAX_IDS + " id");
         }
         return service.ofProducts(ids);
+    }
+
+    /**
+     * Trạng thái duyệt trên sàn của các sản phẩm {@code ids=1,2,3} (US-54, T-54.3; tối đa 100 id). Sản phẩm / kênh chưa
+     * có event duyệt nào thì không có dòng.
+     */
+    @GetMapping("/reviews/by-ids")
+    public List<ReviewView> reviewsByProducts(@RequestParam List<Long> ids) {
+        if (ids.isEmpty() || ids.size() > MAX_IDS) {
+            throw bad("ids phải có 1 đến " + MAX_IDS + " id");
+        }
+        return reviews.ofProducts(ids);
     }
 
     /** Danh sách phân trang, lọc {@code status}, {@code channel}, mới cập nhật trước. */
