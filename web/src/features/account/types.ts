@@ -110,3 +110,24 @@ export interface ErasedView {
   ordersAnonymized: number
   identities: number
 }
+
+/** Hồ sơ da (US-19, `GET/PUT /api/me/profile`). `skinType`, `skinConcerns` là mã trong shared/vocabulary. */
+export interface SkinProfile {
+  customerId: number
+  skinType: string | null
+  skinConcerns: string[]
+  allergies: string[]
+  pregnant: boolean
+  source: 'FORM' | 'CHAT'
+  healthConsentAt: string
+  updatedAt: string
+}
+
+/** Body PUT. `consent` luôn true: form bắt tick đồng ý lưu dữ liệu sức khoẻ trước khi gửi. */
+export interface SkinProfileInput {
+  skinType: string | null
+  skinConcerns: string[]
+  allergies: string[]
+  pregnant: boolean
+  consent: true
+}

@@ -70,3 +70,35 @@
 /* Gợi ý liên kết "Có phải bạn cũng mua ở X?" (/account/link, US-37). Thẻ con dùng lại .link-request */
 .link-suggestions { border-color: var(--color-primary); }
 .link-suggestion-detail { font-size: var(--text-sm); }
+
+/* Hồ sơ da (/account/profile, US-19, T-19.4). Dùng lại khung .link-page, .link-card */
+.profile-form { gap: var(--space-5); }
+.profile-group { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.profile-group > legend, .profile-label { margin-bottom: var(--space-1); padding: 0; font-weight: 600; }
+.profile-group > legend + * { margin-top: var(--space-2); }
+.profile-options { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.profile-option { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; font-size: var(--text-sm); }
+.profile-option input, .profile-consent input { flex-shrink: 0; width: auto; }
+.profile-error { color: var(--color-danger); font-size: var(--text-sm); font-weight: 500; }
+.profile-group[aria-invalid="true"] .profile-options { outline: 1px solid var(--color-danger); outline-offset: 4px; border-radius: var(--radius-sm); }
+.profile-add { display: flex; gap: var(--space-2); }
+.profile-add input { flex: 1 1 auto; min-width: 0; }
+.profile-add input[aria-invalid="true"] { border-color: var(--color-danger); }
+.allergy-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.allergy-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 2px 4px 2px var(--space-3);
+  border: 1px solid var(--color-border-strong); border-radius: 999px; background: var(--color-surface-2); font-size: var(--text-sm);
+}
+.allergy-chip span { overflow-wrap: anywhere; }
+.allergy-remove {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--color-muted); font-size: 1.1rem; line-height: 1; cursor: pointer;
+}
+.allergy-remove:hover { background: var(--color-danger-soft); color: var(--color-danger); }
+.allergy-remove:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.profile-consent { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2); align-items: start; font-size: var(--text-sm); }
+.profile-consent input { margin-top: 3px; }
+@media (max-width: 640px) {
+  /* Chừa chỗ cho nút chat nổi 52 px ở góc dưới (T-45.4) để không che nút Lưu */
+  .link-page { padding-bottom: 88px; }
+}

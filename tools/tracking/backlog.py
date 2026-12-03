@@ -342,7 +342,9 @@ BACKLOG = [
        "AI Brain", "WEB, SHOPEE",
        [("Trích hồ sơ da từ hội thoại", "AI", C, 2, "8/10 câu mẫu trích đúng"),
         ("Tool get_customer_profile", "AI", C, 1, "Agent dùng hồ sơ khi tư vấn"),
-        ("API hồ sơ khách (đọc/ghi)", "API", L, 1.5, "Test API")]),
+        ("API hồ sơ khách (đọc/ghi)", "API", L, 1.5, "Test API"),
+        # Thêm 03/12: AC "khai trên web" cần chỗ khai, API T-19.3 đã có
+        ("Form khai hồ sơ da trên web", "FE", L, 1.5, "Khai/sửa/xoá được, TC trình duyệt đạt")]),
     us("US-20", "A", "Must have", "P0", 4, H, "Luật đủ 3 kênh",
        "Là chủ shop, tôi muốn mỗi kênh có bộ luật riêng đã đối chiếu với quy định hiện hành.",
        "Given 3 file YAML WEB, SHOPEE, TIKTOK + common\nWhen chạy test\nThen mỗi luật có >= 2 test (khớp và không khớp nhầm)",
