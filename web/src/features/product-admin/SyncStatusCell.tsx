@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { formatVnd } from '../../shared/lib/format'
 import type { Product } from '../../shared/types'
-import type { SyncAspect, SyncStatus, SyncView } from './api'
+import type { ReviewStatus, ReviewView, SyncAspect, SyncStatus, SyncView } from './api'
 
 // Trạng thái đồng bộ 1 sản phẩm ra từng sàn trên bảng admin (US-49, T-49.3). Owner: LucVT.
 // Ô trong bảng: mỗi kênh 1 nhãn gộp 3 phần (nội dung, giá, tồn). Bấm nhãn mở 1 hàng chi tiết rộng hết bảng
 // ngay dưới sản phẩm (SyncDetail): trạng thái từng phần, giá trị đang có trên sàn, lỗi gần nhất, nút Thử lại.
 // Backend không lưu giá trị đã gửi; phần SYNCED nghĩa là sàn giữ đúng giá trị hiện tại của hub (hub đổi thì dòng
 // về PENDING), nên giá trị hiện ở đây lấy từ sản phẩm trên hub.
+// Trạng thái duyệt của sàn (US-54, T-54.3): nhãn thứ hai cạnh nhãn đồng bộ khi sàn chưa duyệt / từ chối / khoá;
+// chi tiết hiện lý do và gợi ý sửa của sàn.
 
 const ASPECTS: { aspect: SyncAspect; label: string }[] = [
   { aspect: 'PRODUCT', label: 'Nội dung' },
@@ -34,6 +36,14 @@ function summarize(rows: SyncView[]): Summary {
   return 'SYNCED'
 }
 
+/** Nhãn duyệt trong ô bảng. APPROVED không hiện nhãn để ô gọn, chỉ thấy trong chi tiết. */
+const REVIEW: Record<ReviewStatus, { label: string; badge: string; text: string }> = {
+  REVIEWING: { label: 'Đang duyệt', badge: 'badge badge-warn', text: 'Sàn đang duyệt' },
+  APPROVED: { label: 'Đã duyệt', badge: 'badge badge-on', text: 'Sàn đã duyệt' },
+  REJECTED: { label: 'Bị từ chối', badge: 'badge badge-danger', text: 'Sàn từ chối' },
+  BANNED: { label: 'Bị khoá', badge: 'badge badge-danger', text: 'Sàn khoá vì vi phạm' },
+}
+
 const time = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit' }) : ''
 
@@ -46,29 +56,34 @@ interface CellProps {
   productId: number
   channels: SyncChannel[]
   rows: SyncView[]
+  /** Trạng thái duyệt của sản phẩm này trên các sàn (có thể rỗng). */
+  reviews: ReviewView[]
   /** Mã kênh đang mở chi tiết của sản phẩm này, null nếu không mở. */
   open: string | null
   onToggle: (channel: string) => void
 }
 
-export function SyncStatusCell({ productId, channels, rows, open, onToggle }: CellProps) {
+export function SyncStatusCell({ productId, channels, rows, reviews, open, onToggle }: CellProps) {
   return (
     <div className="sync-cell">
       {channels.map((c) => {
         const own = rows.filter((r) => r.channel === c.code)
         const summary = SUMMARY[summarize(own)]
+        const review = reviews.find((r) => r.channel === c.code)
+        const flag = review && review.status !== 'APPROVED' ? REVIEW[review.status] : null
         const content = (
           <>
             <span className="sync-channel">{c.name}</span>
             <span className={summary.badge}>{summary.label}</span>
+            {flag && <span className={flag.badge}>{flag.label}</span>}
           </>
         )
-        if (own.length === 0) {
+        if (own.length === 0 && !review) {
           return <span key={c.code} className="sync-item" title={`${c.name}: sản phẩm chưa từng gửi lên kênh này`}>{content}</span>
         }
         return (
           <button key={c.code} type="button" className="sync-item sync-toggle" aria-expanded={open === c.code}
-            aria-controls={`sync-detail-${productId}`} title={`${c.name}: ${summary.label}. Bấm để xem chi tiết`}
+            aria-controls={`sync-detail-${productId}`} title={`${c.name}: ${summary.label}${flag ? `, ${flag.label.toLowerCase()}` : ''}. Bấm để xem chi tiết`}
             onClick={() => onToggle(c.code)}>
             {content}
           </button>
@@ -95,11 +110,12 @@ interface DetailProps {
   product: Product
   channel: SyncChannel
   rows: SyncView[]
+  review?: ReviewView
   onRetry: (productId: number, channel: string, aspect: SyncAspect) => Promise<void>
   onClose: () => void
 }
 
-export function SyncDetail({ product, channel, rows, onRetry, onClose }: DetailProps) {
+export function SyncDetail({ product, channel, rows, review, onRetry, onClose }: DetailProps) {
   const productId = product.id
   const [retrying, setRetrying] = useState<SyncAspect | null>(null)
   const own = rows.filter((r) => r.channel === channel.code)
@@ -154,6 +170,35 @@ export function SyncDetail({ product, channel, rows, onRetry, onClose }: DetailP
           )
         })}
       </ul>
+      {review && <ReviewDetail review={review} />}
     </section>
+  )
+}
+
+/** Kết quả duyệt của sàn: trạng thái, giờ sàn báo, lý do + gợi ý sửa (nếu từ chối / khoá). */
+function ReviewDetail({ review }: { review: ReviewView }) {
+  const info = REVIEW[review.status]
+  const bad = review.status === 'REJECTED' || review.status === 'BANNED'
+  return (
+    <div className={bad ? 'sync-review sync-review-bad' : 'sync-review'}>
+      <span className="sync-part-label">Duyệt trên sàn</span>
+      <span>
+        <span className={info.badge}>{info.text}</span>
+        <span className="muted"> · <code>{review.channelStatus}</code> · {time(review.channelUpdatedAt)}</span>
+      </span>
+      {bad && review.reasons.length === 0 && <span className="muted">Sàn không gửi lý do.</span>}
+      {review.reasons.length > 0 && (
+        <ul className="sync-review-reasons">
+          {review.reasons.map((r, i) => (
+            <li key={i}>
+              {r.position && <span className="muted">{r.position}: </span>}
+              <strong>{r.reason ?? 'Không rõ lý do'}</strong>
+              {r.suggestion && <span className="sync-review-hint">Cách sửa: {r.suggestion}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {bad && <span className="muted">Sửa sản phẩm theo lý do trên. Kênh có đồng bộ phần Nội dung sẽ tự gửi lại khi bấm Lưu.</span>}
+    </div>
   )
 }

@@ -47,6 +47,11 @@ public interface TiktokShopClient {
     /** Update Inventory (202309), 1 kho. */
     void updateInventory(String shopId, String productId, String skuId, String warehouseId, int quantity);
 
+    /** Get Product (202309), để đọc trạng thái duyệt và lý do từ chối (US-54). */
+    default TiktokModels.ProductDetail getProduct(String shopId, String productId) {
+        throw new UnsupportedOperationException("getProduct");
+    }
+
     // ---------- Orders (US-51) ----------
 
     /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */

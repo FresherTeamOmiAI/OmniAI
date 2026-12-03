@@ -1,6 +1,6 @@
 # Đề xuất: event duyệt sản phẩm (US-54) và đánh giá (US-55) từ sàn về hub
 
-> Cập nhật: 2026-12-03 · bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
+> Cập nhật: 2026-12-03 · phía hub của US-54 đã làm (T-54.3, decisions #59), phần "Hub lưu và hiện" ghi đúng code; còn lại là bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
 
 Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simulator (T-54.1, T-54.2, T-55.1, T-55.2) và hub (T-54.3, T-55.3) làm song song, không phải sửa lại khi nối.
 
@@ -68,9 +68,9 @@ Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simul
 }
 ```
 
-**Hub đọc chi tiết:**
-- trạng thái: `v2.product.get_item_base_info` (`item_status`: `NORMAL`, `REVIEWING`, `BANNED`, `UNLIST`...);
-- lý do: nếu Shopee có API riêng cho lý do vi phạm thì dùng API đó; nếu không, simulator trả thêm field (tên do ChienPX chốt) và ghi rõ "không phải API Shopee".
+**Hub đọc (đã làm ở T-54.3):** Shopee gửi kèm chi tiết trong push nên hub đọc thẳng từ push, không gọi thêm API.
+- trạng thái: `data.item_status` (`NORMAL`, `REVIEWING`, `BANNED`, `SHOPEE_DELETE`; `UNLIST`, `SELLER_DELETE` là seller tự làm nên bỏ qua). Push thiếu field này thì hub gọi `v2.product.get_item_base_info?item_id_list=` và đọc `item_list[0].item_status`;
+- lý do: `data.item_status_details[]` gồm `violation_type`, `violation_reason`, `suggestion`. Cần ChienPX đối chiếu tên field; sai thì chỉ sửa `ShopeeReviewConnector`.
 
 ### Simulator tự duyệt theo luật kênh
 
@@ -84,7 +84,7 @@ Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simul
 
 ### Hub lưu và hiện (T-54.3, LucVT)
 
-**Bảng mới `product_channel_review_status`** (V29):
+**Bảng mới `product_channel_review`** (V29):
 
 | Cột | Ghi chú |
 |---|---|
@@ -108,7 +108,7 @@ Bảng đổi trạng thái sàn sang trạng thái hub:
 - cột "Trạng thái trên sàn" có badge cho từng kênh;
 - di chuột hoặc bấm vào thì thấy lý do và gợi ý sửa.
 
-API: thêm `review` vào `SyncView` đang trả ở `GET /api/admin/sync/products/by-ids`, để màn hình không phải gọi thêm.
+API: `GET /api/admin/sync/reviews/by-ids?ids=` (tách khỏi `SyncView` vì vòng đời khác: sửa nội dung không được xoá lý do từ chối). Màn admin gọi cùng lượt với trạng thái đồng bộ.
 
 ---
 
