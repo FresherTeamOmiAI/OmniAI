@@ -1,6 +1,6 @@
 # Tổng quan hệ thống
 
-> Cập nhật: 2026-12-03 · T-29.1 Redis cho chống trùng, biến `REDIS_HOST`, `IDEMPOTENCY_STORE`; T-29.2, T-54.2 biến `SIM_FAULT_*`, `SIM_AUDIT_DELAY`, `SIM_POLICY_DIR` của simulator; 2026-12-03 · T-37.2 thêm `shared/identity/`, `tools/identity/`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
+> Cập nhật: 2026-12-04 · T-46.4 link hướng dẫn admin `docs/guides/admin/`; 2026-12-03 · T-29.1 Redis cho chống trùng, biến `REDIS_HOST`, `IDEMPOTENCY_STORE`; T-29.2, T-54.2 biến `SIM_FAULT_*`, `SIM_AUDIT_DELAY`, `SIM_POLICY_DIR` của simulator; 2026-12-03 · T-37.2 thêm `shared/identity/`, `tools/identity/`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
 > Nguồn: `README.md`, `docker-compose.yml`, `.env.example`, `simulators/tiktok-shop/src/main/resources/application.yml`, `simulators/shopee/src/main/resources/application.yml`, `backend/src/main/resources/application.yml`, `web/vite.config.ts`, `tools/systembat/`
 
 ## Mục tiêu
@@ -78,6 +78,8 @@ Chi tiết trong `tools/systembat/README.md`:
 - Bench: `run-bench.bat`, cần backend + brain đang chạy, tức là cần `LLM_API_KEY` và tốn quota LLM thật. Ca TikTok (`--dataset datasets\tiktok-flow.jsonl`) cần thêm simulator và shop đã ủy quyền. Ca Shopee (`datasets\shopee-flow.jsonl`) cần thêm simulator Shopee (`--shopee-sim-url`, mặc định `SHOPEE_SIM_URL`).
 
 Lệnh tay (macOS/Linux) xem `README.md` gốc.
+
+Hướng dẫn dùng cho admin cửa hàng (người ngoài team, có ảnh từng màn): [docs/guides/admin/README.md](../guides/admin/README.md) (T-46.4).
 
 ## Quy ước chung
 - Commit theo Conventional Commits, kèm mã task: `feat(channel): ... [T-17.1]`. Không thêm attribution AI (xem `CLAUDE.md`).
