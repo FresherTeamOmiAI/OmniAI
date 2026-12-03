@@ -71,10 +71,44 @@ public class CustomerOrder {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    /**
+     * Người nhận của đơn sàn (V33, T-37.3), để so danh tính (US-37). Chỉ tên, SĐT đã che ({@code *******456}), tỉnh,
+     * quận; không có số nhà. Đơn web: null. Gán qua {@link #setRecipient}.
+     */
+    @Column(name = "recipient_name", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientName;
+
+    @Column(name = "recipient_phone", length = 32)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientPhone;
+
+    @Column(name = "recipient_province", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientProvince;
+
+    @Column(name = "recipient_district", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientDistrict;
+
     /** line_no bắt đầu từ 1 theo thứ tự trong list. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "customer_order_item", joinColumns = @JoinColumn(name = "order_id"))
     @OrderColumn(name = "line_no")
     @ListIndexBase(1)
     private List<OrderItem> items = new ArrayList<>();
+
+    /** Người nhận hiện tại của đơn, null nếu chưa biết. */
+    public MarketplaceOrder.Recipient getRecipient() {
+        MarketplaceOrder.Recipient r = new MarketplaceOrder.Recipient(recipientName, recipientPhone, recipientProvince,
+                recipientDistrict);
+        return r.isEmpty() ? null : r;
+    }
+
+    public void setRecipient(MarketplaceOrder.Recipient r) {
+        recipientName = r == null ? null : r.name();
+        recipientPhone = r == null ? null : r.phone();
+        recipientProvince = r == null ? null : r.province();
+        recipientDistrict = r == null ? null : r.district();
+    }
 }

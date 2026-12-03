@@ -36,7 +36,7 @@ import java.util.Objects;
  * (cùng quy ước decisions #52); mã liên kết; mã OTP theo email; log consent (qua mã ẩn danh).
  *
  * <p>Xoá (decisions #56): xoá hội thoại, hồ sơ da, mã liên kết, OTP, lần gõ mã sai, danh tính kênh và dòng customer;
- * đơn hàng giữ lại cho thống kê nhưng bỏ {@code customer_id} / {@code buyer_external_id}; log consent ghi thêm
+ * đơn hàng giữ lại cho thống kê nhưng bỏ {@code customer_id} / {@code buyer_external_id} / người nhận (V33); log consent ghi thêm
  * WITHDRAWN rồi chỉ còn mã ẩn danh. Hệ thống chưa có vector bộ nhớ hội thoại theo khách (chưa có bảng nào), nên chưa
  * có gì để xoá ở phần đó; khi thêm thì phải xoá ở {@link #erase}.
  */
@@ -77,8 +77,12 @@ public class PersonalDataService {
     public record OrderLineData(String sku, String productName, long unitPrice, int quantity, long lineTotal) {
     }
 
+    /** Người nhận của đơn sàn (V33): tên, SĐT đã che, tỉnh, quận. Đơn web: null. */
+    public record RecipientData(String name, String phone, String province, String district) {
+    }
+
     public record OrderData(Long id, String channel, String externalOrderId, String status, long totalAmount,
-                            Instant createdAt, List<OrderLineData> items) {
+                            Instant createdAt, RecipientData recipient, List<OrderLineData> items) {
     }
 
     public record Export(Instant exportedAt, CustomerData customer, List<IdentityData> identities,
@@ -179,7 +183,8 @@ public class PersonalDataService {
 
         int conversations = jdbc.update("DELETE FROM conversation cv WHERE " + CONVERSATIONS_OF, customerId, customerId);
         // Đơn giữ cho thống kê, bỏ mọi thứ nối về người: đơn sàn trước (cần danh tính để tìm), rồi đơn web.
-        int orders = jdbc.update("UPDATE customer_order o SET buyer_external_id = NULL WHERE o.channel_code <> 'WEB' "
+        int orders = jdbc.update("UPDATE customer_order o SET buyer_external_id = NULL, recipient_name = NULL, "
+                + "recipient_phone = NULL, recipient_province = NULL, recipient_district = NULL WHERE o.channel_code <> 'WEB' "
                 + "AND EXISTS (SELECT 1 FROM channel_identity ci WHERE ci.customer_id = ? AND ci.channel = o.channel_code "
                 + "AND ci.external_id = o.buyer_external_id)", customerId);
         orders += jdbc.update("UPDATE customer_order SET customer_id = NULL WHERE customer_id = ?", customerId);
@@ -247,11 +252,17 @@ public class PersonalDataService {
 
     private List<OrderData> orders(long customerId) {
         Map<Long, OrderData> byId = new LinkedHashMap<>();
-        jdbc.query("SELECT o.id, o.channel_code, o.external_order_id, o.status, o.total_amount, o.created_at "
+        jdbc.query("SELECT o.id, o.channel_code, o.external_order_id, o.status, o.total_amount, o.created_at, "
+                + "o.recipient_name, o.recipient_phone, o.recipient_province, o.recipient_district "
                 + "FROM customer_order o WHERE " + ORDERS_OF + " ORDER BY o.created_at, o.id", rs -> {
             long id = rs.getLong("id");
+            RecipientData recipient = new RecipientData(rs.getString("recipient_name"), rs.getString("recipient_phone"),
+                    rs.getString("recipient_province"), rs.getString("recipient_district"));
+            boolean none = recipient.name() == null && recipient.phone() == null && recipient.province() == null
+                    && recipient.district() == null;
             byId.put(id, new OrderData(id, rs.getString("channel_code"), rs.getString("external_order_id"),
-                    rs.getString("status"), rs.getLong("total_amount"), instant(rs, "created_at"), new ArrayList<>()));
+                    rs.getString("status"), rs.getLong("total_amount"), instant(rs, "created_at"),
+                    none ? null : recipient, new ArrayList<>()));
         }, customerId, customerId);
         if (byId.isEmpty()) {
             return List.of();
