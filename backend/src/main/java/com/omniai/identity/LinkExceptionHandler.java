@@ -11,6 +11,7 @@ import com.omniai.identity.LinkErrors.LinkLocked;
 import com.omniai.identity.LinkErrors.LinkRequestNotFound;
 import com.omniai.identity.LinkErrors.OrderClaimInvalid;
 import com.omniai.identity.LinkErrors.OrderLookupUnavailable;
+import com.omniai.identity.LinkErrors.SuggestionStale;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,7 +30,7 @@ import java.util.List;
  * {@code link_code_invalid} (404, kèm {@code attemptsLeft}), {@code link_code_expired} (410),
  * {@code link_locked} (423, kèm {@code retryAfterSeconds} và header {@code Retry-After}),
  * {@code identity_already_linked} (409), {@code order_claim_invalid} (404, US-26, kèm {@code attemptsLeft}),
- * {@code order_lookup_unavailable} (503, US-26). Sai dữ liệu là 400 {@code errors[{field, message}]}.
+ * {@code order_lookup_unavailable} (503, US-26), {@code suggestion_stale} (409, US-37). Sai dữ liệu là 400 {@code errors[{field, message}]}.
  */
 @RestControllerAdvice(assignableTypes = {MeLinkController.class, InternalLinkController.class})
 class LinkExceptionHandler {
@@ -60,6 +61,7 @@ class LinkExceptionHandler {
             case IdentityAlreadyLinked ignored -> HttpStatus.CONFLICT;
             case OrderClaimInvalid ignored -> HttpStatus.NOT_FOUND;
             case OrderLookupUnavailable ignored -> HttpStatus.SERVICE_UNAVAILABLE;
+            case SuggestionStale ignored -> HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };
         ProblemDetail pd = problem(status, "Không liên kết được", e.getMessage());

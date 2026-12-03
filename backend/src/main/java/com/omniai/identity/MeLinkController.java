@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Mã liên kết OMNI phía web (US-22, T-22.1): lấy mã (T-22.2) và xác nhận/từ chối yêu cầu liên kết (T-22.4);
- * liên kết bằng mã đơn sàn (US-26).
+ * liên kết bằng mã đơn sàn (US-26); gợi ý liên kết xác suất (US-37, T-37.4).
  * Nằm dưới /api/me nên cần JWT của khách; {@code customerId} = {@code sub}.
  */
 @RestController
@@ -36,10 +36,30 @@ public class MeLinkController {
 
     private final LinkCodeService links;
     private final OrderClaimService orderClaims;
+    private final LinkSuggestionService suggestions;
 
-    public MeLinkController(LinkCodeService links, OrderClaimService orderClaims) {
+    public MeLinkController(LinkCodeService links, OrderClaimService orderClaims, LinkSuggestionService suggestions) {
         this.links = links;
         this.orderClaims = orderClaims;
+        this.suggestions = suggestions;
+    }
+
+    /** US-37, UC-11: "có phải bạn cũng mua ở X?". Chỉ gợi ý, không gắn gì cho tới khi khách xác nhận. */
+    @GetMapping("/api/me/link-suggestions")
+    public List<LinkSuggestionService.SuggestionView> suggestions(@AuthenticationPrincipal Jwt jwt) {
+        return suggestions.list(customerId(jwt));
+    }
+
+    @PostMapping("/api/me/link-suggestions/{id}/confirm")
+    public LinkCodeService.Linked confirmSuggestion(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
+                                                    @Valid @RequestBody ConfirmRequest request) {
+        return suggestions.confirm(customerId(jwt), id);
+    }
+
+    @PostMapping("/api/me/link-suggestions/{id}/reject")
+    public ResponseEntity<Void> rejectSuggestion(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+        suggestions.reject(customerId(jwt), id);
+        return ResponseEntity.noContent().build();
     }
 
     /** Liên kết bằng mã đơn (US-26, UC-10). 200 kèm kênh + người mua đã che. */

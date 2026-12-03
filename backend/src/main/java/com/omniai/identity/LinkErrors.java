@@ -84,7 +84,18 @@ public final class LinkErrors {
         }
     }
 
-    /** Không có yêu cầu liên kết này của khách đang đăng nhập: 404. */
+    /** US-37: lúc xác nhận, điểm tương đồng tính lại không còn đạt ngưỡng (dữ liệu đơn đã đổi): 409. */
+    public static final class SuggestionStale extends LinkError {
+        SuggestionStale() {
+            super("Gợi ý này không còn phù hợp, hãy tải lại danh sách gợi ý");
+        }
+
+        @Override
+        public String code() {
+            return "suggestion_stale";
+        }
+    }
+
     /** US-26: không có đơn, SĐT không khớp, hoặc đơn không có người mua. Gộp chung để không lộ đơn nào tồn tại. */
     public static final class OrderClaimInvalid extends LinkError {
         private final int attemptsLeft;
@@ -116,6 +127,7 @@ public final class LinkErrors {
         }
     }
 
+    /** Không có yêu cầu liên kết / gợi ý liên kết này của khách đang đăng nhập: 404. */
     public static final class LinkRequestNotFound extends RuntimeException {
         LinkRequestNotFound(long id) {
             super("Không có yêu cầu liên kết id=" + id);
