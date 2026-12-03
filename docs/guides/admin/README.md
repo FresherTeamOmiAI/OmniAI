@@ -71,8 +71,6 @@ TikTok Shop), tồn kho, trạng thái, **Đồng bộ sàn**, và các nút S�
 
 ![Danh sách sản phẩm](img/02-san-pham.png)
 
-> Màn hình hẹp (laptop 13") thì các nút ở cuối dòng có thể bị khuất: kéo ngang bảng để thấy.
-
 ### 3.1 Tìm, lọc
 - Gõ SKU hoặc tên vào ô **Tìm theo SKU hoặc tên…** → **Tìm**.
 - Ô **Mọi trạng thái**: chọn **Đang bán** hoặc **Đã ẩn**.

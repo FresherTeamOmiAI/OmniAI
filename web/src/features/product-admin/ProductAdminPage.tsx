@@ -273,12 +273,14 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
                       </td>
                     )}
                     <td className="row-actions">
-                      <button type="button" className="btn btn-sm" onClick={() => setEditing({ mode: 'edit', product: p })}>Sửa</button>
-                      <button type="button" className="btn btn-sm" onClick={() => setHistory(p)}>Lịch sử giá</button>
-                      <button type="button" className="btn btn-sm" onClick={() => setRatingsOf(p)}>Đánh giá</button>
-                      <button type="button" className="btn btn-sm" disabled={toggling === p.id} onClick={() => toggleActive(p)}>
-                        {p.active ? 'Ẩn' : 'Hiện'}
-                      </button>
+                      <div className="row-actions-grid">
+                        <button type="button" className="btn btn-sm" onClick={() => setEditing({ mode: 'edit', product: p })}>Sửa</button>
+                        <button type="button" className="btn btn-sm" onClick={() => setHistory(p)}>Lịch sử giá</button>
+                        <button type="button" className="btn btn-sm" onClick={() => setRatingsOf(p)}>Đánh giá</button>
+                        <button type="button" className="btn btn-sm" disabled={toggling === p.id} onClick={() => toggleActive(p)}>
+                          {p.active ? 'Ẩn' : 'Hiện'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                   {openChannel && (

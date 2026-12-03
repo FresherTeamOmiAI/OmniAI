@@ -19,8 +19,10 @@
 .cell-name { font-weight: 600; }
 .cell-sub { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 .row-hidden td { background: var(--color-surface-2); color: var(--color-muted); }
-.row-actions { text-align: right; white-space: nowrap; }
-.row-actions .btn + .btn { margin-left: var(--space-2); }
+.product-table th, .product-table td { padding-inline: var(--space-3); }
+/* 4 nút xếp dọc, cùng rộng: bảng vừa khung ở màn 1280 px, không phải kéo ngang (T-46.4). Hàng vốn đã cao vì cột Đồng bộ sàn */
+.row-actions-grid { display: grid; gap: var(--space-1); }
+.row-actions-grid .btn { white-space: nowrap; }
 
 /* Đồng bộ sàn (T-49.3): mỗi kênh 1 nhãn trong ô; bấm nhãn mở 1 hàng chi tiết rộng hết bảng ngay dưới sản phẩm */
 .badge-danger { border-color: var(--color-danger-border); background: var(--color-danger-soft); color: var(--color-danger); }
