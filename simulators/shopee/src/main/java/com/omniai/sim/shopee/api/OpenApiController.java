@@ -26,7 +26,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Simulator Shopee theo schema Open Platform v2. Owner: ChienPX. T-50.3, T-51.1, T-21.6.
+ * Simulator Shopee theo schema Open Platform v2. Owner: ChienPX. T-50.3, T-51.1, T-21.6; T-53.3 (LucVT): xác nhận giao
+ * ({@code get_shipping_parameter}, {@code ship_order}) và huỷ đơn ({@code cancel_order}).
  * Không gọi API sàn thật. Hub gửi giá/tồn vào đúng path của Shopee; simulator phát đơn bằng push code 3
  * rồi trả chi tiết đơn khi hub gọi get_order_detail. Chat shop là bản giả lập: trang seller chat bị khóa quyền.
  * Hai endpoint phát ({@code /api/simulator/shopee/orders}, {@code /webchat}) luôn trả raw body + chữ ký; gửi kèm
@@ -41,6 +42,16 @@ public class OpenApiController {
     static final String SEND_MESSAGE_PATH = "/api/v2/sellerchat/send_message";
     static final String GET_MESSAGE_PATH = "/api/v2/sellerchat/get_message";
     static final String CONVERSATION_LIST_PATH = "/api/v2/sellerchat/get_conversation_list";
+    static final String SHIPPING_PARAMETER_PATH = "/api/v2/logistics/get_shipping_parameter";
+    static final String SHIP_ORDER_PATH = "/api/v2/logistics/ship_order";
+    static final String CANCEL_ORDER_PATH = "/api/v2/order/cancel_order";
+    /** Địa chỉ lấy hàng mặc định của shop giả lập (get_shipping_parameter → ship_order pickup.address_id). */
+    static final long PICKUP_ADDRESS_ID = 200_001L;
+    static final int PICKUP_DAYS = 3;
+    /** Trạng thái còn huỷ được: trước khi giao cho đơn vị vận chuyển. */
+    static final Set<String> CANCELLABLE = Set.of("UNPAID", "READY_TO_SHIP", "PROCESSED");
+    static final Set<String> CANCEL_REASONS = Set.of("OUT_OF_STOCK", "CUSTOMER_REQUEST", "UNDELIVERABLE_AREA",
+            "COD_NOT_SUPPORTED");
     private static final long SIGN_WINDOW_SECONDS = 300;
     private static final int CHAT_PAGE_DEFAULT = 25;
     private static final int CHAT_PAGE_MAX = 60;
@@ -175,6 +186,168 @@ public class OpenApiController {
                 orderSn, status, now, body.path("cod").asBoolean(false), body.path("message_to_seller").asString(""),
                 daysToShip, now + daysToShip * 86400L, line, buyer);
 
+        ShopeeStore.Push push = orderStatusPush(orderSn, status, now);
+        String raw = push.rawBody();
+        String authorization = push.authorization();
+        store.saveOrder(properties.shopId(), order, push);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("order_sn", orderSn);
+        response.put("callback_url", properties.pushCallbackUrl());
+        response.put("authorization", authorization);
+        response.put("raw_body", raw);
+        response.put("body", json.readValue(raw, Map.class));
+        response.put("delivered_by_simulator", deliver(body, 3, orderSn, raw, authorization));
+        return response;
+    }
+
+    /**
+     * Thông số giao hàng của đơn (T-53.3). Simulator chỉ hỗ trợ pickup: 1 địa chỉ lấy hàng mặc định, khung giờ lấy
+     * hàng {@value #PICKUP_DAYS} ngày tới. Chỉ đơn {@code READY_TO_SHIP} mới lấy được.
+     */
+    @GetMapping(SHIPPING_PARAMETER_PATH)
+    public Map<String, Object> getShippingParameter(@RequestParam("partner_id") long partnerId,
+                                                    @RequestParam long timestamp,
+                                                    @RequestParam("access_token") String accessToken,
+                                                    @RequestParam("shop_id") long shopId,
+                                                    @RequestParam String sign,
+                                                    @RequestParam("order_sn") String orderSn) {
+        Map<String, Object> rejected = reject(SHIPPING_PARAMETER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Order order = readyToShip(orderSn);
+        Map<String, Object> address = new LinkedHashMap<>();
+        address.put("address_id", PICKUP_ADDRESS_ID);
+        address.put("region", "VN");
+        address.put("state", "TP. Hồ Chí Minh");
+        address.put("city", "Quận 1");
+        address.put("district", "");
+        address.put("town", "");
+        address.put("address", "Kho " + properties.shopName());
+        address.put("zipcode", "");
+        address.put("address_flag", List.of("default_address", "pickup_address"));
+        address.put("time_slot_list", pickupSlots(order.updateTime()));
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("info_needed", Map.of("dropoff", List.of(), "pickup", List.of("address_id", "pickup_time_id"),
+                "non_integrated", List.of()));
+        response.put("pickup", Map.of("address_list", List.of(address)));
+        return ok(response);
+    }
+
+    /**
+     * Shop xác nhận giao đơn (T-53.3, US-53). Body {@code {order_sn, pickup: {address_id, pickup_time_id}}}; simulator
+     * chỉ nhận pickup. Đơn {@code READY_TO_SHIP} → {@code PROCESSED}, ghi và đẩy push code 3.
+     */
+    @PostMapping(value = SHIP_ORDER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> shipOrder(@RequestParam("partner_id") long partnerId,
+                                         @RequestParam long timestamp,
+                                         @RequestParam("access_token") String accessToken,
+                                         @RequestParam("shop_id") long shopId,
+                                         @RequestParam String sign,
+                                         @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(SHIP_ORDER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        String orderSn = requiredText(body, "order_sn");
+        ShopeeStore.Order order = readyToShip(orderSn);
+        if (body.has("dropoff") || body.has("non_integrated")) {
+            throw new ShopeeCallException("logistics.ship_order_type_not_supported",
+                    "Simulator chỉ hỗ trợ pickup, xem get_shipping_parameter.info_needed.");
+        }
+        JsonNode pickup = body.get("pickup");
+        if (pickup == null || !pickup.isObject()) {
+            throw new IllegalArgumentException("Wrong parameters, detail: missing pickup.");
+        }
+        if (requiredLong(pickup, "address_id") != PICKUP_ADDRESS_ID) {
+            throw new ShopeeCallException("logistics.address_not_found", "Pickup address_id is not found.");
+        }
+        String timeId = requiredText(pickup, "pickup_time_id");
+        boolean validSlot = pickupSlots(order.updateTime()).stream().anyMatch(t -> timeId.equals(t.get("pickup_time_id")));
+        if (!validSlot) {
+            throw new ShopeeCallException("logistics.pickup_time_invalid", "pickup_time_id is invalid.");
+        }
+        long now = Instant.now().getEpochSecond();
+        changeStatus(orderSn, "PROCESSED", now, null, PICKUP_ADDRESS_ID, timeId);
+        return ok(Map.of());
+    }
+
+    /**
+     * Shop huỷ đơn (T-53.3, US-53). Body {@code {order_sn, cancel_reason, item_list?}}; {@code OUT_OF_STOCK} bắt buộc
+     * {@code item_list[{item_id, model_id}]} có trong đơn. Chỉ huỷ được trước khi giao cho vận chuyển.
+     */
+    @PostMapping(value = CANCEL_ORDER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> cancelOrder(@RequestParam("partner_id") long partnerId,
+                                           @RequestParam long timestamp,
+                                           @RequestParam("access_token") String accessToken,
+                                           @RequestParam("shop_id") long shopId,
+                                           @RequestParam String sign,
+                                           @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(CANCEL_ORDER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        String orderSn = requiredText(body, "order_sn");
+        String reason = requiredText(body, "cancel_reason");
+        if (!CANCEL_REASONS.contains(reason)) {
+            throw new IllegalArgumentException("Wrong parameters, detail: cancel_reason.");
+        }
+        ShopeeStore.Order order = store.order(orderSn)
+                .orElseThrow(() -> new ShopeeCallException("error_not_found", "Order is not found."));
+        if (!CANCELLABLE.contains(order.status())) {
+            throw new ShopeeCallException("order.order_status_error",
+                    "Order status " + order.status() + " can not be cancelled.");
+        }
+        if ("OUT_OF_STOCK".equals(reason)) {
+            JsonNode items = array(body, "item_list", 50);
+            for (JsonNode item : items) {
+                if (requiredLong(item, "item_id") != order.line().itemId() || number(item, "model_id") != 0) {
+                    throw new IllegalArgumentException("Wrong parameters, detail: item_list item is not in the order.");
+                }
+            }
+        }
+        long now = Instant.now().getEpochSecond();
+        changeStatus(orderSn, "CANCELLED", now, new ShopeeStore.Cancellation("seller", reason), null, null);
+        return ok(Map.of("update_time", now));
+    }
+
+    private ShopeeStore.Order readyToShip(String orderSn) {
+        ShopeeStore.Order order = store.order(orderSn)
+                .orElseThrow(() -> new ShopeeCallException("error_not_found", "Order is not found."));
+        if (!"READY_TO_SHIP".equals(order.status())) {
+            throw new ShopeeCallException("logistics.order_status_error",
+                    "Order status " + order.status() + " is not READY_TO_SHIP.");
+        }
+        return order;
+    }
+
+    /** Khung giờ lấy hàng: mỗi ngày 1 khung, {@code pickup_time_id} = epoch giây của ngày đó (ổn định theo đơn). */
+    private static List<Map<String, Object>> pickupSlots(long orderTime) {
+        List<Map<String, Object>> slots = new ArrayList<>();
+        long day = orderTime - Math.floorMod(orderTime, 86_400L);
+        for (int i = 1; i <= PICKUP_DAYS; i++) {
+            long date = day + i * 86_400L;
+            Map<String, Object> slot = new LinkedHashMap<>();
+            slot.put("date", date);
+            slot.put("time_text", "08:00 - 18:00");
+            slot.put("pickup_time_id", Long.toString(date));
+            slots.add(slot);
+        }
+        return slots;
+    }
+
+    /** Đổi trạng thái đơn và đẩy push code 3 như Shopee (hub cập nhật theo get_order_detail). */
+    private void changeStatus(String orderSn, String status, long now, ShopeeStore.Cancellation cancellation,
+                              Long pickupAddressId, String pickupTimeId) {
+        ShopeeStore.Push push = orderStatusPush(orderSn, status, now);
+        store.changeOrderStatus(properties.shopId(), orderSn, status, now, cancellation, pickupAddressId, pickupTimeId,
+                push);
+        pushes.dispatch(3, orderSn, push.rawBody(), push.authorization());
+    }
+
+    /** Push code 3 (order_status) đã ký, cùng định dạng khi phát đơn. */
+    private ShopeeStore.Push orderStatusPush(String orderSn, String status, long now) {
         ObjectNode data = json.createObjectNode();
         data.putArray("items");
         data.put("ordersn", orderSn);
@@ -188,17 +361,7 @@ public class OpenApiController {
         push.put("timestamp", now);
         String raw = json.writeValueAsString(push);
         String authorization = ShopeeSign.push(properties.pushCallbackUrl(), raw, properties.partnerKey());
-        store.saveOrder(properties.shopId(), order,
-                new ShopeeStore.Push(orderSn, properties.pushCallbackUrl(), raw, authorization));
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("order_sn", orderSn);
-        response.put("callback_url", properties.pushCallbackUrl());
-        response.put("authorization", authorization);
-        response.put("raw_body", raw);
-        response.put("body", json.readValue(raw, Map.class));
-        response.put("delivered_by_simulator", deliver(body, 3, orderSn, raw, authorization));
-        return response;
+        return new ShopeeStore.Push(orderSn, properties.pushCallbackUrl(), raw, authorization);
     }
 
     /**
@@ -390,6 +553,16 @@ public class OpenApiController {
             address.put("region", "VN");
             address.put("full_address", "");
             detail.put("recipient_address", address);
+        }
+        if (optional.contains("cancel_by") || optional.contains("cancel_reason")) {
+            store.cancellation(order.orderSn()).ifPresent(c -> {
+                if (optional.contains("cancel_by")) {
+                    detail.put("cancel_by", c.cancelBy());
+                }
+                if (optional.contains("cancel_reason")) {
+                    detail.put("cancel_reason", c.cancelReason());
+                }
+            });
         }
         if (optional.contains("item_list")) {
             Map<String, Object> item = new LinkedHashMap<>();

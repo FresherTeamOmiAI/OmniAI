@@ -2,18 +2,18 @@ package com.omniai.order;
 
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
+import com.omniai.channel.shopee.ShopeeOrderStatusPusher;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -33,12 +33,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * US-53 (T-53.1): admin xem, xác nhận, huỷ đơn sàn. SHOPEE có pusher giả (ghi lại lệnh, có thể bị bảo từ chối);
- * TIKTOK chưa có pusher nên không xác nhận / huỷ được.
+ * US-53 (T-53.1): admin xem, xác nhận, huỷ đơn sàn. Pusher SHOPEE thật (T-53.3) được thay bằng bản giả (ghi lại lệnh,
+ * có thể bị bảo từ chối); TIKTOK dùng pusher thật, chưa có shop ủy quyền nên sàn "từ chối".
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import({TestcontainersConfig.class, AdminMarketplaceOrderApiTest.Pushers.class})
+@Import(TestcontainersConfig.class)
 @TestPropertySource(properties = "omniai.sync.enabled=false")
 @Transactional
 class AdminMarketplaceOrderApiTest {
@@ -47,9 +47,13 @@ class AdminMarketplaceOrderApiTest {
     private static final String SKU = "CERA-CLE-01";
 
     /** Pusher Shopee giả: ghi "confirm:<order>" / "cancel:<order>:<reason>"; {@code reject} = sàn từ chối. */
-    static class FakeShopeePusher implements OrderStatusPusher {
+    static class FakeShopeePusher extends ShopeeOrderStatusPusher {
         final List<String> calls = Collections.synchronizedList(new ArrayList<>());
         volatile boolean reject;
+
+        FakeShopeePusher() {
+            super(null);
+        }
 
         @Override
         public String channel() {
@@ -74,19 +78,17 @@ class AdminMarketplaceOrderApiTest {
         }
     }
 
-    @TestConfiguration
-    static class Pushers {
-        @Bean
-        FakeShopeePusher fakeShopeePusher() {
-            return new FakeShopeePusher();
-        }
+    /** Thay pusher Shopee thật (T-53.3) bằng bản giả: test này chỉ kiểm phía hub. */
+    static ShopeeOrderStatusPusher shopeeOrderStatusPusher() {
+        return new FakeShopeePusher();
     }
 
     @Autowired
     MockMvc mvc;
     @Autowired
     MarketplaceOrderService orders;
-    @Autowired
+    @TestBean
+    ShopeeOrderStatusPusher shopeeOrderStatusPusher;
     FakeShopeePusher shopee;
     @Autowired
     JdbcTemplate jdbc;
@@ -101,6 +103,7 @@ class AdminMarketplaceOrderApiTest {
 
     @BeforeEach
     void setUp() {
+        shopee = (FakeShopeePusher) shopeeOrderStatusPusher;
         shopee.calls.clear();
         shopee.reject = false;
         jdbc.update("UPDATE product SET stock = 20 WHERE sku = ?", SKU);

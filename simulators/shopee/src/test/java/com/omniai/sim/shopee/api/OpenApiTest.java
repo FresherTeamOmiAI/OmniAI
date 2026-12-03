@@ -275,6 +275,101 @@ class OpenApiTest {
                 .andExpect(jsonPath("$.error").value("error_param"));
     }
 
+    /** T-53.3: shop xác nhận giao = get_shipping_parameter rồi ship_order kiểu pickup; READY_TO_SHIP → PROCESSED. */
+    @Test
+    void shipOrderMovesReadyToShipToProcessedAndPushesStatus() throws Exception {
+        String orderSn = emitOrder();
+        MvcResult parameter = mvc.perform(signed(get(OpenApiController.SHIPPING_PARAMETER_PATH).param("order_sn", orderSn),
+                        OpenApiController.SHIPPING_PARAMETER_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(""))
+                .andExpect(jsonPath("$.response.info_needed.pickup[0]").value("address_id"))
+                .andExpect(jsonPath("$.response.pickup.address_list[0].address_id").value(OpenApiController.PICKUP_ADDRESS_ID))
+                .andExpect(jsonPath("$.response.pickup.address_list[0].time_slot_list.length()").value(OpenApiController.PICKUP_DAYS))
+                .andReturn();
+        String timeId = json.readTree(parameter.getResponse().getContentAsString())
+                .at("/response/pickup/address_list/0/time_slot_list/0/pickup_time_id").asString();
+
+        // Khung giờ sai, kiểu dropoff: sàn từ chối, đơn giữ nguyên
+        mvc.perform(signed(post(OpenApiController.SHIP_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","pickup":{"address_id":%d,"pickup_time_id":"1"}}
+                        """.formatted(orderSn, OpenApiController.PICKUP_ADDRESS_ID)), OpenApiController.SHIP_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("logistics.pickup_time_invalid"));
+        mvc.perform(signed(post(OpenApiController.SHIP_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","dropoff":{}}
+                        """.formatted(orderSn)), OpenApiController.SHIP_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("logistics.ship_order_type_not_supported"));
+        assertThat(store.order(orderSn).orElseThrow().status()).isEqualTo("READY_TO_SHIP");
+
+        mvc.perform(signed(post(OpenApiController.SHIP_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","pickup":{"address_id":%d,"pickup_time_id":"%s"}}
+                        """.formatted(orderSn, OpenApiController.PICKUP_ADDRESS_ID, timeId)), OpenApiController.SHIP_ORDER_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(""));
+
+        assertThat(store.order(orderSn).orElseThrow().status()).isEqualTo("PROCESSED");
+        assertThat(store.jdbc().queryForList("SELECT status FROM tbl_shopee_push WHERE order_sn = ? ORDER BY id",
+                String.class, orderSn)).containsExactly("READY_TO_SHIP", "PROCESSED");
+        // Giao rồi thì không xác nhận lại được
+        mvc.perform(signed(get(OpenApiController.SHIPPING_PARAMETER_PATH).param("order_sn", orderSn),
+                        OpenApiController.SHIPPING_PARAMETER_PATH))
+                .andExpect(jsonPath("$.error").value("logistics.order_status_error"));
+    }
+
+    /** T-53.3: huỷ đơn có lý do; OUT_OF_STOCK cần item_list đúng sản phẩm của đơn; huỷ rồi thì không huỷ lại. */
+    @Test
+    void cancelOrderRecordsSellerReason() throws Exception {
+        String orderSn = emitOrder();
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"BORED"}
+                        """.formatted(orderSn)), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("error_param"));
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"OUT_OF_STOCK","item_list":[{"item_id":999,"model_id":0}]}
+                        """.formatted(orderSn)), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("error_param"));
+
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"OUT_OF_STOCK","item_list":[{"item_id":%d,"model_id":0}]}
+                        """.formatted(orderSn, ITEM_ID)), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(""))
+                .andExpect(jsonPath("$.response.update_time").isNumber());
+
+        mvc.perform(signed(get(OpenApiController.ORDER_DETAIL_PATH).param("order_sn_list", orderSn)
+                        .param("response_optional_fields", "cancel_by,cancel_reason"), OpenApiController.ORDER_DETAIL_PATH))
+                .andExpect(jsonPath("$.response.order_list[0].order_status").value("CANCELLED"))
+                .andExpect(jsonPath("$.response.order_list[0].cancel_by").value("seller"))
+                .andExpect(jsonPath("$.response.order_list[0].cancel_reason").value("OUT_OF_STOCK"));
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"CUSTOMER_REQUEST"}
+                        """.formatted(orderSn)), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("order.order_status_error"));
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"NOPE","cancel_reason":"CUSTOMER_REQUEST"}
+                        """), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value("error_not_found"));
+    }
+
+    @Test
+    void fulfillmentApisCheckSign() throws Exception {
+        String orderSn = emitOrder();
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"CUSTOMER_REQUEST"}
+                        """.formatted(orderSn)), OpenApiController.CANCEL_ORDER_PATH, "bad-sign"))
+                .andExpect(jsonPath("$.error").value("error_sign"));
+        assertThat(store.order(orderSn).orElseThrow().status()).isEqualTo("READY_TO_SHIP");
+    }
+
+    private String emitOrder() throws Exception {
+        MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":%d,"item_sku":"LUMI-SUN-01","item_name":"Kem","quantity":1,"price":299000}
+                        """.formatted(ITEM_ID)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json.readTree(emitted.getResponse().getContentAsString()).get("order_sn").asString();
+    }
+
     private MockHttpServletRequestBuilder signed(MockHttpServletRequestBuilder request, String path) {
         return signed(request, path, null);
     }
