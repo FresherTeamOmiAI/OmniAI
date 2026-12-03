@@ -1,6 +1,6 @@
 # Đối chiếu API Shopee dùng cho simulator
 
-> Cập nhật: 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
+> Cập nhật: 2026-12-04 · T-55.1 simulator `get_comment` + tạo đánh giá; 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
 > Đọc lại trên open.shopee.com ngày 2026-11-11. Owner: ChienPX. Phục vụ T-50.3 và T-51.1.
 > Cập nhật: 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`)
 
@@ -30,6 +30,8 @@ Push đơn dùng field `ordersn`. Chi tiết đơn dùng `order_sn`. Đó là t�
 | Danh sách hội thoại | `GET /api/v2/sellerchat/get_conversation_list` | Bản giả lập |
 | Thông số giao hàng | `GET /api/v2/logistics/get_shipping_parameter?order_sn=` | T-53.3, **chưa đối chiếu**. Chỉ đơn `READY_TO_SHIP` (khác thì `logistics.order_status_error`). `info_needed.pickup = [address_id, pickup_time_id]`; 1 địa chỉ `address_id = 200001` cờ `default_address`, `pickup_address`; `time_slot_list` 3 ngày tới, `pickup_time_id` = epoch ngày |
 | Xác nhận giao | `POST /api/v2/logistics/ship_order` | T-53.3, **chưa đối chiếu**. Body `{order_sn, pickup: {address_id, pickup_time_id}}`; dropoff / non_integrated → `logistics.ship_order_type_not_supported`; sai địa chỉ / khung giờ → `logistics.address_not_found` / `logistics.pickup_time_invalid`. Đơn → `PROCESSED`, ghi và đẩy push code 3 |
+| Đọc đánh giá | `GET /api/v2/product/get_comment?item_id=&cursor=&page_size=` | T-55.1, **chưa đối chiếu** (field theo `de-xuat-event-US54-US55.md`). Mới nhất trước; `page_size` 1–100 (mặc định 50); `cursor` rỗng = trang đầu, trang sau dùng `next_cursor` (= `comment_id` cuối trang). Response `{more, next_cursor, item_comment_list[{comment_id, comment, rating_star, buyer_username, order_sn, item_id, model_id, create_time}]}` |
+| Tạo đánh giá | `POST /api/simulator/shopee/comments` | Không phải API Shopee. `{item_id*, rating_star* (1–5), comment?, order_sn?, buyer_username?, model_id?}`; có `order_sn` thì đơn phải có thật và chứa `item_id`, thiếu tên người mua thì lấy của đơn. `GET /sim/ui/comments` xem 50 đánh giá mới nhất |
 | Huỷ đơn | `POST /api/v2/order/cancel_order` | T-53.3, **chưa đối chiếu**. Body `{order_sn, cancel_reason, item_list?}`; lý do `OUT_OF_STOCK`, `CUSTOMER_REQUEST`, `UNDELIVERABLE_AREA`, `COD_NOT_SUPPORTED`; `OUT_OF_STOCK` bắt buộc `item_list [{item_id, model_id}]` thuộc đơn. Chỉ `UNPAID`, `READY_TO_SHIP`, `PROCESSED` (khác → `order.order_status_error`). Đơn → `CANCELLED`, `cancel_by = seller`; response `{update_time}`; đẩy push code 3. `get_order_detail` trả `cancel_by`, `cancel_reason` khi xin optional field cùng tên |
 
 Simulator là app riêng `simulators/shopee`, cổng 8091 (decisions #44); trang kiểm tra `/ui` xem chat, giá/tồn, đơn, request hub gọi và push đã gửi. Sai chữ ký thì body có `"error": "error_sign"` và số đã lưu không đổi. Khóa test nằm ở `sim.*` trong `simulators/shopee/src/main/resources/application.yml`, phía hub ở `omniai.channels.shopee`; hai bên đọc cùng `SHOPEE_*` trong `.env` nên phải trùng nhau.
@@ -114,5 +116,5 @@ Giá, tồn và đơn đã đọc được schema ngày 2026-11-11. Ngày 2026-1
 | Đơn hàng | https://open.shopee.com/documents/v2/v2.order.get_order_detail?module=94&type=1 | 2026-11-16 | Có push code 3 và lấy chi tiết, schema lấy ngày 2026-11-11. Hôm nay trang không hiện lại schema |
 | Xác nhận / hủy đơn | https://open.shopee.com/documents/v2/v2.order.cancel_order?module=94&type=1 | 2026-11-16 | Có (T-53.3, 04/12): `get_shipping_parameter`, `ship_order`, `cancel_order` theo tài liệu v2 nhớ lại, chưa đối chiếu vì trang không hiện schema. US-53 |
 | Duyệt sản phẩm | https://open.shopee.com/documents/v2/v2.product.get_item_list?module=89&type=1 | 2026-11-16 | Chưa. Trang không hiện schema. US-54 |
-| Đánh giá | https://open.shopee.com/documents/v2/v2.product.get_comment?module=89&type=1 | 2026-11-16 | Chưa. Trang không hiện schema. US-55 |
+| Đánh giá | https://open.shopee.com/documents/v2/v2.product.get_comment?module=89&type=1 | 2026-11-16 | Có (T-55.1, 04/12) theo bản đề xuất, chưa đối chiếu vì trang không hiện schema. US-55 |
 

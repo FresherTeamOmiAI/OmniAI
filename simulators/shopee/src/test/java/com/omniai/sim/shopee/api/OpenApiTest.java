@@ -361,6 +361,72 @@ class OpenApiTest {
         assertThat(store.order(orderSn).orElseThrow().status()).isEqualTo("READY_TO_SHIP");
     }
 
+    /** T-55.1: tạo 3 đánh giá, đọc bằng get_comment 2 trang (mới nhất trước), đánh giá sản phẩm khác không lẫn vào. */
+    @Test
+    void commentsArePagedNewestFirst() throws Exception {
+        String orderSn = emitOrder();
+        for (int star = 3; star <= 5; star++) {
+            mvc.perform(post("/api/simulator/shopee/comments").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"item_id":%d,"rating_star":%d,"comment":"Lần %d","buyer_username":"lan.ng"}
+                            """.formatted(ITEM_ID, star, star)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.comment_id").isNumber());
+        }
+        mvc.perform(post("/api/simulator/shopee/comments").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":777,"rating_star":1,"comment":"Sản phẩm khác"}
+                        """)).andExpect(status().isOk());
+
+        MvcResult first = mvc.perform(signed(get(OpenApiController.GET_COMMENT_PATH).param("item_id", Long.toString(ITEM_ID))
+                        .param("cursor", "").param("page_size", "2"), OpenApiController.GET_COMMENT_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(""))
+                .andExpect(jsonPath("$.response.more").value(true))
+                .andExpect(jsonPath("$.response.item_comment_list.length()").value(2))
+                .andExpect(jsonPath("$.response.item_comment_list[0].rating_star").value(5))
+                .andExpect(jsonPath("$.response.item_comment_list[0].comment").value("Lần 5"))
+                .andExpect(jsonPath("$.response.item_comment_list[0].buyer_username").value("lan.ng"))
+                .andExpect(jsonPath("$.response.item_comment_list[0].item_id").value(ITEM_ID))
+                .andExpect(jsonPath("$.response.item_comment_list[0].create_time").isNumber())
+                .andExpect(jsonPath("$.response.item_comment_list[1].rating_star").value(4))
+                .andReturn();
+        String cursor = json.readTree(first.getResponse().getContentAsString()).at("/response/next_cursor").asString();
+
+        mvc.perform(signed(get(OpenApiController.GET_COMMENT_PATH).param("item_id", Long.toString(ITEM_ID))
+                        .param("cursor", cursor).param("page_size", "2"), OpenApiController.GET_COMMENT_PATH))
+                .andExpect(jsonPath("$.response.more").value(false))
+                .andExpect(jsonPath("$.response.next_cursor").value(""))
+                .andExpect(jsonPath("$.response.item_comment_list.length()").value(1))
+                .andExpect(jsonPath("$.response.item_comment_list[0].rating_star").value(3));
+
+        // Có mã đơn: lấy tên người mua của đơn; đơn không chứa sản phẩm hoặc không có thật thì từ chối
+        mvc.perform(post("/api/simulator/shopee/comments").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":%d,"rating_star":5,"order_sn":"%s"}
+                        """.formatted(ITEM_ID, orderSn)))
+                .andExpect(jsonPath("$.order_sn").value(orderSn));
+        mvc.perform(post("/api/simulator/shopee/comments").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":777,"rating_star":5,"order_sn":"%s"}
+                        """.formatted(orderSn)))
+                .andExpect(jsonPath("$.error").value("error_param"));
+        mvc.perform(post("/api/simulator/shopee/comments").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":%d,"rating_star":6}
+                        """.formatted(ITEM_ID)))
+                .andExpect(jsonPath("$.error").value("error_param"));
+        mvc.perform(get("/sim/ui/comments")).andExpect(jsonPath("$.length()").value(5));
+    }
+
+    @Test
+    void getCommentChecksSignAndPageSize() throws Exception {
+        mvc.perform(signed(get(OpenApiController.GET_COMMENT_PATH).param("item_id", "1"), OpenApiController.GET_COMMENT_PATH,
+                        "bad-sign"))
+                .andExpect(jsonPath("$.error").value("error_sign"));
+        mvc.perform(signed(get(OpenApiController.GET_COMMENT_PATH).param("item_id", "1").param("page_size", "101"),
+                        OpenApiController.GET_COMMENT_PATH))
+                .andExpect(jsonPath("$.error").value("error_param"));
+        mvc.perform(signed(get(OpenApiController.GET_COMMENT_PATH).param("item_id", "1"), OpenApiController.GET_COMMENT_PATH))
+                .andExpect(jsonPath("$.response.more").value(false))
+                .andExpect(jsonPath("$.response.item_comment_list.length()").value(0));
+    }
+
     private String emitOrder() throws Exception {
         MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders").contentType(MediaType.APPLICATION_JSON).content("""
                         {"item_id":%d,"item_sku":"LUMI-SUN-01","item_name":"Kem","quantity":1,"price":299000}
