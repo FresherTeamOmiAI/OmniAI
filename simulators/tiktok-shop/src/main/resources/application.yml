@@ -32,6 +32,8 @@ sim:
     - seller.order.info
     - seller.promotion.info
     - seller.promotion.write
+    - seller.fulfillment.basic
+    - seller.return_refund.basic
   # Địa chỉ webhook mặc định khi chưa ai gọi Update Shop Webhook.
   default-webhook-address: ${TIKTOK_WEBHOOK_URL:http://localhost:8080/api/channels/tiktok/webhook}
   access-token-ttl: 7d

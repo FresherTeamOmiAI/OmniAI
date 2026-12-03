@@ -126,13 +126,34 @@ public final class TiktokModels {
     public record RecipientAddress(String name, String phoneNumber, String fullAddress, String regionCode) {
     }
 
+    /** {@code packages[].id}: Ship Package dùng id này (US-53). */
+    public record OrderPackage(String id) {
+    }
+
     public record Order(String id, String status, String userId, long createTime, long updateTime,
-                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress,
+                        List<OrderPackage> packages) {
 
         public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
                      List<OrderLineItem> lineItems) {
-            this(id, status, userId, createTime, updateTime, payment, lineItems, null);
+            this(id, status, userId, createTime, updateTime, payment, lineItems, null, List.of());
         }
+
+        public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
+                     List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+            this(id, status, userId, createTime, updateTime, payment, lineItems, recipientAddress, List.of());
+        }
+    }
+
+    /** Body của Ship Package (docv2 Fulfillment 202309). */
+    public record ShipPackageBody(String handoverMethod) {
+    }
+
+    /** Body của Cancel Order (Return &amp; Refund 202309, CHƯA ĐỐI CHIẾU docv2). */
+    public record CancelOrderBody(String orderId, String cancelReason) {
+    }
+
+    public record CancelOrderResult(String cancelId, String cancelStatus) {
     }
 
     public record OrderList(List<Order> orders) {

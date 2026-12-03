@@ -120,6 +120,47 @@ class OrderTest extends SimTestSupport {
     }
 
     @Test
+    void shipPackageMovesOrderToAwaitingCollection() throws Exception {
+        String id = place("buyer-5", 1).get("id").asString();
+        nextWebhook();
+        JsonNode detail = get("/order/202507/orders", Map.of("ids", id), token);
+        String packageId = detail.at("/data/orders/0/packages/0/id").asString();
+        assertThat(packageId).isNotEmpty();
+
+        JsonNode shipped = signed("POST", "/fulfillment/202309/packages/" + packageId + "/ship", Map.of(),
+                "{\"handover_method\":\"PICKUP\"}", token);
+        assertThat(shipped.get("code").asInt()).isZero();
+        assertThat(nextWebhook().at("/data/order_status").asString()).isEqualTo("AWAITING_COLLECTION");
+        assertThat(get("/order/202507/orders", Map.of("ids", id), token).at("/data/orders/0/rts_time").asLong()).isPositive();
+
+        assertThat(signed("POST", "/fulfillment/202309/packages/" + packageId + "/ship", Map.of(), "{}", token)
+                .get("code").asInt()).isEqualTo(11006013);
+        assertThat(signed("POST", "/fulfillment/202309/packages/999/ship", Map.of(), "{}", token)
+                .get("code").asInt()).isEqualTo(11001002);
+    }
+
+    @Test
+    void sellerCancelReleasesStockAndFiresWebhook() throws Exception {
+        String id = place("buyer-6", 2).get("id").asString();
+        nextWebhook();
+        assertThat(stock()).isEqualTo(3);
+
+        JsonNode cancelled = signed("POST", "/return_refund/202309/cancellations", Map.of(),
+                "{\"order_id\":\"" + id + "\",\"cancel_reason\":\"seller_cancel_out_of_stock\"}", token);
+        assertThat(cancelled.at("/data/cancel_status").asString()).isEqualTo("CANCELLATION_REQUEST_COMPLETE");
+        assertThat(stock()).isEqualTo(5);
+        assertThat(nextWebhook().at("/data/order_status").asString()).isEqualTo("CANCELLED");
+        JsonNode detail = get("/order/202507/orders", Map.of("ids", id), token);
+        assertThat(detail.at("/data/orders/0/cancellation_initiator").asString()).isEqualTo("SELLER");
+
+        assertThat(signed("POST", "/return_refund/202309/cancellations", Map.of(),
+                "{\"order_id\":\"" + id + "\",\"cancel_reason\":\"seller_cancel_out_of_stock\"}", token)
+                .get("code").asInt()).isEqualTo(36009004);
+        assertThat(signed("POST", "/return_refund/202309/cancellations", Map.of(),
+                "{\"order_id\":\"" + id + "\",\"cancel_reason\":\"bogus\"}", token).get("code").asInt()).isEqualTo(36009004);
+    }
+
+    @Test
     void orderApisNeedOrderScopeAndSignature() throws Exception {
         JsonNode noToken = get("/order/202507/orders", Map.of("ids", "1"), null);
         assertThat(noToken.get("code").asInt()).isNotZero();

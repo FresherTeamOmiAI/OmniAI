@@ -33,6 +33,8 @@ public class HttpTiktokShopClient implements TiktokShopClient {
     static final String ACTIVATE = "/product/202309/products/activate";
     static final String DEACTIVATE = "/product/202309/products/deactivate";
     static final String ORDER_DETAIL = "/order/202507/orders";
+    static final String SHIP_PACKAGE = "/fulfillment/202309/packages/%s/ship";
+    static final String CANCEL_ORDER = "/return_refund/202309/cancellations";
     static final String ACTIVITIES = "/promotion/202309/activities";
     static final String ACTIVITY = "/promotion/202309/activities/%s";
     static final String ACTIVITY_PRODUCTS = "/promotion/202309/activities/%s/products";
@@ -84,6 +86,21 @@ public class HttpTiktokShopClient implements TiktokShopClient {
                     params, null, c.getAccessToken(), c.getShopCipher(), ConversationsPage.class));
             return new Page<>(page.conversations(), page.nextPageToken());
         });
+    }
+
+    // ---------- Xử lý đơn (US-53) ----------
+
+    @Override
+    public void shipPackage(String shopId, String packageId) {
+        tokens.withCredential(shopId, c -> api.call(HttpMethod.POST, SHIP_PACKAGE.formatted(packageId), Map.of(),
+                new TiktokModels.ShipPackageBody("PICKUP"), c.getAccessToken(), c.getShopCipher(), Void.class));
+    }
+
+    @Override
+    public TiktokModels.CancelOrderResult cancelOrder(String shopId, String orderId, String cancelReason) {
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.POST, CANCEL_ORDER, Map.of(),
+                new TiktokModels.CancelOrderBody(orderId, cancelReason), c.getAccessToken(), c.getShopCipher(),
+                TiktokModels.CancelOrderResult.class));
     }
 
     // ---------- Promotion (US-52) ----------

@@ -164,6 +164,8 @@ public class GatewayFilter extends OncePerRequestFilter {
             return basic ? "seller.product.basic" : "seller.product.write";
         }
         if (path.startsWith("/order/")) return "seller.order.info";
+        if (path.startsWith("/fulfillment/")) return "seller.fulfillment.basic";
+        if (path.startsWith("/return_refund/")) return "seller.return_refund.basic";
         if (path.startsWith("/promotion/")) {
             boolean read = "GET".equals(method) || path.endsWith("/activities/search");
             return read ? "seller.promotion.info" : "seller.promotion.write";

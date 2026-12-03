@@ -75,6 +75,16 @@ public interface TiktokShopClient {
 
     // ---------- Orders (US-51) ----------
 
+    /** Ship Package (Fulfillment 202309): shop xác nhận giao package, bên vận chuyển đến lấy (PICKUP). */
+    default void shipPackage(String shopId, String packageId) {
+        throw new UnsupportedOperationException("shipPackage");
+    }
+
+    /** Cancel Order (Return &amp; Refund 202309, chưa đối chiếu docv2): seller huỷ đơn. */
+    default TiktokModels.CancelOrderResult cancelOrder(String shopId, String orderId, String cancelReason) {
+        throw new UnsupportedOperationException("cancelOrder");
+    }
+
     /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */
     default List<TiktokModels.Order> getOrders(String shopId, List<String> orderIds) {
         throw new UnsupportedOperationException("getOrders");
