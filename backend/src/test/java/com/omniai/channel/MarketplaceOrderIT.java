@@ -15,12 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.event.ApplicationEvents;
-import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,6 +32,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -50,9 +53,39 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = {"omniai.tiktok.app-key=test-app", "omniai.tiktok.app-secret=test-secret"})
 @AutoConfigureMockMvc
-@Import(TestcontainersConfig.class)
-@RecordApplicationEvents
+@Import({TestcontainersConfig.class, MarketplaceOrderIT.EventLogConfig.class})
 class MarketplaceOrderIT {
+
+    /**
+     * Ghi event đơn sàn từ mọi thread. Không dùng {@code @RecordApplicationEvents}: nó chỉ thấy event của thread test
+     * (và thread con tạo trong lúc test chạy), mà webhook TikTok xử lý trên pool thread có thể đã được tạo từ lớp test
+     * khác dùng chung context, nên chạy cả bộ thì event bị mất.
+     */
+    static class OrderEventLog {
+        private final List<Object> events = new CopyOnWriteArrayList<>();
+
+        @EventListener
+        void received(MarketplaceOrderEvents.Received event) {
+            events.add(event);
+        }
+
+        @EventListener
+        void statusChanged(MarketplaceOrderEvents.StatusChanged event) {
+            events.add(event);
+        }
+
+        <T> Stream<T> stream(Class<T> type) {
+            return events.stream().filter(type::isInstance).map(type::cast);
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class EventLogConfig {
+        @Bean
+        OrderEventLog orderEventLog() {
+            return new OrderEventLog();
+        }
+    }
 
     private static final String WEBHOOK = "/api/channels/tiktok/webhook";
     private static final String SHOP = "7494049642642441621";
@@ -65,7 +98,7 @@ class MarketplaceOrderIT {
     @Autowired
     ShopeeOrderConnector shopee;
     @Autowired
-    ApplicationEvents events;
+    OrderEventLog events;
 
     @MockitoBean
     TiktokShopClient tiktok;

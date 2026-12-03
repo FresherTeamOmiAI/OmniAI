@@ -21,26 +21,34 @@ public class ShopeePushProcessor {
     private final MessageRouter router;
     private final ShopeeChatClient chat;
     private final ShopeeOrderConnector orders;
+    private final ShopeeReviewConnector reviews;
 
     @Autowired
-    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat, ShopeeOrderConnector orders) {
+    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat, ShopeeOrderConnector orders,
+                               ShopeeReviewConnector reviews) {
         this.router = router;
         this.chat = chat;
         this.orders = orders;
+        this.reviews = reviews;
     }
 
     /** Test chỉ có chat. */
     public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat) {
-        this(router, chat, null);
+        this(router, chat, null, null);
     }
 
     /**
      * Câu khách nhận, hoặc null nếu push không phải tin chữ của khách. Push code 3 (đơn đổi trạng thái) thì lưu đơn
-     * về hub (T-51.3, TuTM); lỗi thì ném để push trả 500 và simulator gửi lại.
+     * về hub (T-51.3, TuTM); push vi phạm sản phẩm thì lưu trạng thái duyệt (T-54.3); lỗi thì ném để push trả 500 và
+     * simulator gửi lại.
      */
     public String onPush(JsonNode push) {
         if (orders != null && ShopeeOrderConnector.isOrderPush(push)) {
             orders.onOrderPush(push);
+            return null;
+        }
+        if (reviews != null && ShopeeReviewConnector.isViolationPush(push)) {
+            reviews.onViolationPush(push);
             return null;
         }
         if (!ShopeeChatAdapter.isBuyerText(push)) {
