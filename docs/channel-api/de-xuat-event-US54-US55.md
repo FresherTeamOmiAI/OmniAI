@@ -1,6 +1,6 @@
 # Đề xuất: event duyệt sản phẩm (US-54) và đánh giá (US-55) từ sàn về hub
 
-> Cập nhật: 2026-12-03 · phía hub của US-55 đã làm (T-55.3, decisions #61), mục "Hub lưu (T-55.3)" ghi đúng code; phía hub của US-54 đã làm (T-54.3, decisions #59), phần "Hub lưu và hiện" ghi đúng code; còn lại là bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
+> Cập nhật: 2026-12-03 · PO chốt câu 4: đọc đánh giá chủ động 5 phút/lần (decisions #69); 2026-12-03 · phía hub của US-55 đã làm (T-55.3, decisions #61), mục "Hub lưu (T-55.3)" ghi đúng code; phía hub của US-54 đã làm (T-54.3, decisions #59), phần "Hub lưu và hiện" ghi đúng code; còn lại là bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
 
 Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simulator (T-54.1, T-54.2, T-55.1, T-55.2) và hub (T-54.3, T-55.3) làm song song, không phải sửa lại khi nối.
 
@@ -154,7 +154,7 @@ Khác bản nháp ở 3 chỗ: bảng tên `product_rating` (không lẫn với 
 | 1 | Mã `code` và field thật của push vi phạm sản phẩm Shopee, cùng API lấy lý do vi phạm | ChienPX |
 | 2 | Số `type` thật của `PRODUCT_AUDIT_STATUS_CHANGE`, tên field trong `data` | TuTM |
 | 3 | Simulator đọc chung YAML luật kênh với PolicyEngine được không, hay tự giữ danh sách từ cấm? | HungDQ, TuTM, ChienPX |
-| 4 | US-55 đọc chủ động 5 phút một lần có chấp nhận được không, hay muốn simulator đẩy event? Đẩy event thì nhanh hơn nhưng TikTok/Shopee thật không có cơ chế này | PO (HungDQ) |
+| 4 | ~~US-55 đọc chủ động 5 phút một lần có chấp nhận được không, hay muốn simulator đẩy event?~~ **Đã chốt 03/12: PO đồng ý đọc chủ động 5 phút/lần** (decisions #69) | PO (HungDQ) |
 | 5 | Schema thật của `v2.product.get_comment` | ChienPX |
 
 Mục 1, 2 và 5 không cản việc làm: hub chỉ đọc `product_id`/`item_id` từ event, phần còn lại đọc qua API. Tên field sai thì chỉ phải sửa trong connector.
