@@ -1,6 +1,6 @@
 # Tổng quan hệ thống
 
-> Cập nhật: 2026-12-03 · T-55.3 biến `RATING_ENABLED`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
+> Cập nhật: 2026-12-03 · T-37.2 thêm `shared/identity/`, `tools/identity/`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
 > Nguồn: `README.md`, `docker-compose.yml`, `.env.example`, `simulators/tiktok-shop/src/main/resources/application.yml`, `simulators/shopee/src/main/resources/application.yml`, `backend/src/main/resources/application.yml`, `web/vite.config.ts`, `tools/systembat/`
 
 ## Mục tiêu
@@ -40,6 +40,7 @@ Dữ liệu 2 chiều hub <-> sàn (trụ E, chưa có code, bảng US ở backe
 | `ai-brain/` | FastAPI, Python 3.11 | ChienPX | [ai-brain.md](ai-brain.md), [backend.md](backend.md) |
 | `web/` | React 19 + Vite 8 + TS, react-router 7 | ai làm phần nào tự làm UI phần đó | [web.md](web.md) |
 | `shared/policies/`, `shared/schemas/` | YAML, JSON Schema | HungDQ | [policy.md](policy.md), [api-contracts.md](api-contracts.md) |
+| `shared/identity/`, `tools/identity/` | Dữ liệu tổng hợp cặp danh tính có nhãn để đo gợi ý liên kết (`pairs.jsonl`, US-37) + script sinh `gen_pairs.py` (Python, chỉ thư viện chuẩn) | LucVT | [bench.md](bench.md) (mục "Dữ liệu danh tính") |
 | `shared/catalog/`, `tools/catalog/` | Catalog thật 366 SKU (`products.csv`, sinh từ `real/selection.csv`) + `obf_fetch.py`/`obf_annotate.py` lấy dữ liệu Open Beauty Facts + validator + script sinh migration + `upload_images.py` đẩy ảnh lên Supabase (Python; `obf_fetch.py build` cần Pillow, `tools/catalog/requirements.txt`) | LucVT | [data-model.md](data-model.md), [../catalog/du-lieu-san-pham-that.md](../catalog/du-lieu-san-pham-that.md) |
 
 ## Cổng

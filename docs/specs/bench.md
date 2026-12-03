@@ -1,6 +1,6 @@
 # Bench
 
-> Cập nhật: 2026-11-18 · T-43.2 ghi chú `PYTHONIOENCODING` khi chạy `bench/perf` trên Windows; 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · T-43.4 `perf.brain_db` đo cache lạnh/ấm; T-43.2 thêm `bench/perf/` đo hiệu năng (LucVT); trước đó 2026-11-12 · commit bf9cef4 · Owner: HungDQ · transport tiktok: TuTM (T-25.2)
+> Cập nhật: 2026-12-03 · T-37.1 kết quả `IdentitySimilarity` trên dữ liệu danh tính; 2026-12-03 · T-37.2 mục "Dữ liệu danh tính" (`shared/identity/pairs.jsonl`, LucVT); 2026-11-18 · T-43.2 ghi chú `PYTHONIOENCODING` khi chạy `bench/perf` trên Windows; 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · T-43.4 `perf.brain_db` đo cache lạnh/ấm; T-43.2 thêm `bench/perf/` đo hiệu năng (LucVT); trước đó 2026-11-12 · commit bf9cef4 · Owner: HungDQ · transport tiktok: TuTM (T-25.2)
 > Nguồn: `bench/bench/run.py`, `bench/bench/policy_check.py`, `bench/datasets/*.jsonl`, `bench/perf/*`, `bench/tests/*`
 
 Bench đo chất lượng bot theo từng kênh. Đây là **đóng góp chính** của dự án. Bench gửi từng ca vào backend qua API simulator, hoặc qua WebSocket `/ws/chat` giống chat widget (cần backend + ai-brain đang chạy, tức là luôn đo trên **LLM thật và Postgres thật**, decisions #25: `.env` phải có `LLM_API_KEY` và mỗi lần chạy tốn quota free tier), rồi tự chấm lại `finalText` bằng cùng bộ YAML luật. Phương pháp, cách áp vào bài toán và tài liệu tham khảo: [../bench/huong-dan-benchmark.md](../bench/huong-dan-benchmark.md).
@@ -34,6 +34,15 @@ Summary (`summarize()`): `total`, `passed`, `latency_p95_ms`, và `by_channel` g
 - `datasets/tiktok-flow.jsonl`: 5 ca kênh TIKTOK qua simulator TikTok Shop (TTK-001..005: hỏi sản phẩm, so kênh, xin SĐT/Zalo, xin link, claim y khoa), AC của US-25. Chạy với Gemini ngày 12/11: 3/5 pass, 2 ca fail chỉ vì chậm hơn 5 s (decisions #21), 0 ca lọt vi phạm; hub ack webhook 4–13 ms. Test tay: [../testcases/US-25.md](../testcases/US-25.md).
 - `datasets/web-flow.jsonl`: 6 ca luồng web qua WebSocket (WEBF-001..006), là phần tự động của `docs/testcases/US-06.md`. WEBF-005 (luật thành phần) và WEBF-006 (không bịa tồn kho/khuyến mãi) dựa vào code tất định. Mỗi ca giữ `max_latency_ms: 5000` theo NFR-01, nên với Gemini (p95 6,7 s, decisions #21) sẽ có ca fail chỉ vì chậm.
 - Bench chưa đối chiếu con số giá trong finalText với DB. Việc đó làm ở US-15 (20 ca giá/tồn kho, S3).
+
+## Dữ liệu danh tính (`shared/identity/pairs.jsonl`, US-37, T-37.2, owner LucVT)
+Dùng để đo gợi ý liên kết xác suất (T-37.1) và cho metric P/R/F1 danh tính (US-40). Toàn bộ là người giả, không gọi server.
+- Mỗi dòng 1 cặp: `id` (`IDP-001`…), `label` (1 = cùng người, 0 = khác người), `kind` (`positive`, `easy_negative`, `hard_negative:<loại>`), `noise` (nhiễu đã áp lên `b`), `a`, `b`. Mỗi phía: `channel`, `name`, `phone`, `email`, `province`, `district`, `skus` (SKU thật trong `shared/catalog/products.csv`).
+- Hình dạng theo kênh: WEB có tên, email, SĐT đầy đủ (có thể null), không địa chỉ; sàn (SHOPEE, TIKTOK) có tên người nhận, SĐT che chỉ lộ 3 số cuối (`*******456`, decisions #57), tỉnh + quận, không email. Cặp: WEB–SHOPEE 128, WEB–TIKTOK 110, SHOPEE–TIKTOK 62.
+- 120 cặp dương, mỗi cặp 1–3 nhiễu: `no_accent`, `name_reorder`, `given_only` ("Chị Lan"), `typo`, `case_space`, `phone_missing`, `phone_changed` (đổi số), `address_variant` ("TP.HCM", bỏ dấu), `address_moved` (khác quận), `address_missing`, `sku_partial`, `sku_disjoint`.
+- 90 cặp âm khó (15 mỗi loại): `same_name`, `same_name_area`, `similar_name_area` (khác tên đệm, cùng quận), `phone_tail`, `phone_tail_area` (trùng 3 số cuối), `popular_skus` (cùng mua 2 SKU bán chạy, cùng tỉnh); 90 cặp âm dễ.
+- Kết quả T-37.1 (`IdentitySimilarityTest`, ngưỡng mặc định 0,8): TP 95, FP 0, FN 25, P = 1,000, R = 0,792. Theo ngưỡng: 0,5 → P 0,970 R 0,817; 0,6 → P 1,000 R 0,817; 0,9 → P 1,000 R 0,750; 0,95 → P 1,000 R 0,650. Cặp bị sót chủ yếu là đổi số điện thoại (`phone_changed`) hoặc chỉ còn tên gọi. Trọng số đặt tay, đã thử thêm 3 bộ sinh với seed khác (11, 2027, 90210): P 1,000, R 0,725–0,850. Dữ liệu do chính nhóm sinh nên con số này lạc quan so với dữ liệu thật.
+- Sinh lại: `python tools/identity/gen_pairs.py` (seed 3702, ra đúng file đang commit); `--check` chỉ so. Test: `python -m pytest tools/identity -q` (khớp seed, ≥ 200 cặp, đủ loại nhiễu/âm khó, đúng hình dạng kênh, ca âm khó trùng thật).
 
 ## Đo hiệu năng (`bench/perf/`, US-43, T-43.2, owner LucVT)
 Không gọi LLM, không chấm policy. Kết quả trước/sau ghi ở [../tracking/perf-US-43.md](../tracking/perf-US-43.md).
