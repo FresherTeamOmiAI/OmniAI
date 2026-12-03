@@ -1,6 +1,6 @@
-import { postJson, requestJson } from '../../shared/lib/http'
+import { ApiError, postJson, requestJson } from '../../shared/lib/http'
 import type {
-  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LinkSuggestion, LoginView, OtpIssued, PersonalDataOverview,
+  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LinkSuggestion, LoginView, OtpIssued, PersonalDataOverview, SkinProfile, SkinProfileInput,
 } from './types'
 
 /** Gửi OTP 6 số tới email (US-13). Form bắt buộc tick đồng ý xử lý dữ liệu cá nhân nên luôn gửi consent=true. */
@@ -71,6 +71,21 @@ export function exportPersonalData(token: string): Promise<unknown> {
 
 export function unlinkIdentity(token: string, id: number): Promise<void> {
   return requestJson(`/api/me/identities/${id}`, { method: 'DELETE', headers: bearer(token) })
+}
+
+/** Hồ sơ da của khách (US-19). Chưa khai → `null` (backend trả 404). */
+export async function fetchSkinProfile(token: string): Promise<SkinProfile | null> {
+  try {
+    return await requestJson<SkinProfile>('/api/me/profile', { headers: bearer(token) })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+/** Khai hoặc sửa hồ sơ da từ form web (`source = FORM`). */
+export function saveSkinProfile(token: string, input: SkinProfileInput): Promise<SkinProfile> {
+  return requestJson('/api/me/profile', { method: 'PUT', headers: bearer(token), body: input })
 }
 
 /** Xoá hồ sơ da = rút đồng ý lưu dữ liệu sức khoẻ (US-19 API, log consent ở US-30). */
