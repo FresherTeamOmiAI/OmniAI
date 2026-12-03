@@ -1,6 +1,6 @@
 # TikTok Shop: bảng đối chiếu API cho simulator và đồng bộ hub ↔ kênh
 
-> Cập nhật: 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
+> Cập nhật: 2026-12-03 · US-52 simulator Promotion (Activity API), hub đẩy flash sale ra TikTok; voucher không có API tạo; 2026-12-01 · US-51 simulator Orders (Get Order List/Detail) + webhook ORDER_STATUS_CHANGE, hub lấy chi tiết đơn (mục 5, 7); 2026-11-18 · US-50 simulator nhận Products (mục 7); 2026-11-18 · T-25.4 mục 6, 9: thử lại và handoff khi gửi lỗi; 2026-11-11 · commit 0821a35 · Owner: TuTM · T-25.3 (US-25)
 > DTO chi tiết từng API (request, response, mã lỗi): [tiktok-dto.md](tiktok-dto.md), sinh bằng `tools/channel-api/extract_tiktok_dto.py`.
 
 ## 1. Nguồn và độ tin cậy
@@ -145,9 +145,9 @@ Cột "Sim S2": ✅ = simulator có code (S2; Products ở S4, US-50: Edit chưa
 | Orders | Get Order List | `POST /order/202309/orders/search` | seller.order.info | Về: đơn hàng | ✅ (S5, sim; hub chưa gọi) | 51 |
 | Orders | Get Order Detail | `GET /order/202507/orders?ids=` | seller.order.info | Về | ✅ (S5) | 51 |
 | Orders | Get Order Price Details | `GET /order/202407/orders/{id}/price_detail` | seller.order.info | Về | | 51 |
-| Promotion | Create / Update / Get / Search Activity | `/promotion/202309/activities...` | seller.promotion.write/info | Đi: khuyến mãi | | 52 |
-| Promotion | Update / Remove Activity Products, Deactivate, Republish | `PUT`/`DELETE .../activities/{id}/products`, `POST .../deactivate`, `POST /promotion/202607/.../republish` | seller.promotion.write | Đi | | 52 |
-| Promotion | Get Coupon / Search Coupon List | `GET /promotion/202406/coupons/{id}`, `POST .../coupons/search` | seller.promotion.info | Về: voucher để bot nhắc | | 52 |
+| Promotion | Create / Update / Get / Search Activity | `/promotion/202309/activities...` | seller.promotion.write/info | Đi: khuyến mãi | ✅ (S6) | 52 |
+| Promotion | Update / Remove Activity Products, Deactivate, Republish | `PUT`/`DELETE .../activities/{id}/products`, `POST .../deactivate`, `POST /promotion/202607/.../republish` | seller.promotion.write | Đi | ✅ (S6, trừ Republish) | 52 |
+| Promotion | Get Coupon / Search Coupon List | `GET /promotion/202406/coupons/{id}`, `POST .../coupons/search` | seller.promotion.info | Về: voucher để bot nhắc. **Không có API tạo coupon**: voucher hub không đẩy ra TikTok được (decisions #64) | | 52 |
 | Fulfillment | Search Package / Get Package Detail / Ship Package | `POST /fulfillment/202309/packages/search`, `GET .../packages/{id}`, `POST .../packages/{id}/ship` | seller.fulfillment.basic | Đi: trạng thái đơn | | 53 |
 
 Các enum chính:

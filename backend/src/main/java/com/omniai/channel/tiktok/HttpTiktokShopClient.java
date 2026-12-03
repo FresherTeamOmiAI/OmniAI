@@ -33,6 +33,10 @@ public class HttpTiktokShopClient implements TiktokShopClient {
     static final String ACTIVATE = "/product/202309/products/activate";
     static final String DEACTIVATE = "/product/202309/products/deactivate";
     static final String ORDER_DETAIL = "/order/202507/orders";
+    static final String ACTIVITIES = "/promotion/202309/activities";
+    static final String ACTIVITY = "/promotion/202309/activities/%s";
+    static final String ACTIVITY_PRODUCTS = "/promotion/202309/activities/%s/products";
+    static final String ACTIVITY_DEACTIVATE = "/promotion/202309/activities/%s/deactivate";
     /** Giới hạn page_size theo docv2. */
     static final int CONVERSATIONS_PAGE = 20;
     static final int MESSAGES_PAGE = 10;
@@ -80,6 +84,44 @@ public class HttpTiktokShopClient implements TiktokShopClient {
                     params, null, c.getAccessToken(), c.getShopCipher(), ConversationsPage.class));
             return new Page<>(page.conversations(), page.nextPageToken());
         });
+    }
+
+    // ---------- Promotion (US-52) ----------
+
+    @Override
+    public TiktokModels.ActivityResult createActivity(String shopId, TiktokModels.ActivityBody body) {
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.POST, ACTIVITIES, Map.of(), body,
+                c.getAccessToken(), c.getShopCipher(), TiktokModels.ActivityResult.class));
+    }
+
+    @Override
+    public TiktokModels.ActivityResult updateActivity(String shopId, String activityId, TiktokModels.ActivityBody body) {
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.PUT, ACTIVITY.formatted(activityId), Map.of(), body,
+                c.getAccessToken(), c.getShopCipher(), TiktokModels.ActivityResult.class));
+    }
+
+    @Override
+    public TiktokModels.Activity getActivity(String shopId, String activityId) {
+        return tokens.withCredential(shopId, c -> api.call(HttpMethod.GET, ACTIVITY.formatted(activityId), Map.of(), null,
+                c.getAccessToken(), c.getShopCipher(), TiktokModels.Activity.class));
+    }
+
+    @Override
+    public void updateActivityProducts(String shopId, String activityId, TiktokModels.ActivityProductsBody body) {
+        tokens.withCredential(shopId, c -> api.call(HttpMethod.PUT, ACTIVITY_PRODUCTS.formatted(activityId), Map.of(), body,
+                c.getAccessToken(), c.getShopCipher(), Void.class));
+    }
+
+    @Override
+    public void removeActivityProducts(String shopId, String activityId, TiktokModels.RemoveActivityProductsBody body) {
+        tokens.withCredential(shopId, c -> api.call(HttpMethod.DELETE, ACTIVITY_PRODUCTS.formatted(activityId), Map.of(),
+                body, c.getAccessToken(), c.getShopCipher(), Void.class));
+    }
+
+    @Override
+    public void deactivateActivity(String shopId, String activityId) {
+        tokens.withCredential(shopId, c -> api.call(HttpMethod.POST, ACTIVITY_DEACTIVATE.formatted(activityId), Map.of(),
+                null, c.getAccessToken(), c.getShopCipher(), Void.class));
     }
 
     @Override

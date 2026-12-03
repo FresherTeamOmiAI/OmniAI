@@ -142,6 +142,33 @@ public final class TiktokModels {
     public record OrderStatusChangeEvent(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
     }
 
+    // ---------- Promotion (docv2 202309, US-52) ----------
+
+    public record ActivityBody(String title, String activityType, String productLevel, String durationType,
+                               Long beginTime, Long endTime) {
+    }
+
+    public record ActivityResult(String activityId, String title, String status, long createTime, long updateTime) {
+    }
+
+    public record ActivitySkuPrice(String id, String activityPriceAmount, Integer quantityLimit,
+                                   Integer quantityPerUser) {
+    }
+
+    public record ActivityProduct(String id, Integer quantityLimit, Integer quantityPerUser,
+                                  List<ActivitySkuPrice> skus) {
+    }
+
+    public record ActivityProductsBody(List<ActivityProduct> products) {
+    }
+
+    public record RemoveActivityProductsBody(List<String> productIds, List<String> skuIds) {
+    }
+
+    /** Get Activity (các trường hub dùng). */
+    public record Activity(String activityId, String title, String status, long beginTime, long endTime) {
+    }
+
     // ---------- Webhook (chưa đối chiếu) ----------
 
     public record WebhookEnvelope(int type, String ttsNotificationId, String shopId, long timestamp, JsonNode data) {

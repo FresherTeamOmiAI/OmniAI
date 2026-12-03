@@ -47,6 +47,32 @@ public interface TiktokShopClient {
     /** Update Inventory (202309), 1 kho. */
     void updateInventory(String shopId, String productId, String skuId, String warehouseId, int quantity);
 
+    // ---------- Promotion (US-52) ----------
+
+    default TiktokModels.ActivityResult createActivity(String shopId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("createActivity");
+    }
+
+    default TiktokModels.ActivityResult updateActivity(String shopId, String activityId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("updateActivity");
+    }
+
+    default TiktokModels.Activity getActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("getActivity");
+    }
+
+    default void updateActivityProducts(String shopId, String activityId, TiktokModels.ActivityProductsBody body) {
+        throw new UnsupportedOperationException("updateActivityProducts");
+    }
+
+    default void removeActivityProducts(String shopId, String activityId, TiktokModels.RemoveActivityProductsBody body) {
+        throw new UnsupportedOperationException("removeActivityProducts");
+    }
+
+    default void deactivateActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("deactivateActivity");
+    }
+
     // ---------- Orders (US-51) ----------
 
     /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */

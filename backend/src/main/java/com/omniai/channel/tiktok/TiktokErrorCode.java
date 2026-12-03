@@ -10,6 +10,11 @@ import java.util.Optional;
 public enum TiktokErrorCode {
     // docv2
     INTERNAL_ERROR(36009003),
+    // Promotion (docv2, US-52): tắt activity đã tắt / đã hết hạn / không còn thì coi như xong
+    PROMO_NOT_EXIST(17029009),
+    PROMO_DEACTIVATED(17029010),
+    PROMO_EXPIRED(17029012),
+    PROMO_INTERNAL_ERROR(17027107),
     CS_INVALID_PARAMS(45101002),
     CS_RECORD_NOT_FOUND(45101003),
     CS_DAILY_QUOTA_REACHED(45101004),
