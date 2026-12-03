@@ -1,6 +1,6 @@
 # Đề xuất: event duyệt sản phẩm (US-54) và đánh giá (US-55) từ sàn về hub
 
-> Cập nhật: 2026-12-03 · phía hub của US-54 đã làm (T-54.3, decisions #59), phần "Hub lưu và hiện" ghi đúng code; còn lại là bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
+> Cập nhật: 2026-12-03 · phía hub của US-55 đã làm (T-55.3, decisions #61), mục "Hub lưu (T-55.3)" ghi đúng code; phía hub của US-54 đã làm (T-54.3, decisions #59), phần "Hub lưu và hiện" ghi đúng code; còn lại là bản nháp của LucVT, chờ TuTM (TikTok), ChienPX (Shopee) góp ý. Chốt xong thì chuyển nội dung vào `tiktok.md`, `shopee.md`, `api-contracts.md`.
 
 Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simulator (T-54.1, T-54.2, T-55.1, T-55.2) và hub (T-54.3, T-55.3) làm song song, không phải sửa lại khi nối.
 
@@ -135,26 +135,15 @@ Hub chạy job mỗi 5 phút, đọc các đánh giá mới hơn lần đọc tr
 - trả về `reviews[]: {review_id, product_id, sku_id, order_id, rating, content, buyer_nickname, create_time}` và `next_page_token`;
 - endpoint tạo đánh giá: `POST /sim/reviews {product_id, order_id, rating, content}`.
 
-### Hub lưu (T-55.3, LucVT)
+### Hub lưu (T-55.3, LucVT, đã làm)
 
-**Bảng `product_review`** (V30):
+Khác bản nháp ở 3 chỗ: bảng tên `product_rating` (không lẫn với `product_channel_review` của US-54), **không có** bảng `review_sync_cursor`, API là `/ratings`.
 
-| Cột | Ghi chú |
-|---|---|
-| `id` | |
-| `product_id` | |
-| `channel_code` | |
-| `external_review_id` | `UNIQUE(channel_code, external_review_id)` để không lưu trùng |
-| `external_order_id` | |
-| `rating` | Từ 1 đến 5 |
-| `content` | |
-| `buyer_name` | Che bớt khi hiện lên màn admin, giống mã OMNI |
-| `channel_created_at` | |
-| `received_at` | |
+**Bảng `product_rating`** (V30): `id`, `product_id`, `channel_code`, `external_product_id`, `external_review_id`, `external_order_id`, `rating` (1–5), `content` (≤ 2000), `buyer_name` (chỉ lưu chữ cái đầu + `***`), `channel_created_at`, `received_at`. Chống trùng `UNIQUE(channel_code, external_review_id, product_id)`: 1 sản phẩm sàn có thể ứng với nhiều SKU hub.
 
-**Bảng `review_sync_cursor`** (`channel_code`, `cursor`, `last_run_at`): để job đọc tiếp từ chỗ lần trước dừng.
+**Cách đọc:** job mỗi 5 phút, với từng sản phẩm đã đẩy lên sàn, đọc từng trang **mới trước** và dừng khi gặp đánh giá cũ hơn đánh giá mới nhất đã lưu của sản phẩm đó. Simulator (T-55.1, T-55.2) **phải trả mới trước**. TikTok có `sku_id` thì hub gắn đúng SKU.
 
-**API admin:** `GET /api/admin/products/{id}/reviews?channel=&page=&size=` trả về danh sách và điểm trung bình theo từng kênh.
+**API admin:** `GET /api/admin/products/{id}/ratings?channel=&page=&size=` trả `{summary: [{channel, count, average}], ratings: {items, page, size, total}}`.
 
 ---
 

@@ -52,6 +52,14 @@ public interface TiktokShopClient {
         throw new UnsupportedOperationException("getProduct");
     }
 
+    /**
+     * Đánh giá của 1 sản phẩm, mới trước (US-55). <b>Không phải API TikTok</b>: TikTok không cho seller đọc đánh giá,
+     * đây là API riêng của simulator (T-55.2). {@code pageToken} null cho trang đầu.
+     */
+    default TiktokModels.ReviewList listReviews(String shopId, String productId, String pageToken, int pageSize) {
+        throw new UnsupportedOperationException("listReviews");
+    }
+
     // ---------- Orders (US-51) ----------
 
     /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */
