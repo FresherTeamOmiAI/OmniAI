@@ -24,6 +24,7 @@
     tab: 'chat',
     overview: null,
     conversations: [],
+    comments: [],
     selectedConv: null,
     convSignature: '',
     pending: null,            // {conversationId, messageId, sentAt}: tin buyer đang chờ hub trả lời
@@ -131,6 +132,7 @@
       if (state.tab === 'chat' || state.tab === 'orders') jobs.push(loadOrders());
       if (state.tab === 'orders' || state.tab === 'pushes') jobs.push(loadPushes());
       if (state.tab === 'calls') jobs.push(loadCalls());
+      if (state.tab === 'comments') jobs.push(loadItems(), loadOrders(), loadComments());
       if (state.tab === 'control') renderControl();
       await Promise.all(jobs);
       if (state.tab === 'chat') { renderConversations(); renderThread(); }
@@ -340,6 +342,11 @@
     keep($('#orderPick'), state.orders.length
       ? state.orders.map(o => `<option value="${esc(o.order_sn)}">${esc(o.order_sn)} · ${esc(o.order_status)}</option>`).join('')
       : '<option value="">(chưa có đơn, phát ở tab Đơn hàng)</option>');
+    keep($('#commentItemPick'), state.items.length
+      ? state.items.map(i => `<option value="${esc(i.item_id)}">${esc(i.item_id)} · ${esc(i.item_name || i.item_sku || '')}</option>`).join('')
+      : '<option value="">(chưa có item, hub chưa đẩy giá/tồn)</option>');
+    keep($('#commentOrderPick'), '<option value="">(không gắn đơn)</option>'
+      + state.orders.filter(o => o.line).map(o => `<option value="${esc(o.order_sn)}" data-item="${esc(o.line.item_id)}">${esc(o.order_sn)} · item ${esc(o.line.item_id)}</option>`).join(''));
     keep($('#orderItemPick'), '<option value="">(nhập tay)</option>'
       + state.items.map(i => `<option value="${esc(i.item_id)}">${esc(i.item_id)} · ${esc(i.item_name || i.item_sku || '')}</option>`).join(''));
   }
@@ -506,6 +513,51 @@
     }
   }
 
+  // ---------- đánh giá (T-55.1) ----------
+
+  async function loadComments() {
+    state.comments = await api('/sim/ui/comments');
+    $('#cntComments').textContent = state.comments.length;
+    if (state.tab === 'comments') renderComments();
+  }
+
+  function renderComments() {
+    const list = state.comments || [];
+    $('#commentEmpty').classList.toggle('hidden', list.length > 0);
+    $('#commentTable tbody').innerHTML = list.map(c => `<tr>
+        <td class="mono">${esc(c.comment_id)}</td>
+        <td class="mono">${esc(c.item_id)}</td>
+        <td>${'★'.repeat(c.rating_star)}${'☆'.repeat(5 - c.rating_star)}</td>
+        <td class="small" style="white-space: pre-line">${esc(c.comment || '')}</td>
+        <td>${esc(c.buyer_username || '')}</td>
+        <td class="mono">${esc(c.order_sn || '')}</td>
+        <td class="small">${esc(fmtSecFull(c.create_time))}</td>
+      </tr>`).join('');
+  }
+
+  async function emitComment(ev) {
+    ev.preventDefault();
+    const f = $('#commentForm');
+    const order = $('#commentOrderPick').selectedOptions[0];
+    const body = {
+      item_id: Number(f.item_id.value), rating_star: Number(f.rating_star.value),
+      comment: f.comment.value.trim(), buyer_username: f.buyer_username.value.trim(),
+    };
+    if (order && order.value) {
+      if (order.dataset.item !== f.item_id.value) { toast('Đơn này không chứa sản phẩm đã chọn', true); return; }
+      body.order_sn = order.value;
+    }
+    try {
+      const r = await api('/api/simulator/shopee/comments', { method: 'POST', body: JSON.stringify(body) });
+      if (r.error) throw new Error(r.message || r.error);
+      $('#commentStatus').textContent = `Đã tạo đánh giá ${r.comment_id}. Hub đọc ở vòng tiếp theo (≤ 5 phút).`;
+      f.comment.value = '';
+      await loadComments();
+    } catch (e) {
+      toast('Tạo đánh giá lỗi: ' + e.message, true);
+    }
+  }
+
   // ---------- API hub gọi ----------
 
   async function loadCalls() {
@@ -662,6 +714,7 @@
     $('#itemSearch').addEventListener('input', renderItems);
     $('#orderItemPick').addEventListener('change', pickOrderItem);
     $('#orderForm').addEventListener('submit', emitOrder);
+    $('#commentForm').addEventListener('submit', emitComment);
 
     ['#callGroup', '#callErrors'].forEach(s => $(s).addEventListener('change', renderCalls));
     $('#callSearch').addEventListener('input', renderCalls);
