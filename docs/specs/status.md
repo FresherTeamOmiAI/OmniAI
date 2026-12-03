@@ -59,7 +59,6 @@ Chú thích: **Done** = chạy được, có test · **Khung** = có code tối 
 - TikTok gửi tin lỗi sau khi đã trả 200: đã thử lại và handoff (T-25.4), nhưng lượt thử lại chỉ nằm trong bộ nhớ: tắt app thì câu đó kẹt ở `RETRYING`. Send Message không có idempotency key nên timeout mà sàn thực ra đã nhận thì thử lại có thể làm khách nhận 2 tin. Dead-letter bền ở US-29. Lỗi khi gọi Brain/Policy (trước khi có câu trả lời) vẫn chỉ log.
 - Hội thoại: DB lỗi lúc lưu thì chỉ log, mất bản ghi lượt đó. Khách xoá được hội thoại qua xoá tài khoản (US-30); chưa có xoá riêng từng hội thoại.
 - Backend/ai-brain không tự đọc `.env` (script `.bat` nạp hộ, IDE thì phải tự cấu hình).
-- Chưa có `mvnw`, mỗi máy phải tự cài Maven.
 - Widget chat: khách **chưa đăng nhập** nối lại WebSocket thì `channelUserId` đổi theo session mới (đã đăng nhập thì giữ hội thoại `web:c<id>`). Widget chưa tải lại tin cũ khi nối lại.
 - OTP: JWT không thu hồi được trước hạn (đăng xuất chỉ xoá ở trình duyệt); token WS nằm trong query string.
 - Bench tính ca chậm hơn 5 s là fail, nên tỉ lệ pass với Gemini lẫn cả lỗi chất lượng và lỗi độ trễ (decisions #21, #36). Tách thành metric riêng ở T-12.5.

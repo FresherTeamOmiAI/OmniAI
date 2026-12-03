@@ -7,11 +7,11 @@ cd /d "%ROOT%"
 
 echo === [1/5] Kiem tra cong cu ===
 set "MISSING="
-for %%C in (java mvn python node npm docker) do (
+for %%C in (java python node npm docker) do (
   where %%C >nul 2>&1 || (echo   [thieu] %%C & set "MISSING=1")
 )
 if defined MISSING (
-  echo Can: JDK 21, Maven 3.9+, Python 3.11+, Node.js 20.19+, Docker Desktop. Cai roi chay lai.
+  echo Can: JDK 21, Python 3.11+, Node.js 20.19+, Docker Desktop. Maven khong can cai, mvnw.cmd tu tai. Cai roi chay lai.
   goto fail
 )
 docker info >nul 2>&1 || echo   [canh bao] Docker Desktop chua chay - can bat truoc khi chay app va test backend.
