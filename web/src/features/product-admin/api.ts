@@ -95,6 +95,33 @@ export function listSyncStatus(token: string, productIds: number[]): Promise<Syn
   return call(token, `/api/admin/sync/products/by-ids?ids=${productIds.join(',')}`)
 }
 
+// ---- Trạng thái duyệt sản phẩm trên sàn (US-54, T-54.3) ----
+
+export type ReviewStatus = 'REVIEWING' | 'APPROVED' | 'REJECTED' | 'BANNED'
+
+export interface ReviewReason {
+  position: string | null
+  reason: string | null
+  suggestion: string | null
+}
+
+/** Khớp backend sync/ReviewView.java: trạng thái duyệt của 1 sản phẩm trên 1 sàn. */
+export interface ReviewView {
+  productId: number
+  channel: string
+  status: ReviewStatus
+  /** Giá trị gốc của sàn (vd. FAILED, BANNED). */
+  channelStatus: string
+  reasons: ReviewReason[]
+  channelUpdatedAt: string
+  updatedAt: string
+}
+
+/** Trạng thái duyệt của các sản phẩm trên 1 trang bảng (1–100 id). Sàn chưa báo gì thì không có dòng. */
+export function listReviewStatus(token: string, productIds: number[]): Promise<ReviewView[]> {
+  return call(token, `/api/admin/sync/reviews/by-ids?ids=${productIds.join(',')}`)
+}
+
 /** Đưa 1 phần về PENDING để gửi lại ở lượt quét kế (thường sau khi sửa lỗi dữ liệu). */
 export function retrySync(token: string, productId: number, channel: string, aspect: SyncAspect): Promise<SyncView> {
   const path = `/api/admin/sync/products/${productId}/${encodeURIComponent(channel)}/retry?aspect=${aspect}`

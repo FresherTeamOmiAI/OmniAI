@@ -142,6 +142,25 @@ public final class TiktokModels {
     public record OrderStatusChangeEvent(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
     }
 
+    // ---------- Product audit (US-54) ----------
+
+    /** Get Product (202309): chỉ các trường hub dùng cho trạng thái duyệt. {@code status} là trạng thái bán (ACTIVATE...). */
+    public record ProductDetail(String id, String status, long updateTime, ProductAudit audit,
+                                List<AuditFailedReason> auditFailedReasons) {
+    }
+
+    /** {@code audit.status}: NONE, AUDITING, FAILED, PRE_APPROVED, APPROVED. */
+    public record ProductAudit(String status) {
+    }
+
+    public record AuditFailedReason(String listingPlatform, String position, List<String> reasons,
+                                    List<String> suggestions) {
+    }
+
+    /** data của PRODUCT_AUDIT_STATUS_CHANGE (type 35, tên trường chưa đối chiếu). Hub chỉ cần product_id. */
+    public record ProductAuditEvent(String productId, String status, long updateTime) {
+    }
+
     // ---------- Webhook (chưa đối chiếu) ----------
 
     public record WebhookEnvelope(int type, String ttsNotificationId, String shopId, long timestamp, JsonNode data) {
