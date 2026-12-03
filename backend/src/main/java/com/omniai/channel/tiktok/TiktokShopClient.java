@@ -73,6 +73,19 @@ public interface TiktokShopClient {
         throw new UnsupportedOperationException("deactivateActivity");
     }
 
+    /** Get Product (202309), để đọc trạng thái duyệt và lý do từ chối (US-54). */
+    default TiktokModels.ProductDetail getProduct(String shopId, String productId) {
+        throw new UnsupportedOperationException("getProduct");
+    }
+
+    /**
+     * Đánh giá của 1 sản phẩm, mới trước (US-55). <b>Không phải API TikTok</b>: TikTok không cho seller đọc đánh giá,
+     * đây là API riêng của simulator (T-55.2). {@code pageToken} null cho trang đầu.
+     */
+    default TiktokModels.ReviewList listReviews(String shopId, String productId, String pageToken, int pageSize) {
+        throw new UnsupportedOperationException("listReviews");
+    }
+
     // ---------- Orders (US-51) ----------
 
     /** Ship Package (Fulfillment 202309): shop xác nhận giao package, bên vận chuyển đến lấy (PICKUP). */
