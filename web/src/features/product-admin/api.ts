@@ -127,3 +127,37 @@ export function retrySync(token: string, productId: number, channel: string, asp
   const path = `/api/admin/sync/products/${productId}/${encodeURIComponent(channel)}/retry?aspect=${aspect}`
   return call(token, path, { method: 'POST' })
 }
+
+// ---- Đánh giá của khách trên sàn (US-55, T-55.4). API ở api-contracts.md, mục "Admin sản phẩm". ----
+
+/** Khớp backend rating/RatingSummary.java: luôn tính trên mọi kênh, `average` đã làm tròn 2 chữ số. */
+export interface RatingSummary {
+  channel: string
+  count: number
+  average: number
+}
+
+/** 1 đánh giá. `buyerName` đã che (vd. `L***`), `content` null khi khách chỉ chấm sao. */
+export interface ProductRating {
+  id: number
+  channel: string
+  rating: number
+  content: string | null
+  buyerName: string | null
+  externalOrderId: string | null
+  channelCreatedAt: string
+}
+
+export interface ProductRatings {
+  summary: RatingSummary[]
+  ratings: Page<ProductRating>
+}
+
+export const RATINGS_PAGE_SIZE = 20
+
+/** Đánh giá của 1 sản phẩm, mới nhất trước. channel '' = mọi kênh (summary vẫn đủ mọi kênh). */
+export function listRatings(token: string, productId: number, channel: string, page: number): Promise<ProductRatings> {
+  const params = new URLSearchParams({ page: String(page), size: String(RATINGS_PAGE_SIZE) })
+  if (channel) params.set('channel', channel)
+  return call(token, `${BASE}/${productId}/ratings?${params}`)
+}
