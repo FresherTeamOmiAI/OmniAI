@@ -1,8 +1,8 @@
 # Hướng dẫn sử dụng cho admin cửa hàng (OmniAI)
 
-> Cập nhật: 2026-12-04 · T-46.4 bản nháp 1 (LucVT). Ảnh chụp từ bản chạy local với simulator, dữ liệu mẫu.
-> **Chưa có trong bản này** (bổ sung khi xong): xác nhận / huỷ đơn **Shopee** (chờ T-53.3), đánh giá từ **Shopee**
-> (chờ T-55.1). Mục cuối "Diễn tập" chưa chạy với người ngoài team.
+> Cập nhật: 2026-12-04 · T-46.4 bản nháp 2 (LucVT): thêm xác nhận / huỷ đơn **Shopee** (T-53.3) và đánh giá từ
+> **Shopee** (T-55.1). Ảnh chụp từ bản chạy local với simulator, dữ liệu mẫu. Mục cuối "Diễn tập" chưa chạy với người
+> ngoài team.
 
 Tài liệu cho người quản lý cửa hàng Lumi (cửa hàng mỹ phẩm thử nghiệm của OmniAI). Đọc từ đầu tới cuối một lần là làm
 được mọi việc admin. Mỗi mục có: **làm gì**, **các bước**, **kết quả đúng**. Cửa hàng là bản thử nghiệm: không bán
@@ -122,8 +122,12 @@ nên đánh giá mới có thể chưa hiện ngay. Chỉ để xem, không tr�
 
 ![Đánh giá từ sàn](img/06-danh-gia.png)
 
-> Thử: ở http://localhost:8090/ui, mở một sản phẩm, thêm đánh giá; sau tối đa 5 phút mở lại **Đánh giá** của sản phẩm
-> đó trên hub.
+> Thử: ở http://localhost:8090/ui (TikTok), mở một sản phẩm, thêm đánh giá; hoặc ở http://localhost:8091/ui (Shopee),
+> tab **Đánh giá**, chọn sản phẩm (có thể chọn cả đơn), số sao, nội dung → **Tạo đánh giá**. Sau tối đa 5 phút mở lại
+> **Đánh giá** của sản phẩm đó trên hub.
+>
+> Shopee: hub chỉ đọc đánh giá của sản phẩm **đã liên kết** với Shopee (cột Đồng bộ sàn không phải "Chưa đồng bộ").
+> Hiện hub chưa tự đưa sản phẩm lên Shopee nên dev liên kết tay (xem mục 3.3).
 
 ## 4. Khuyến mãi
 
@@ -153,7 +157,8 @@ giờ đặt, người mua (đã che), sản phẩm, tổng tiền, trạng thá
 ![Danh sách đơn sàn](img/09-don-san.png)
 
 - **Xác nhận**: hub báo sàn là shop đã nhận đơn và chuẩn bị giao. Đơn TikTok chuyển sang trạng thái chờ đơn vị vận chuyển
-  lấy hàng (`AWAITING_COLLECTION`).
+  lấy hàng (`AWAITING_COLLECTION`). Đơn Shopee chuyển sang `PROCESSED`: hub tự chọn địa chỉ lấy hàng mặc định của shop
+  và **khung giờ lấy hàng sớm nhất** sàn đưa ra.
 - **Huỷ…** → chọn lý do (**Hết hàng / Khách yêu cầu / Không giao được**) → **Huỷ đơn** (hoặc **Thôi**). Hub báo sàn huỷ
   đơn và **cộng lại tồn kho**, rồi đẩy tồn mới lên mọi sàn.
 
@@ -161,7 +166,9 @@ giờ đặt, người mua (đã che), sản phẩm, tổng tiền, trạng thá
 
 Nút chỉ hiện khi đơn còn xác nhận / huỷ được. Sàn từ chối thì màn báo lỗi và đơn giữ nguyên.
 
-> **Chưa có:** nút Xác nhận / Huỷ cho đơn **Shopee** (chờ T-53.3). Đơn Shopee vẫn hiện trong bảng để theo dõi.
+> Thử với Shopee: ở http://localhost:8091/ui tab **Đơn hàng**, chọn sản phẩm có trên hub, để trạng thái `READY_TO_SHIP`,
+> tick **Đẩy push tới hub** → **Phát đơn**. Vài giây sau đơn hiện ở **Admin · Đơn sàn**; xác nhận hoặc huỷ xong thì
+> trạng thái trong tab Đơn hàng của simulator đổi theo.
 
 ## 6. Hội thoại và hàng chờ nhân viên
 
@@ -231,6 +238,7 @@ nhóm; người quan sát ghi lại chỗ vướng.
 | 6 | Đặt 1 đơn khác rồi huỷ với lý do Hết hàng | Đơn huỷ, tồn kho sản phẩm cộng lại |
 | 7 | Ở `:8090/ui` nhắn "cho mình gặp nhân viên", rồi trả lời thay bot và trả cho bot (mục 6.2) | Người mua thấy câu của admin trong chat simulator |
 | 8 | Ở `:8090/ui` thêm 1 đánh giá, xem trên hub (mục 3.5) | Đánh giá hiện sau ≤ 5 phút |
+| 9 | Ở `:8091/ui` phát 2 đơn Shopee; xác nhận đơn 1, huỷ đơn 2 với lý do Khách yêu cầu (mục 5) | Simulator Shopee thấy đơn 1 `PROCESSED`, đơn 2 `CANCELLED`; tồn kho cộng lại cho đơn 2 |
 
 ### Kết quả các lần diễn tập
 
