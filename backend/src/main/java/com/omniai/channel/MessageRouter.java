@@ -18,6 +18,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +39,7 @@ public class MessageRouter {
 
     private static final Logger log = LoggerFactory.getLogger(MessageRouter.class);
     private static final int IDEMPOTENCY_CACHE_SIZE = 10_000;
+    private static final Duration POLL = Duration.ofMillis(100);
 
     private final BrainClient brainClient;
     private final PolicyEngine policyEngine;
@@ -43,10 +47,13 @@ public class MessageRouter {
     private final TurnHistory history;
     private final ProductSuggestions suggestions;
     private final LinkCodeChat linkChat;
+    private final IdempotencyStore store;
+    private final IdempotencyConfig.IdempotencyProperties idem;
+    private final JsonMapper json = JsonMapper.builder().build();
 
-    // Idempotency tạm trong bộ nhớ: kênh gửi lại cùng messageId (webhook retry) thì trả lại kết quả cũ.
-    // Giữ future thay vì kết quả để chống trùng nguyên tử: request trùng đến khi lượt đầu chưa xong thì chờ
-    // và nhận cùng câu trả lời, không gọi Brain lần 2 (T-11.4). Sprint 7 chuyển sang Redis để chạy nhiều instance.
+    // Chống trùng 2 tầng. Trong instance: giữ future để request trùng đến khi lượt đầu chưa xong thì chờ và nhận
+    // cùng câu trả lời, không gọi Brain lần 2 (T-11.4). Giữa các instance: khoá trong IdempotencyStore (Redis,
+    // T-29.1); instance nhận trùng chờ câu trả lời mà instance kia ghi vào store.
     private final Map<String, CompletableFuture<BotReply>> processed = Collections.synchronizedMap(
             new LinkedHashMap<>(16, 0.75f, true) {
                 @Override
@@ -57,13 +64,23 @@ public class MessageRouter {
 
     @Autowired
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
-                         ProductSuggestions suggestions, LinkCodeChat linkChat) {
+                         ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
+                         IdempotencyConfig.IdempotencyProperties idem) {
+        this.store = store;
+        this.idem = idem;
         this.brainClient = brainClient;
         this.policyEngine = policyEngine;
         this.recorder = recorder;
         this.history = history;
         this.suggestions = suggestions;
         this.linkChat = linkChat;
+    }
+
+    /** Test: chống trùng trong bộ nhớ. */
+    public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
+                         ProductSuggestions suggestions, LinkCodeChat linkChat) {
+        this(brainClient, policyEngine, recorder, history, suggestions, linkChat, new MemoryIdempotencyStore(),
+                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null));
     }
 
     /** Test không cần mã liên kết. */
@@ -89,8 +106,20 @@ public class MessageRouter {
         if (earlier != null) {
             return await(earlier);
         }
+        String storeKey = "router:" + key;
         try {
-            BotReply reply = process(message, key);
+            BotReply reply;
+            if (store.claim(storeKey, idem.ttl())) {
+                try {
+                    reply = process(message, key);
+                } catch (RuntimeException e) {
+                    store.release(storeKey);
+                    throw e;
+                }
+                remember(storeKey, reply);
+            } else {
+                reply = awaitOtherInstance(storeKey);
+            }
             mine.complete(reply);
             return reply;
         } catch (RuntimeException e) {
@@ -98,6 +127,41 @@ public class MessageRouter {
             processed.remove(key, mine);
             mine.completeExceptionally(e);
             throw e;
+        }
+    }
+
+    private void remember(String storeKey, BotReply reply) {
+        try {
+            store.complete(storeKey, json.writeValueAsString(reply), idem.ttl());
+        } catch (RuntimeException e) {
+            log.error("Không ghi được câu trả lời {} vào idempotency store: {}", storeKey, e.toString());
+        }
+    }
+
+    /** Instance khác đang (hoặc đã) trả lời tin này: chờ câu trả lời nó ghi vào store, không gọi Brain lần 2. */
+    private BotReply awaitOtherInstance(String storeKey) {
+        long deadline = System.nanoTime() + idem.waitTimeout().toNanos();
+        while (true) {
+            Optional<String> done = store.result(storeKey);
+            if (done.isPresent()) {
+                return json.readValue(done.get(), BotReply.class);
+            }
+            if (System.nanoTime() > deadline) {
+                throw new DuplicateInFlightException(storeKey, idem.waitTimeout());
+            }
+            try {
+                Thread.sleep(POLL.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new DuplicateInFlightException(storeKey, idem.waitTimeout());
+            }
+        }
+    }
+
+    /** Tin trùng mà lượt đầu (ở instance khác) chưa xong sau {@code wait-timeout}. */
+    public static class DuplicateInFlightException extends RuntimeException {
+        DuplicateInFlightException(String key, Duration waited) {
+            super("Tin " + key + " đang được xử lý ở instance khác, chờ quá " + waited.toSeconds() + " s");
         }
     }
 
