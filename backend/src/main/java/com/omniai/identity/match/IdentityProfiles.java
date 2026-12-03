@@ -32,6 +32,17 @@ public class IdentityProfiles {
         this.jdbc = jdbc;
     }
 
+    /** 1 người mua sàn. */
+    public record Buyer(ChannelType channel, String externalId) {
+    }
+
+    /** Người mua sàn đang gắn với khách (mã OMNI, mã đơn, gợi ý đã xác nhận), để làm mốc so ở T-37.4. */
+    public List<Buyer> linkedBuyers(long customerId) {
+        return jdbc.query("SELECT channel, external_id FROM channel_identity WHERE customer_id = ? "
+                        + "AND channel IN ('SHOPEE', 'TIKTOK') ORDER BY id",
+                (rs, i) -> new Buyer(ChannelType.valueOf(rs.getString(1)), rs.getString(2)), customerId);
+    }
+
     /** @return rỗng nếu không có khách */
     public Optional<IdentityProfile> webCustomer(long customerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
