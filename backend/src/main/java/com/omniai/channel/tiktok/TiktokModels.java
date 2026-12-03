@@ -126,13 +126,34 @@ public final class TiktokModels {
     public record RecipientAddress(String name, String phoneNumber, String fullAddress, String regionCode) {
     }
 
+    /** {@code packages[].id}: Ship Package dùng id này (US-53). */
+    public record OrderPackage(String id) {
+    }
+
     public record Order(String id, String status, String userId, long createTime, long updateTime,
-                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress,
+                        List<OrderPackage> packages) {
 
         public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
                      List<OrderLineItem> lineItems) {
-            this(id, status, userId, createTime, updateTime, payment, lineItems, null);
+            this(id, status, userId, createTime, updateTime, payment, lineItems, null, List.of());
         }
+
+        public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
+                     List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+            this(id, status, userId, createTime, updateTime, payment, lineItems, recipientAddress, List.of());
+        }
+    }
+
+    /** Body của Ship Package (docv2 Fulfillment 202309). */
+    public record ShipPackageBody(String handoverMethod) {
+    }
+
+    /** Body của Cancel Order (Return &amp; Refund 202309, CHƯA ĐỐI CHIẾU docv2). */
+    public record CancelOrderBody(String orderId, String cancelReason) {
+    }
+
+    public record CancelOrderResult(String cancelId, String cancelStatus) {
     }
 
     public record OrderList(List<Order> orders) {
@@ -140,6 +161,33 @@ public final class TiktokModels {
 
     /** data của webhook ORDER_STATUS_CHANGE (type 1). Hub chỉ dùng order_id rồi gọi Get Order Detail. */
     public record OrderStatusChangeEvent(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
+    }
+
+    // ---------- Promotion (docv2 202309, US-52) ----------
+
+    public record ActivityBody(String title, String activityType, String productLevel, String durationType,
+                               Long beginTime, Long endTime) {
+    }
+
+    public record ActivityResult(String activityId, String title, String status, long createTime, long updateTime) {
+    }
+
+    public record ActivitySkuPrice(String id, String activityPriceAmount, Integer quantityLimit,
+                                   Integer quantityPerUser) {
+    }
+
+    public record ActivityProduct(String id, Integer quantityLimit, Integer quantityPerUser,
+                                  List<ActivitySkuPrice> skus) {
+    }
+
+    public record ActivityProductsBody(List<ActivityProduct> products) {
+    }
+
+    public record RemoveActivityProductsBody(List<String> productIds, List<String> skuIds) {
+    }
+
+    /** Get Activity (các trường hub dùng). */
+    public record Activity(String activityId, String title, String status, long beginTime, long endTime) {
     }
 
     // ---------- Product audit (US-54) ----------

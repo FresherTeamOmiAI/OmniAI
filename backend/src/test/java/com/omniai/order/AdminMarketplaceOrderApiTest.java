@@ -133,10 +133,10 @@ class AdminMarketplaceOrderApiTest {
                 .andExpect(jsonPath("$.items[?(@.id == " + shopeeOrder + ")].canConfirm").value(true))
                 .andExpect(jsonPath("$.items[?(@.id == " + shopeeOrder + ")].items[0].sku").value(SKU))
                 .andExpect(jsonPath("$.items[?(@.channel != 'SHOPEE')]").isEmpty());
-        // TikTok chưa có pusher: không có nút
+        // TikTok có pusher từ T-53.2 (TiktokOrderStatusPusher): có nút
         mvc.perform(get("/api/admin/orders").param("channel", "TIKTOK").param("size", "100").with(ADMIN))
-                .andExpect(jsonPath("$.items[?(@.id == " + tiktokOrder + ")].canConfirm").value(false))
-                .andExpect(jsonPath("$.items[?(@.id == " + tiktokOrder + ")].canCancel").value(false));
+                .andExpect(jsonPath("$.items[?(@.id == " + tiktokOrder + ")].canConfirm").value(true))
+                .andExpect(jsonPath("$.items[?(@.id == " + tiktokOrder + ")].canCancel").value(true));
         mvc.perform(get("/api/admin/orders")).andExpect(status().isUnauthorized());
     }
 
@@ -189,10 +189,11 @@ class AdminMarketplaceOrderApiTest {
     }
 
     @Test
-    void channelWithoutPusherAndBadInputAreRefused() throws Exception {
+    void tiktokWithoutAuthorizedShopAndBadInputAreRefused() throws Exception {
+        // Chưa có shop TikTok nào ủy quyền trong test: TiktokOrderStatusPusher ném OrderStatusPushFailed -> 502, hub không đổi.
         mvc.perform(post("/api/admin/orders/" + tiktokOrder + "/confirm").with(ADMIN))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("channel_not_supported"));
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("marketplace_rejected"));
         assertThat(statusOf(tiktokOrder)).isEqualTo("AWAITING_SHIPMENT");
 
         mvc.perform(post("/api/admin/orders/" + shopeeOrder + "/cancel").with(ADMIN)
