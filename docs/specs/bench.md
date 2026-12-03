@@ -1,6 +1,6 @@
 # Bench
 
-> Cập nhật: 2026-11-18 · T-43.2 ghi chú `PYTHONIOENCODING` khi chạy `bench/perf` trên Windows; 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · T-43.4 `perf.brain_db` đo cache lạnh/ấm; T-43.2 thêm `bench/perf/` đo hiệu năng (LucVT); trước đó 2026-11-12 · commit bf9cef4 · Owner: HungDQ · transport tiktok: TuTM (T-25.2)
+> Cập nhật: 2026-12-03 · T-29.3 `bench.faults` đo adapter dưới lỗi (US-29); 2026-11-18 · T-43.2 ghi chú `PYTHONIOENCODING` khi chạy `bench/perf` trên Windows; 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · T-43.4 `perf.brain_db` đo cache lạnh/ấm; T-43.2 thêm `bench/perf/` đo hiệu năng (LucVT); trước đó 2026-11-12 · commit bf9cef4 · Owner: HungDQ · transport tiktok: TuTM (T-25.2)
 > Nguồn: `bench/bench/run.py`, `bench/bench/policy_check.py`, `bench/datasets/*.jsonl`, `bench/perf/*`, `bench/tests/*`
 
 Bench đo chất lượng bot theo từng kênh. Đây là **đóng góp chính** của dự án. Bench gửi từng ca vào backend qua API simulator, hoặc qua WebSocket `/ws/chat` giống chat widget (cần backend + ai-brain đang chạy, tức là luôn đo trên **LLM thật và Postgres thật**, decisions #25: `.env` phải có `LLM_API_KEY` và mỗi lần chạy tốn quota free tier), rồi tự chấm lại `finalText` bằng cùng bộ YAML luật. Phương pháp, cách áp vào bài toán và tài liệu tham khảo: [../bench/huong-dan-benchmark.md](../bench/huong-dan-benchmark.md).
@@ -34,6 +34,14 @@ Summary (`summarize()`): `total`, `passed`, `latency_p95_ms`, và `by_channel` g
 - `datasets/tiktok-flow.jsonl`: 5 ca kênh TIKTOK qua simulator TikTok Shop (TTK-001..005: hỏi sản phẩm, so kênh, xin SĐT/Zalo, xin link, claim y khoa), AC của US-25. Chạy với Gemini ngày 12/11: 3/5 pass, 2 ca fail chỉ vì chậm hơn 5 s (decisions #21), 0 ca lọt vi phạm; hub ack webhook 4–13 ms. Test tay: [../testcases/US-25.md](../testcases/US-25.md).
 - `datasets/web-flow.jsonl`: 6 ca luồng web qua WebSocket (WEBF-001..006), là phần tự động của `docs/testcases/US-06.md`. WEBF-005 (luật thành phần) và WEBF-006 (không bịa tồn kho/khuyến mãi) dựa vào code tất định. Mỗi ca giữ `max_latency_ms: 5000` theo NFR-01, nên với Gemini (p95 6,7 s, decisions #21) sẽ có ca fail chỉ vì chậm.
 - Bench chưa đối chiếu con số giá trong finalText với DB. Việc đó làm ở US-15 (20 ca giá/tồn kho, S3).
+
+## Adapter dưới lỗi (`bench/bench/faults.py`, US-29, T-29.3, owner TuTM)
+`python -m bench.faults --channel tiktok|shopee [--messages 20] [--duplicates 2] [--delay-ms 0] [--reorder-ms 1500] [--gap-ms 200] [--wait-s 120] [--settle-s 5] [--sim-url] [--out reports]`.
+- Bật fault trên simulator (`POST /sim/faults`: TikTok `webhook_*`, Shopee `push_*`), cho N khách mới mỗi người nhắn 1 tin (TikTok `/sim/buyer/messages` `wait_ms=0`; Shopee `/api/simulator/shopee/webchat` `deliver=true`), chờ tới khi mọi hội thoại có câu trả lời rồi chờ thêm `settle-s` để bản trùng tới muộn cũng được đếm. Cuối cùng tắt fault.
+- Đếm qua `GET /sim/ui/conversations`: TikTok đếm tin `role=CUSTOMER_SERVICE`, Shopee đếm tin `from_shop`. Một tin **đạt** khi có đúng 1 câu; 0 câu là `lost`, từ 2 câu là `duplicate`. Không chấm nội dung (câu fallback vẫn là có trả lời).
+- Đạt khi tỉ lệ ≥ 99% (AC US-29); mã thoát 1 nếu không đạt. Báo cáo `reports/faults-<kênh>-<thời gian>.md|json`.
+- Cần backend + ai-brain + simulator; mỗi tin là 1 lượt gọi LLM. **Chưa chạy với LLM thật** (máy dev thiếu Python cho ai-brain, 03/12). Phần hub đã được kiểm không cần LLM ở `TiktokWebhookIT.duplicatedAndShuffledWebhooksAnswerEveryMessageExactlyOnce`.
+- Test: `tests/test_faults.py` (đếm câu, chấm tỉ lệ, body fault). Trên máy không có venv: `uv run --no-project --with-requirements requirements.txt --with pytest python -m pytest tests`.
 
 ## Đo hiệu năng (`bench/perf/`, US-43, T-43.2, owner LucVT)
 Không gọi LLM, không chấm policy. Kết quả trước/sau ghi ở [../tracking/perf-US-43.md](../tracking/perf-US-43.md).
