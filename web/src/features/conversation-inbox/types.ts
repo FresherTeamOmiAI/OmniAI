@@ -17,7 +17,16 @@ export interface ConversationView {
   /** Số câu bot chuyển nhân viên. */
   handoffCount: number
   lastText: string | null
+  /** US-35: NONE = bot trả lời; WAITING = chờ nhân viên; ASSIGNED = nhân viên đã nhận. */
+  handoffStatus: HandoffStatus
+  handoffReason: HandoffReason | null
+  handoffAt: string | null
+  /** Tên đăng nhập admin đã nhận. */
+  assignedTo: string | null
 }
+
+export type HandoffStatus = 'NONE' | 'WAITING' | 'ASSIGNED'
+export type HandoffReason = 'BRAIN_ERROR' | 'CUSTOMER_REQUEST' | 'DELIVERY_FAILED' | 'ADMIN'
 
 /** Chỉ kênh gửi async (TikTok) mới có; null với kênh đồng bộ. */
 export type DeliveryStatus = 'RETRYING' | 'SENT' | 'FAILED'
@@ -36,6 +45,9 @@ export interface MessageView {
   deliveryStatus: DeliveryStatus | null
   deliveryAttempts: number
   createdAt: string
+  /** OUT: BOT (AI Brain / câu cố định) hay AGENT (admin trả lời thay bot, US-35). */
+  author: 'BOT' | 'AGENT'
+  agentName: string | null
 }
 
 /** Bộ lọc danh sách, giữ trên URL. Ngày dạng yyyy-MM-dd (giờ VN), '' = không lọc. */
@@ -45,5 +57,7 @@ export interface InboxFilter {
   to: string
   hasViolation: boolean
   handoff: boolean
+  /** true: xem hàng chờ nhân viên (/queue) thay cho danh sách có lọc. */
+  queue: boolean
   page: number
 }

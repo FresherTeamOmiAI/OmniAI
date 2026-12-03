@@ -56,6 +56,10 @@ public class ShopeePushProcessor {
             return null;
         }
         BotReply reply = router.handle(adapter.toCanonical(push));
+        if (reply.isSilent()) {
+            // US-35: nhân viên đang lo hội thoại, bot không gửi gì.
+            return null;
+        }
         long buyerId = push.path("data").path("content").path("from_id").asLong();
         chat.sendText(buyerId, reply.finalText());
         return reply.finalText();
