@@ -45,13 +45,44 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
      * (vd. webhook gửi lại) không tạo 2 dòng hoặc làm hỏng transaction.
      */
     @Query(value = """
-            INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at, message_count)
-            VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0)
+            INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at,
+                                      message_count, channel_meta)
+            VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0, :channelMeta)
             ON CONFLICT (channel, external_id) DO UPDATE
-                SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id)
+                SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id),
+                    channel_meta = COALESCE(EXCLUDED.channel_meta, conversation.channel_meta)
             RETURNING id
             """, nativeQuery = true)
-    Long upsert(String channel, String externalId, String channelUserId, Long customerId, Instant at);
+    Long upsert(String channel, String externalId, String channelUserId, Long customerId, Instant at,
+                String channelMeta);
+
+    /**
+     * Chuyển sang chờ nhân viên (US-35). Đang ASSIGNED thì giữ người đã nhận, chỉ đổi lý do / mốc; trả số dòng đổi.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE Conversation c
+               SET c.handoffStatus = CASE WHEN c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.NONE
+                                          THEN com.omniai.conversation.Conversation.HandoffStatus.WAITING
+                                          ELSE c.handoffStatus END,
+                   c.handoffReason = :reason,
+                   c.handoffAt = CASE WHEN c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.NONE
+                                      THEN :at ELSE c.handoffAt END
+             WHERE c.channel = :channel AND c.externalId = :externalId
+            """)
+    int requestHandoff(ChannelType channel, String externalId, Conversation.HandoffReason reason, Instant at);
+
+    @Query("SELECT c.handoffStatus FROM Conversation c WHERE c.channel = :channel AND c.externalId = :externalId")
+    java.util.Optional<Conversation.HandoffStatus> handoffStatusOf(ChannelType channel, String externalId);
+
+    /** Hàng chờ nhân viên: WAITING trước ASSIGNED không quan trọng, xếp theo lúc chuyển, cũ trước. */
+    org.springframework.data.domain.Page<Conversation> findByHandoffStatusIn(
+            Collection<Conversation.HandoffStatus> statuses, org.springframework.data.domain.Pageable pageable);
+
+    /** Khoá dòng khi admin nhận / trả / trả lời để 2 admin không cùng nhận một hội thoại. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Conversation c WHERE c.id = :id")
+    java.util.Optional<Conversation> lockById(Long id);
 
     /** Tăng số tin và dời mốc tin cuối (không lùi khi tin đến trễ). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

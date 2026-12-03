@@ -130,6 +130,11 @@ public class TiktokWebhookProcessor implements DisposableBean {
             answered.release(key);
             throw e;
         }
+        if (reply.isSilent()) {
+            log.info("TikTok: hội thoại {} đang do nhân viên xử lý, bot không trả lời tin {}", event.conversationId(),
+                    event.messageId());
+            return;
+        }
         // Đã có câu trả lời: từ đây không forget nữa, việc gửi lại do deliver() lo để khách không nhận 2 tin.
         deliver(new Outgoing(envelope.shopId(), event.conversationId(), message, reply.finalText()), 1);
     }

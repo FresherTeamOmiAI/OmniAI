@@ -67,7 +67,7 @@ class RedisIdempotencyIT {
 
     private static MessageRouter instance(BrainClient brain) {
         return new MessageRouter(brain, new PolicyEngine("../shared/policies"), ConversationRecorder.NOOP,
-                TurnHistory.NONE, null, null, store(), PROPS);
+                TurnHistory.NONE, null, null, store(), PROPS, null);
     }
 
     private static CanonicalMessage message(String id) {
@@ -128,7 +128,7 @@ class RedisIdempotencyIT {
         };
         BrainClient brain = (m, h) -> new BrainResponse("Chào bạn", "test", List.of(), false);
         MessageRouter a = new MessageRouter(brain, crashOnce, ConversationRecorder.NOOP, TurnHistory.NONE, null, null,
-                store(), PROPS);
+                store(), PROPS, null);
         MessageRouter b = instance(brain);
         String id = "redis-retry-" + System.nanoTime();
 

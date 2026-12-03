@@ -1,6 +1,7 @@
 package com.omniai.channel.web;
 
 import com.omniai.channel.ChannelAdapter;
+import com.omniai.channel.ChannelSender;
 import com.omniai.channel.MessageRouter;
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
@@ -15,16 +16,22 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Kênh chat trên website demo qua WebSocket /ws/chat. Owner: TuTM.
  * Khách đã đăng nhập (JWT qua {@code ?token=}, {@link WebChatAuthInterceptor}, US-13): channelUserId = customer id,
  * hội thoại {@code web:c<customerId>} nên nối lại vẫn cùng hội thoại. Khách vãng lai: channelUserId = WebSocket session id.
+ * <p>
+ * Cũng là {@link ChannelSender} của kênh WEB (US-35, T-35.2): admin trả lời thay bot thì đẩy frame {@link AgentFrame}
+ * tới mọi tab đang mở của hội thoại đó (chỉ trong bộ nhớ của instance giữ kết nối).
  */
 @Component
-public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapter<WebChatAdapter.Inbound> {
+public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapter<WebChatAdapter.Inbound>, ChannelSender {
 
     private static final Logger log = LoggerFactory.getLogger(WebChatAdapter.class);
 
@@ -44,8 +51,15 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
         }
     }
 
+    /** Câu nhân viên gửi chủ động vào widget; {@code agent = true} để widget hiện là nhân viên, không phải bot. */
+    public record AgentFrame(String messageId, ChannelType channel, String finalText, boolean agent, boolean handoff,
+                             List<Object> products) {
+    }
+
     private final MessageRouter router;
     private final JsonMapper jsonMapper;
+    /** Hội thoại → các session đang mở (1 khách có thể mở nhiều tab). */
+    private final Map<String, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
     public WebChatAdapter(MessageRouter router, JsonMapper jsonMapper) {
         this.router = router;
@@ -78,8 +92,39 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
                 Map.of());
     }
 
+    /** Id hội thoại của session: đã đăng nhập theo khách, vãng lai theo session. */
+    static String conversationOf(WebSocketSession session) {
+        Object customerId = session.getAttributes().get(WebChatAuthInterceptor.CUSTOMER_ID);
+        return customerId instanceof Long id ? "web:c" + id : "web:" + session.getId();
+    }
+
+    @Override
+    public void sendText(String channelUserId, Map<String, Object> metadata, String text) {
+        Object conversationId = metadata.get("conversationId");
+        Set<WebSocketSession> open = conversationId == null ? Set.of()
+                : sessions.getOrDefault(conversationId.toString(), Set.of());
+        AgentFrame frame = new AgentFrame("agent-" + UUID.randomUUID(), ChannelType.WEB, text, true, false, List.of());
+        int sent = 0;
+        for (WebSocketSession session : open) {
+            try {
+                synchronized (session) {
+                    if (session.isOpen()) {
+                        session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(frame)));
+                        sent++;
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Không gửi được tin nhân viên tới session {}: {}", session.getId(), e.toString());
+            }
+        }
+        if (sent == 0) {
+            throw new IllegalStateException("Khách không còn mở khung chat");
+        }
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
+        sessions.computeIfAbsent(conversationOf(session), k -> ConcurrentHashMap.newKeySet()).add(session);
         log.info("WebSocket chat mở kết nối: session={}, đăng nhập={}", session.getId(),
                 session.getAttributes().containsKey(WebChatAuthInterceptor.CUSTOMER_ID));
     }
@@ -106,13 +151,19 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     }
 
     private void send(WebSocketSession session, Object payload) throws Exception {
-        if (session.isOpen()) {
-            session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(payload)));
+        synchronized (session) {
+            if (session.isOpen()) {
+                session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(payload)));
+            }
         }
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        sessions.computeIfPresent(conversationOf(session), (k, set) -> {
+            set.remove(session);
+            return set.isEmpty() ? null : set;
+        });
         log.info("WebSocket chat đóng kết nối: session={}, status={}", session.getId(), status);
     }
 

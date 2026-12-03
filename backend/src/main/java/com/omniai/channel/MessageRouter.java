@@ -9,6 +9,8 @@ import com.omniai.catalog.ProductSuggestions;
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
 import com.omniai.common.ChannelType;
+import com.omniai.conversation.Conversation;
+import com.omniai.conversation.ConversationHandoff;
 import com.omniai.conversation.ConversationRecorder;
 import com.omniai.conversation.TurnHistory;
 import com.omniai.policy.PolicyEngine;
@@ -49,6 +51,7 @@ public class MessageRouter {
     private final LinkCodeChat linkChat;
     private final IdempotencyStore store;
     private final IdempotencyConfig.IdempotencyProperties idem;
+    private final ConversationHandoff handoff;
     private final JsonMapper json = JsonMapper.builder().build();
 
     // Chống trùng 2 tầng. Trong instance: giữ future để request trùng đến khi lượt đầu chưa xong thì chờ và nhận
@@ -65,7 +68,8 @@ public class MessageRouter {
     @Autowired
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
-                         IdempotencyConfig.IdempotencyProperties idem) {
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff) {
+        this.handoff = handoff == null ? ConversationHandoff.DISABLED : handoff;
         this.store = store;
         this.idem = idem;
         this.brainClient = brainClient;
@@ -80,7 +84,7 @@ public class MessageRouter {
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat) {
         this(brainClient, policyEngine, recorder, history, suggestions, linkChat, new MemoryIdempotencyStore(),
-                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null));
+                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null), null);
     }
 
     /** Test không cần mã liên kết. */
@@ -191,6 +195,20 @@ public class MessageRouter {
             return reply;
         }
 
+        // US-35: nhân viên đang lo hội thoại này thì bot im (finalText rỗng, kênh không gửi gì, không lưu câu OUT).
+        if (humanInCharge(message)) {
+            return BotReply.silent(message.messageId(), message.channel());
+        }
+        // Khách xin gặp người: câu cố định, không hỏi AI Brain, đưa vào hàng chờ.
+        if (HumanRequest.matches(message.text())) {
+            PolicyResult checked = policyEngine.apply(message.channel(), HumanRequest.REPLY);
+            BotReply reply = new BotReply(message.messageId(), message.channel(), HumanRequest.REPLY,
+                    checked.finalText(), checked.violations(), checked.blocked(), true);
+            record("câu trả lời", key, () -> recorder.reply(stored, reply));
+            requestHandoff(message, Conversation.HandoffReason.CUSTOMER_REQUEST);
+            return reply;
+        }
+
         BrainResponse brain = ask(message, earlierTurns(message));
         PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());
         BotReply reply = new BotReply(
@@ -204,6 +222,9 @@ public class MessageRouter {
                 productCards(message, brain, policy));
 
         record("câu trả lời", key, () -> recorder.reply(message, reply));
+        if (brain.handoff()) {
+            requestHandoff(message, Conversation.HandoffReason.BRAIN_ERROR);
+        }
         return reply;
     }
 
@@ -241,6 +262,24 @@ public class MessageRouter {
             // HttpBrainClient đã tự bắt lỗi HTTP; đây là lưới cuối để khách không bị bỏ rơi.
             log.warn("AI Brain lỗi với tin {}: {}", message.messageId(), e.toString());
             return BrainResponse.unavailable();
+        }
+    }
+
+    /** Đọc trạng thái lỗi thì coi như bot vẫn trả lời: khách không bị bỏ rơi. */
+    private boolean humanInCharge(CanonicalMessage message) {
+        try {
+            return handoff.humanInCharge(message);
+        } catch (RuntimeException e) {
+            log.error("Không đọc được trạng thái chuyển nhân viên của {}: {}", message.messageId(), e.toString());
+            return false;
+        }
+    }
+
+    private void requestHandoff(CanonicalMessage message, Conversation.HandoffReason reason) {
+        try {
+            handoff.request(message, reason);
+        } catch (RuntimeException e) {
+            log.error("Không chuyển nhân viên được cho {}: {}", message.messageId(), e.toString());
         }
     }
 
