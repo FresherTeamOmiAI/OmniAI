@@ -10,6 +10,7 @@ import { loadToken, saveToken } from './auth'
 import { LoginForm } from './LoginForm'
 import { PriceHistoryDialog } from './PriceHistoryDialog'
 import { ProductForm } from './ProductForm'
+import { RatingsDialog } from './RatingsDialog'
 import { SyncDetail, SyncStatusCell } from './SyncStatusCell'
 import { CATEGORIES, labelOf } from '../../shared/vocabulary'
 
@@ -21,6 +22,7 @@ type Editing = { mode: 'create' } | { mode: 'edit'; product: Product } | null
 
 // Admin > Sản phẩm (US-08, UC-20): danh sách gồm cả SKU ẩn, thêm, sửa, ẩn/hiện. Không có xoá (G-07). Owner: LucVT.
 // Cột "Đồng bộ sàn" (US-49, T-49.3): trạng thái đẩy sản phẩm ra từng sàn có connector, thử lại phần lỗi.
+// Nút "Đánh giá" (US-55, T-55.4): đánh giá của khách trên các sàn, điểm trung bình theo kênh.
 export function ProductAdminPage() {
   const [token, setToken] = useState<string | null>(loadToken)
   const [loginNotice, setLoginNotice] = useState<string | null>(null)
@@ -68,6 +70,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
   const [editing, setEditing] = useState<Editing>(null)
   // Sản phẩm đang xem lịch sử giá (US-33, T-33.2).
   const [history, setHistory] = useState<Product | null>(null)
+  const [ratingsOf, setRatingsOf] = useState<Product | null>(null)
   const [toggling, setToggling] = useState<number | null>(null)
   // Cột giá và ô giá trong form sinh theo kênh bán (V13), không viết cứng 3 kênh.
   const [channels, setChannels] = useState<SalesChannel[]>([])
@@ -272,6 +275,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
                     <td className="row-actions">
                       <button type="button" className="btn btn-sm" onClick={() => setEditing({ mode: 'edit', product: p })}>Sửa</button>
                       <button type="button" className="btn btn-sm" onClick={() => setHistory(p)}>Lịch sử giá</button>
+                      <button type="button" className="btn btn-sm" onClick={() => setRatingsOf(p)}>Đánh giá</button>
                       <button type="button" className="btn btn-sm" disabled={toggling === p.id} onClick={() => toggleActive(p)}>
                         {p.active ? 'Ẩn' : 'Hiện'}
                       </button>
@@ -302,6 +306,11 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
       {history && (
         <PriceHistoryDialog token={token} product={history} channels={channels} onClose={() => setHistory(null)}
           onUnauthorized={onUnauthorized} />
+      )}
+
+      {ratingsOf && (
+        <RatingsDialog token={token} product={ratingsOf} channels={channels.filter((c) => !c.owned)}
+          onClose={() => setRatingsOf(null)} onUnauthorized={onUnauthorized} />
       )}
 
       {editing && (
