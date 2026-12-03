@@ -3,8 +3,8 @@ import { formatVnd } from '../../shared/lib/format'
 import { ApiError } from '../../shared/lib/http'
 import type { Page, Product, SalesChannel } from '../../shared/types'
 import {
-  listProducts, listSalesChannels, listSyncChannels, listSyncStatus, retrySync, setProductActive,
-  type ListQuery, type SyncAspect, type SyncView,
+  listProducts, listReviewStatus, listSalesChannels, listSyncChannels, listSyncStatus, retrySync, setProductActive,
+  type ListQuery, type ReviewView, type SyncAspect, type SyncView,
 } from './api'
 import { loadToken, saveToken } from './auth'
 import { LoginForm } from './LoginForm'
@@ -74,6 +74,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
   // Đồng bộ ra sàn (T-49.3): kênh có connector + trạng thái của các sản phẩm trên trang đang xem.
   const [syncChannels, setSyncChannels] = useState<string[]>([])
   const [sync, setSync] = useState<SyncView[]>([])
+  const [reviews, setReviews] = useState<ReviewView[]>([])
   const [syncError, setSyncError] = useState<string | null>(null)
   const [syncReload, setSyncReload] = useState(0)
   const [openSync, setOpenSync] = useState<{ productId: number; channel: string } | null>(null)
@@ -131,11 +132,13 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
     if (!pageIds || syncChannels.length === 0) return
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    const ids = pageIds.split(',').map(Number)
     const load = () =>
-      listSyncStatus(token, pageIds.split(',').map(Number))
-        .then((rows) => {
+      Promise.all([listSyncStatus(token, ids), listReviewStatus(token, ids)])
+        .then(([rows, reviewRows]) => {
           if (!current) return
           setSync(rows)
+          setReviews(reviewRows)
           setSyncError(null)
           if (rows.some((r) => r.status === 'PENDING')) timer = setTimeout(load, SYNC_POLL_MS)
         })
@@ -244,6 +247,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
             )}
             {data?.items.map((p) => {
               const rows = sync.filter((r) => r.productId === p.id)
+              const reviewRows = reviews.filter((r) => r.productId === p.id)
               const openChannel = openSync?.productId === p.id ? syncColumns.find((c) => c.code === openSync.channel) : undefined
               return (
                 <Fragment key={p.id}>
@@ -261,7 +265,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
                     <td>{p.active ? <span className="badge badge-on">Đang bán</span> : <span className="badge badge-off">Đã ẩn</span>}</td>
                     {syncColumns.length > 0 && (
                       <td>
-                        <SyncStatusCell productId={p.id} channels={syncColumns} rows={rows} open={openChannel?.code ?? null}
+                        <SyncStatusCell productId={p.id} channels={syncColumns} rows={rows} reviews={reviewRows} open={openChannel?.code ?? null}
                           onToggle={(channel) => setOpenSync((o) => (o?.productId === p.id && o.channel === channel ? null : { productId: p.id, channel }))} />
                       </td>
                     )}
@@ -276,7 +280,7 @@ function ProductTable({ token, onLogout, onUnauthorized }: TableProps) {
                   {openChannel && (
                     <tr className="sync-detail-row">
                       <td colSpan={columnCount}>
-                        <SyncDetail product={p} channel={openChannel} rows={rows} onRetry={retry} onClose={() => setOpenSync(null)} />
+                        <SyncDetail product={p} channel={openChannel} rows={rows} review={reviewRows.find((r) => r.channel === openChannel.code)} onRetry={retry} onClose={() => setOpenSync(null)} />
                       </td>
                     </tr>
                   )}
