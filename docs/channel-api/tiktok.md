@@ -96,7 +96,7 @@ Scope cần cấp: `seller.authorization.info`, `seller.customer_service`; từ 
 - Đăng ký theo `event_type` (Event API). Có 17 loại, xem [tiktok-dto.md](tiktok-dto.md#update-shop-webhook).
 - **Envelope (chưa đối chiếu):** `{type: int, tts_notification_id: string, shop_id: string, timestamp: int (giây), data: object}`.
   - Mã `type` mà hub dùng: 1 ORDER_STATUS_CHANGE, 6 SELLER_DEAUTHORIZATION, 7 UPCOMING_AUTHORIZATION_EXPIRATION, 13 NEW_CONVERSATION, 14 NEW_MESSAGE.
-  - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #56).
+  - `data` của ORDER_STATUS_CHANGE (**chưa đối chiếu**, lấy theo trang Event): `{order_id, order_status, is_on_hold_order, update_time}`. Hub chỉ dùng `order_id` rồi gọi Get Order Detail (decisions #63).
   - `data` của NEW_MESSAGE: `{message_id, conversation_id, type, content (chuỗi JSON), create_time, is_visible, index, sender{im_user_id, role}}`, cùng dạng với message trong Get Conversation Messages.
 - **Chữ ký (chưa đối chiếu):** header `Authorization` = hex(`HMAC-SHA256(key = app_secret, msg = app_key + raw_body)`).
   - Hub kiểm trên **body thô**, so bằng thời gian hằng (`MessageDigest.isEqual`). Sai thì trả 401.

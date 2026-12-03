@@ -51,7 +51,7 @@ Lỗi là ProblemDetail có `code`: `400` sai dữ liệu (`errors[{field, messa
 Gắn danh tính Shopee/TikTok vào khách đã đăng nhập web (decisions #49). Nguồn: `identity/LinkCodeService.java`, `MeLinkController.java`, `InternalLinkController.java`, `LinkExceptionHandler.java`.
 
 1. Web lấy mã `OMNI-XXXXXX` (6 ký tự `A–Z`, `2–9`, bỏ `O`, `I`), hạn 15 phút. Lấy mã mới thì mã cũ chưa ai gõ bị thu hồi. Backend chỉ lưu SHA-256 nên không xem lại mã cũ được.
-2. Khách gõ mã trong chat sàn. Adapter tìm mã bằng regex `(?i)\bOMNI-[A-HJ-NP-Z2-9]{6}\b` (`LinkCodes.PATTERN`) rồi gọi thẳng `LinkCodeService.claim` trong `MessageRouter` (T-22.3, `channel/LinkCodeChat`, decisions #55). API nội bộ `claim` vẫn giữ cho simulator/công cụ ngoài. Mã dùng 1 lần.
+2. Khách gõ mã trong chat sàn. Adapter tìm mã bằng regex `(?i)\bOMNI-[A-HJ-NP-Z2-9]{6}\b` (`LinkCodes.PATTERN`) rồi gọi thẳng `LinkCodeService.claim` trong `MessageRouter` (T-22.3, `channel/LinkCodeChat`, decisions #62). API nội bộ `claim` vẫn giữ cho simulator/công cụ ngoài. Mã dùng 1 lần.
    - Câu có mã không đi AI Brain. Bot trả câu cố định (vẫn qua PolicyEngine, không nhắc "web"): nhận mã, mã sai kèm số lượt còn lại, hết hạn/đã dùng, tạm khoá kèm số phút, đã liên kết rồi, hoặc lỗi hệ thống thì bảo gửi lại.
    - Mã trong log hội thoại bị che thành `OMNI-******`.
 3. Web hiện yêu cầu "Liên kết tài khoản Shopee ***abc?". Khách tick consent và xác nhận trong 15 phút kể từ lúc gõ mã thì `channel_identity` được gắn: `linked_by = LINK_CODE`, `confidence = 1.0`, `consent_at`.
