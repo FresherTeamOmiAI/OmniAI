@@ -50,7 +50,10 @@ public class ApiCallLogFilter extends OncePerRequestFilter {
             chain.doFilter(cached, res);
         } finally {
             long latency = (System.nanoTime() - started) / 1_000_000;
-            String requestBody = text(cached.getContentAsByteArray());
+            String contentType = request.getContentType();
+            String requestBody = contentType != null && contentType.startsWith("multipart/")
+                    ? "[multipart, " + cached.getContentAsByteArray().length + " byte]"
+                    : text(cached.getContentAsByteArray());
             String responseBody = text(res.getContentAsByteArray());
             String error = null;
             String message = null;

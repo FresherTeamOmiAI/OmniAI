@@ -4,6 +4,11 @@ spring:
   jackson:
     # JSON của Shopee là snake_case; record Java viết camelCase.
     property-naming-strategy: SNAKE_CASE
+  servlet:
+    # upload_image (T-49.2): Shopee nhận ảnh tới 10 MB. Mặc định của Spring chỉ 1 MB.
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 server:
   port: ${SHOPEE_SIM_PORT:8091}

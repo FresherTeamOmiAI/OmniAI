@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -28,7 +29,8 @@ import java.util.UUID;
 /**
  * Simulator Shopee theo schema Open Platform v2. Owner: ChienPX. T-50.3, T-51.1, T-21.6; T-53.3 (LucVT): xác nhận giao
  * ({@code get_shipping_parameter}, {@code ship_order}) và huỷ đơn ({@code cancel_order}); T-55.1 (LucVT): đánh giá
- * ({@code get_comment}, tạo bằng {@code /api/simulator/shopee/comments}).
+ * ({@code get_comment}, tạo bằng {@code /api/simulator/shopee/comments}); T-49.2 (LucVT): tạo sản phẩm
+ * ({@code upload_image}, {@code add_item}, {@code update_item}, {@code unlist_item}, {@code get_item_base_info}).
  * Không gọi API sàn thật. Hub gửi giá/tồn vào đúng path của Shopee; simulator phát đơn bằng push code 3
  * rồi trả chi tiết đơn khi hub gọi get_order_detail. Chat shop là bản giả lập: trang seller chat bị khóa quyền.
  * Hai endpoint phát ({@code /api/simulator/shopee/orders}, {@code /webchat}) luôn trả raw body + chữ ký; gửi kèm
@@ -48,6 +50,17 @@ public class OpenApiController {
     static final String CANCEL_ORDER_PATH = "/api/v2/order/cancel_order";
     static final String GET_COMMENT_PATH = "/api/v2/product/get_comment";
     static final int COMMENT_PAGE_MAX = 100;
+    static final String UPLOAD_IMAGE_PATH = "/api/v2/media_space/upload_image";
+    static final String ADD_ITEM_PATH = "/api/v2/product/add_item";
+    static final String UPDATE_ITEM_PATH = "/api/v2/product/update_item";
+    static final String UNLIST_ITEM_PATH = "/api/v2/product/unlist_item";
+    static final String ITEM_BASE_INFO_PATH = "/api/v2/product/get_item_base_info";
+    static final int ITEM_NAME_MAX = 120;
+    static final int DESCRIPTION_MAX = 3000;
+    static final int IMAGE_MAX = 9;
+    static final Set<String> ITEM_STATUS_INPUT = Set.of("NORMAL", "UNLIST");
+    /** Sàn khoá: shop không sửa / ẩn hiện được (T-54.1 duyệt ra BANNED). */
+    static final Set<String> BANNED_STATUSES = Set.of("BANNED", "SHOPEE_DELETE");
     /** Địa chỉ lấy hàng mặc định của shop giả lập (get_shipping_parameter → ship_order pickup.address_id). */
     static final long PICKUP_ADDRESS_ID = 200_001L;
     static final int PICKUP_DAYS = 3;
@@ -591,6 +604,287 @@ public class OpenApiController {
         cursor.put("next_message_time_nano", "");
         cursor.put("conversation_id", "");
         return ok(Map.of("conversations", conversations, "page_result", Map.of("next_cursor", cursor)));
+    }
+
+    // ---------- Sản phẩm: upload_image, add_item, update_item, unlist_item, get_item_base_info (T-49.2) ----------
+
+    /**
+     * Upload ảnh sản phẩm (multipart, field {@code image}). Trả {@code image_info.image_id} để dùng trong
+     * {@code add_item.image.image_id_list}. Simulator nhận JPG/PNG/WEBP tới 10 MB (Shopee thật: JPG/PNG, decisions #73).
+     */
+    @PostMapping(value = UPLOAD_IMAGE_PATH, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> uploadImage(@RequestParam("partner_id") long partnerId,
+                                           @RequestParam long timestamp,
+                                           @RequestParam("access_token") String accessToken,
+                                           @RequestParam("shop_id") long shopId,
+                                           @RequestParam String sign,
+                                           @RequestParam(value = "image", required = false) MultipartFile image)
+            throws java.io.IOException {
+        Map<String, Object> rejected = reject(UPLOAD_IMAGE_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        if (image == null || image.isEmpty()) {
+            throw new IllegalArgumentException("Wrong parameters, detail: missing image.");
+        }
+        byte[] data = image.getBytes();
+        String type = imageType(data);
+        if (type == null) {
+            throw new ShopeeCallException("error_invalid_image", "Image format is not supported, use JPG/PNG.");
+        }
+        String imageId = "vn-sim-" + UUID.randomUUID().toString().replace("-", "");
+        store.saveImage(shopId, imageId, type, data);
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("image_id", imageId);
+        info.put("image_url_list", List.of(Map.of("image_url_region", "VN", "image_url", imageUrl(imageId))));
+        return ok(Map.of("image_info", info));
+    }
+
+    /** Ảnh đã upload, cho trang /ui và {@code image_url_list}. */
+    @GetMapping("/sim/media/{imageId}")
+    public org.springframework.http.ResponseEntity<byte[]> media(@PathVariable String imageId) {
+        return store.image(imageId)
+                .map(i -> org.springframework.http.ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType(i.contentType())).body(i.data()))
+                .orElse(org.springframework.http.ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Tạo sản phẩm 1 model (không biến thể). Bắt buộc: {@code original_price}, {@code description}, {@code item_name},
+     * {@code seller_stock[{stock}]}, {@code weight}, {@code image.image_id_list}, {@code category_id},
+     * {@code logistic_info[]}. Giá, tồn ghi vào model 0 / kho mặc định như update_price, update_stock.
+     */
+    @PostMapping(value = ADD_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> addItem(@RequestParam("partner_id") long partnerId,
+                                       @RequestParam long timestamp,
+                                       @RequestParam("access_token") String accessToken,
+                                       @RequestParam("shop_id") long shopId,
+                                       @RequestParam String sign,
+                                       @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(ADD_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        long price = wholeVnd(body, "original_price");
+        if (price <= 0) {
+            throw new ShopeeCallException("error_invalid_price", "original_price must be greater than 0.");
+        }
+        JsonNode stocks = array(body, "seller_stock", 1);
+        long stock = requiredLong(stocks.get(0), "stock");
+        if (stock < 0) {
+            throw new IllegalArgumentException("Wrong parameters, detail: seller_stock.stock.");
+        }
+        array(body, "logistic_info", 20);
+        String status = body.path("item_status").asString("NORMAL");
+        if (!ITEM_STATUS_INPUT.contains(status)) {
+            throw new IllegalArgumentException("Wrong parameters, detail: item_status must be NORMAL or UNLIST.");
+        }
+        ShopeeStore.ItemContent content = itemContent(shopId, body, true);
+        long itemId = store.createItem(shopId, content, status, price, stock);
+        return ok(itemBody(store.itemDetail(shopId, itemId).orElseThrow()));
+    }
+
+    /**
+     * Sửa nội dung sản phẩm; field nào không gửi thì giữ nguyên. Giá, tồn sửa bằng update_price / update_stock,
+     * ẩn/hiện bằng unlist_item.
+     */
+    @PostMapping(value = UPDATE_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> updateItem(@RequestParam("partner_id") long partnerId,
+                                          @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId,
+                                          @RequestParam String sign,
+                                          @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(UPDATE_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        long itemId = requiredLong(body, "item_id");
+        for (String field : List.of("original_price", "seller_stock", "item_status")) {
+            if (body.has(field)) {
+                throw new IllegalArgumentException("Wrong parameters, detail: " + field
+                        + " can not be updated by update_item.");
+            }
+        }
+        ShopeeStore.ItemDetail current = existingItem(shopId, itemId);
+        if (BANNED_STATUSES.contains(current.itemStatus())) {
+            throw new ShopeeCallException("product.error_item_status", "Item status " + current.itemStatus()
+                    + " can not be updated.");
+        }
+        store.updateItem(shopId, itemId, itemContent(shopId, body, false), null);
+        return ok(itemBody(store.itemDetail(shopId, itemId).orElseThrow()));
+    }
+
+    /** Ẩn ({@code unlist: true} → UNLIST) hoặc hiện lại (→ NORMAL) tối đa 50 item. Item bị khoá thì vào failure_list. */
+    @PostMapping(value = UNLIST_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> unlistItem(@RequestParam("partner_id") long partnerId,
+                                          @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId,
+                                          @RequestParam String sign,
+                                          @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(UNLIST_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        List<Map<String, Object>> success = new ArrayList<>();
+        List<Map<String, Object>> failure = new ArrayList<>();
+        for (JsonNode row : array(body, "item_list", 50)) {
+            long itemId = requiredLong(row, "item_id");
+            JsonNode unlistNode = row.get("unlist");
+            if (unlistNode == null || !unlistNode.isBoolean()) {
+                throw new IllegalArgumentException("Wrong parameters, detail: missing unlist.");
+            }
+            boolean unlist = unlistNode.asBoolean();
+            var item = store.itemDetail(shopId, itemId);
+            String reason = item.isEmpty() ? "item not found"
+                    : BANNED_STATUSES.contains(item.get().itemStatus())
+                    ? "item status " + item.get().itemStatus() + " can not be changed" : null;
+            if (reason != null) {
+                failure.add(Map.of("item_id", itemId, "failed_reason", reason));
+                continue;
+            }
+            store.setItemStatus(shopId, itemId, unlist ? "UNLIST" : "NORMAL");
+            success.add(Map.of("item_id", itemId, "unlist", unlist));
+        }
+        return productOk(Map.of("failure_list", failure, "success_list", success));
+    }
+
+    /** Thông tin cơ bản của tối đa 50 item ({@code item_id_list} cách nhau dấu phẩy). Item không có thì bỏ qua. */
+    @GetMapping(ITEM_BASE_INFO_PATH)
+    public Map<String, Object> getItemBaseInfo(@RequestParam("partner_id") long partnerId,
+                                               @RequestParam long timestamp,
+                                               @RequestParam("access_token") String accessToken,
+                                               @RequestParam("shop_id") long shopId,
+                                               @RequestParam String sign,
+                                               @RequestParam("item_id_list") String itemIdList) {
+        Map<String, Object> rejected = reject(ITEM_BASE_INFO_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        String[] ids = itemIdList.split(",");
+        if (ids.length > 50) {
+            throw new IllegalArgumentException("Wrong parameters, detail: item_id_list limit is 50.");
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (String raw : ids) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            long itemId;
+            try {
+                itemId = Long.parseLong(raw.trim());
+            } catch (NumberFormatException error) {
+                throw new IllegalArgumentException("Wrong parameters, detail: item_id_list.");
+            }
+            store.itemDetail(shopId, itemId).ifPresent(item -> items.add(itemBody(item)));
+        }
+        return ok(Map.of("item_list", items));
+    }
+
+    private ShopeeStore.ItemDetail existingItem(long shopId, long itemId) {
+        return store.itemDetail(shopId, itemId)
+                .orElseThrow(() -> new ShopeeCallException("error_item_not_found", "Item " + itemId + " is not found."));
+    }
+
+    /** Đọc + kiểm field nội dung. {@code required} = add_item (thiếu là lỗi); update_item thì field nào có mới kiểm. */
+    private ShopeeStore.ItemContent itemContent(long shopId, JsonNode body, boolean required) {
+        String name = null;
+        if (required || body.has("item_name")) {
+            name = requiredText(body, "item_name").strip();
+            if (name.length() > ITEM_NAME_MAX) {
+                throw new ShopeeCallException("product.error_item_name_length",
+                        "item_name length must be at most " + ITEM_NAME_MAX + ".");
+            }
+        }
+        String description = null;
+        if (required || body.has("description")) {
+            description = requiredText(body, "description");
+            if (description.length() > DESCRIPTION_MAX) {
+                throw new ShopeeCallException("product.error_description_length",
+                        "description length must be at most " + DESCRIPTION_MAX + ".");
+            }
+        }
+        Long categoryId = null;
+        if (required || body.has("category_id")) {
+            categoryId = requiredLong(body, "category_id");
+            if (categoryId <= 0) {
+                throw new ShopeeCallException("product.error_category", "category_id is invalid.");
+            }
+        }
+        java.math.BigDecimal weight = null;
+        if (required || body.has("weight")) {
+            JsonNode value = body.get("weight");
+            if (value == null || !value.isNumber() || value.asDouble() <= 0) {
+                throw new IllegalArgumentException("Wrong parameters, detail: weight must be greater than 0 (kg).");
+            }
+            weight = value.decimalValue();
+        }
+        List<String> imageIds = null;
+        if (required || body.has("image")) {
+            JsonNode image = body.get("image");
+            JsonNode list = array(image == null ? json.createObjectNode() : image, "image_id_list", IMAGE_MAX);
+            imageIds = new ArrayList<>();
+            for (JsonNode id : list) {
+                imageIds.add(id.asString());
+            }
+            List<String> missing = store.missingImages(shopId, imageIds);
+            if (!missing.isEmpty()) {
+                throw new ShopeeCallException("product.error_image_not_found", "Image " + missing + " is not found.");
+            }
+        }
+        String sku = body.has("item_sku") ? body.get("item_sku").asString("") : (required ? "" : null);
+        if (sku != null && sku.length() > 100) {
+            throw new IllegalArgumentException("Wrong parameters, detail: item_sku length must be at most 100.");
+        }
+        String brand = body.has("brand") ? body.get("brand").path("original_brand_name").asString("")
+                : (required ? "" : null);
+        return new ShopeeStore.ItemContent(sku, name, description, categoryId, brand, weight, imageIds);
+    }
+
+    private Map<String, Object> itemBody(ShopeeStore.ItemDetail item) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("item_id", item.itemId());
+        body.put("category_id", item.categoryId() == null ? 0 : item.categoryId());
+        body.put("item_name", item.itemName());
+        body.put("description", item.description());
+        body.put("item_sku", item.itemSku() == null ? "" : item.itemSku());
+        body.put("create_time", item.createTime());
+        body.put("update_time", item.updateTime());
+        Map<String, Object> price = new LinkedHashMap<>();
+        price.put("currency", "VND");
+        price.put("original_price", item.originalPrice() == null ? 0 : item.originalPrice());
+        price.put("current_price", item.originalPrice() == null ? 0 : item.originalPrice());
+        body.put("price_info", List.of(price));
+        body.put("stock_info_v2", Map.of("seller_stock", List.of(Map.of("location_id", "-",
+                "stock", item.stock() == null ? 0 : item.stock()))));
+        body.put("image", Map.of("image_id_list", item.imageIds(),
+                "image_url_list", item.imageIds().stream().map(this::imageUrl).toList()));
+        body.put("weight", item.weight() == null ? "0" : item.weight().toPlainString());
+        body.put("item_status", item.itemStatus());
+        body.put("has_model", false);
+        body.put("brand", Map.of("brand_id", 0, "original_brand_name", item.brandName() == null ? "" : item.brandName()));
+        return body;
+    }
+
+    private String imageUrl(String imageId) {
+        return org.springframework.web.servlet.support.ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/sim/media/").path(imageId).toUriString();
+    }
+
+    /** Nhận dạng ảnh theo magic bytes, không tin Content-Type client gửi. */
+    static String imageType(byte[] data) {
+        if (data.length >= 3 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8 && (data[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (data.length >= 8 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') {
+            return "image/png";
+        }
+        if (data.length >= 12 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
+                && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') {
+            return "image/webp";
+        }
+        return null;
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

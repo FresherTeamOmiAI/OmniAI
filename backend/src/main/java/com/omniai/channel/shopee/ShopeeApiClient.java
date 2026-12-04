@@ -1,7 +1,10 @@
 package com.omniai.channel.shopee;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -25,6 +28,11 @@ public class ShopeeApiClient {
     /** Lỗi do dữ liệu, khóa, chữ ký: thử lại cũng vậy. Lỗi khác (error_server, error_busy...) thì thử lại. */
     static final Set<String> PERMANENT = Set.of("error_auth", "error_sign", "error_param", "error_permission",
             "error_param_shop_id_not_found", "error_item_not_found");
+
+    /** Lỗi sản phẩm ({@code product.*}, {@code error_invalid_*}) là lỗi dữ liệu, sửa ở hub rồi gửi lại. */
+    static boolean permanent(String error) {
+        return PERMANENT.contains(error) || error.startsWith("product.") || error.startsWith("error_invalid");
+    }
 
     /** Shopee trả lỗi (envelope có {@code error}), HTTP 5xx hoặc không gọi được. */
     public static final class ShopeeApiException extends RuntimeException {
@@ -68,6 +76,23 @@ public class ShopeeApiClient {
         return call(path, Map.of(), body);
     }
 
+    /**
+     * POST multipart có ký, 1 file (vd. {@code v2.media_space.upload_image} field {@code image}, T-49.2).
+     */
+    public JsonNode upload(String path, String field, byte[] data, String fileName) {
+        MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
+        parts.add(field, new ByteArrayResource(data) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        });
+        return call(path, Map.of(), new Multipart(parts));
+    }
+
+    private record Multipart(MultiValueMap<String, Object> parts) {
+    }
+
     /** GET có ký (vd. {@code v2.order.get_order_detail}, T-51.3). {@code params} là query ngoài phần ký. */
     public JsonNode get(String path, Map<String, String> params) {
         return call(path, params, null);
@@ -86,8 +111,9 @@ public class ShopeeApiClient {
         var uri = builder.encode().build().toUri();
         String raw;
         try {
-            var request = body == null
-                    ? http.get().uri(uri)
+            var request = body == null ? http.get().uri(uri)
+                    : body instanceof Multipart multipart
+                    ? http.post().uri(uri).contentType(MediaType.MULTIPART_FORM_DATA).body(multipart.parts())
                     : http.post().uri(uri).contentType(MediaType.APPLICATION_JSON).body(json.writeValueAsString(body));
             raw = request
                     .exchange((req, response) -> {
@@ -111,7 +137,7 @@ public class ShopeeApiClient {
         if (!error.isEmpty()) {
             throw new ShopeeApiException(error,
                     "Shopee " + path + " lỗi " + error + ": " + root.path("message").asString(""),
-                    !PERMANENT.contains(error));
+                    !permanent(error));
         }
         return root.path("response");
     }
