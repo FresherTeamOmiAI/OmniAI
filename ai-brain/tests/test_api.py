@@ -1,3 +1,5 @@
+import re
+
 from fastapi.testclient import TestClient
 
 from app.agent.graph import system_prompt_for
@@ -255,3 +257,45 @@ def test_price_from_the_backend_is_kept(monkeypatch):
     assert "còn 12" in body["reply"]
     assert "450.000" not in body["reply"]
     assert "grounding:price" not in body["warnings"]
+
+
+def test_prompt_tells_llm_not_to_repeat_cards(monkeypatch):
+    # T-44.1: thẻ gợi ý đã có tên + giá; LLM chép lại cả danh sách làm câu dài, vượt mốc 5 giây.
+    import app.agent.graph as graph
+    from tests.test_search import catalog_rows
+
+    rows = catalog_rows()
+    monkeypatch.setattr(graph, "load_search_rows", lambda: rows)
+    seen = {}
+
+    def capture(request, system_prompt):
+        seen["prompt"] = system_prompt
+        return "Dạ các sản phẩm này hợp da dầu ạ."
+
+    monkeypatch.setattr("app.main.provider.generate", capture)
+    body = chat("Kem chống nắng cho da dầu")
+    assert body["reply"].startswith("Gợi ý trong shop:")
+    assert "Không liệt kê lại danh sách" in seen["prompt"]
+    # Thẻ đã có giá: dòng sản phẩm trong prompt không còn giá, LLM không có giá để chép lại.
+    assert body["products"] and not re.search(r"\d{2,3}\.000đ", seen["prompt"])
+
+    request = ChatRequest(message_id="m", channel="WEB", channel_owned=True, user_id="u", text="chào shop")
+    assert "Không liệt kê lại" not in system_prompt_for(request, ["Lumi Lab — A — 100.000đ"])
+
+
+def test_llm_repeating_card_price_is_kept(monkeypatch):
+    # Prompt không có giá nhưng LLM lỡ nêu đúng giá trên thẻ thì giữ; giá bịa vẫn bị bỏ.
+    import app.agent.graph as graph
+    from tests.test_search import catalog_rows
+
+    rows = catalog_rows()
+    monkeypatch.setattr(graph, "load_search_rows", lambda: rows)
+    monkeypatch.setattr("app.main.provider.generate", lambda request, system_prompt: "Dạ ạ.")
+    price = chat("Kem chống nắng cho da dầu")["reply"].split("\n")[1].rsplit("— ", 1)[1]
+
+    monkeypatch.setattr(
+        "app.main.provider.generate",
+        lambda request, system_prompt: f"Sản phẩm đầu giá {price}. Sản phẩm khác giá 123.000đ.",
+    )
+    text = chat("Kem chống nắng cho da dầu")["reply"]
+    assert f"Sản phẩm đầu giá {price}." in text and "123.000đ" not in text

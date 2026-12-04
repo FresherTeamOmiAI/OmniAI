@@ -197,3 +197,32 @@ def test_provider_error_does_not_include_api_key():
     with pytest.raises(RuntimeError, match="HTTP 401") as error:
         provider.generate(_request(), "prompt")
     assert "test-key" not in str(error.value)
+
+
+def test_gemini_thinking_level_from_env(monkeypatch):
+    # T-44.1: mặc định "low"; LLM_THINKING_LEVEL đổi được, giá trị lạ thì app không khởi động.
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_THINKING_LEVEL", raising=False)
+    assert get_provider().thinking_level == "low"
+    monkeypatch.setenv("LLM_THINKING_LEVEL", " Minimal ")
+    provider = get_provider()
+    assert provider.thinking_level == "minimal"
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    GeminiProvider("m", "k", transport=httpx.MockTransport(handler), thinking_level="minimal").generate(_request(), "p")
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "none")
+    with pytest.raises(ValueError, match="LLM_THINKING_LEVEL"):
+        get_provider()
+
+
+def test_prompt_does_not_name_internal_tools():
+    # T-44.1: model từng chép "Tool get_price_and_stock" ra cho khách.
+    from app.agent.graph import system_prompt_for
+
+    assert "get_" not in system_prompt_for(_request(), ["A — B — 100.000đ"])

@@ -47,15 +47,28 @@ def system_prompt_for(
     catalog: list[str] | None = None,
     profile: SkinProfile | None = None,
     ingredient_notes: list[str] | None = None,
+    cards_shown: bool = False,
 ) -> str:
     base = (
-        "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do tool get_price_and_stock trả về. "
+        "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do hệ thống của shop cung cấp. "
+        # T-44.1: không nêu tên tool trong prompt, A/B thấy model chép "Tool get_price_and_stock" ra cho khách.
         "Không nói khuyến mãi. Không nói là kênh không gửi được ảnh. "
         "Không chẩn đoán bệnh, không dùng từ 'điều trị', 'chữa', 'đặc trị'. "
         "Chỉ trả lời về mỹ phẩm, da, sản phẩm, cách dùng, giá và còn hàng trong shop. "
         "Trả lời bằng văn bản thuần, không markdown, tối đa khoảng 5 câu."
     )
-    if catalog:
+    if catalog and cards_shown:
+        # T-44.1: bench cho thấy LLM chép lại cả danh sách và giá đã có trên thẻ (46/48 ca), câu dài nên vượt mốc
+        # 5 giây. Thẻ đã có giá nên prompt chỉ đưa tên, không đưa giá.
+        base += (
+            " Danh sách gợi ý kèm giá đã hiện ngay phía trên câu trả lời của bạn, gồm: "
+            + "; ".join(catalog)
+            + ". Không liệt kê lại danh sách, không nêu giá. Chỉ viết tối đa 3 câu ngắn: câu đầu gọi đúng loại sản"
+            " phẩm khách hỏi (ví dụ 'các sữa rửa mặt này', 'các serum này'), nói vì sao hợp với nhu cầu của khách, rồi gợi ý cách"
+            " dùng. Không nêu sản phẩm, thương hiệu, Lazada hay Fanpage"
+            " ngoài danh sách này."
+        )
+    elif catalog:
         base += (
             " Chỉ được nhắc các sản phẩm và đúng các mức giá sau, lấy từ database của shop: "
             + "; ".join(catalog)
@@ -193,9 +206,14 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                 default_skin=profile.skin_type,
             )
             rank_ms = _ms_since(ranked_at)
-            catalog = catalog_snapshot(shown, request.channel, request.channel_owned)
+            catalog = catalog_snapshot(shown, request.channel, request.channel_owned, with_prices=not hits)
             asked_at = time.perf_counter()
-            reply = provider.generate(request, system_prompt_for(request, list(catalog.lines), profile, [w.message for w in warnings]))
+            reply = provider.generate(
+                request,
+                system_prompt_for(
+                    request, list(catalog.lines), profile, [w.message for w in warnings], cards_shown=bool(hits)
+                ),
+            )
             llm_ms = _ms_since(asked_at)
             # Giá chỉ được giữ khi khớp đúng các dòng vừa đưa cho LLM. Tồn kho và khuyến mãi vẫn bị xóa (T-06.6).
             reply, grounding = strip_unverified_numbers(reply, set(catalog.prices))
