@@ -1,6 +1,7 @@
-"""Điều phối 1 lượt hội thoại. Owner: ChienPX.
+"""Điều phối 1 lượt hội thoại. Owner: ChienPX (LucVT nhận lại từ 04/12).
 
-Vòng LangGraph chọn tool giá/tồn hoặc tìm sản phẩm. Các tool còn lại (hồ sơ, đơn, khuyến mãi, handoff) chưa có.
+Vòng LangGraph chọn tool: giá/tồn, tìm sản phẩm, đơn mọi kênh (T-23.2). Hồ sơ da của khách (T-19.2) đọc mỗi lượt khi
+có customer_id; hồ sơ khai qua chat (T-19.1) dùng ngay trong cuộc chat và chỉ lưu khi khách đồng ý.
 """
 
 import logging
@@ -8,6 +9,17 @@ import time
 
 from app.agent.followup import continues_usage, resolve_usage_targets, usage_text
 from app.agent.loop import choose_tool
+from app.agent.profile_memory import (
+    NOT_SAVED,
+    SAVE_FAILED,
+    SAVED,
+    SAVED_MARKETPLACE,
+    ask_to_save,
+    asked_to_save,
+    consent_answer,
+    extract_profile,
+    session_profile,
+)
 from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
 from app.llm.base import LLMProvider
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
@@ -16,7 +28,9 @@ from app.rules.grounding import strip_unverified_numbers
 from app.rules.ingredients import check_routine
 from app.rules.product_names import strip_unknown_products
 from app.rules.scope import scope_block
-from app.schemas import ChatRequest, ChatResponse
+from app.schemas import ChatRequest, ChatResponse, HistoryTurn
+from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
+from app.tools.orders import answer_orders
 from app.tools.price_stock import answer_price_and_stock
 
 log = logging.getLogger(__name__)
@@ -25,7 +39,9 @@ PREGNANCY_KEYWORDS = ("mang thai", "có bầu", "bầu bí", "cho con bú")
 PROMPT_PRODUCTS = 8
 
 
-def system_prompt_for(request: ChatRequest, catalog: list[str] | None = None) -> str:
+def system_prompt_for(
+    request: ChatRequest, catalog: list[str] | None = None, profile: SkinProfile | None = None
+) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do tool get_price_and_stock trả về. "
         "Không nói khuyến mãi. Không nói là kênh không gửi được ảnh. "
@@ -39,10 +55,31 @@ def system_prompt_for(request: ChatRequest, catalog: list[str] | None = None) ->
             + "; ".join(catalog)
             + ". Không nêu sản phẩm, thương hiệu, giá, Lazada hay Fanpage ngoài danh sách này."
         )
+    if profile is not None and not profile.empty:
+        # T-19.2: tư vấn theo hồ sơ khách đã khai (form web hoặc chat), không hỏi lại điều đã biết.
+        base += (
+            f" Hồ sơ da của khách: {profile.summary()}. Tư vấn theo hồ sơ này, không hỏi lại loại da;"
+            " không gợi ý sản phẩm có thành phần khách dị ứng."
+        )
     if request.channel_owned:
         return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
     # Luật sàn lấy từ shared/policies/<kênh>.yaml, cùng file hub dùng để chặn (T-21.7).
     return base + marketplace_rules(request.channel)
+
+
+def _consent_reply(
+    request: ChatRequest, stored: SkinProfile | None, history: list[HistoryTurn], agreed: bool
+) -> ChatResponse:
+    """Khách trả lời câu hỏi lưu hồ sơ của lượt trước (UC-13 bước 2)."""
+    if not agreed:
+        return ChatResponse(reply=NOT_SAVED, provider="profile", warnings=["profile:declined"])
+    to_save = (stored or SkinProfile()).merged(session_profile(history, ""))
+    if to_save.empty or request.customer_id is None:
+        return ChatResponse(reply=NOT_SAVED, provider="profile", warnings=["profile:empty"])
+    if not save_profile(request.customer_id, to_save):
+        return ChatResponse(reply=SAVE_FAILED, provider="profile", warnings=["profile:save_failed"])
+    template = SAVED if request.channel_owned else SAVED_MARKETPLACE
+    return ChatResponse(reply=template.format(summary=to_save.summary()), provider="profile", warnings=["profile:saved"])
 
 
 def _ms_since(started: float) -> float:
@@ -54,15 +91,24 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     if blocked is not None:
         return ChatResponse(reply=blocked.message, provider="policy", warnings=[f"scope:{blocked.rule_id}"])
 
-    pregnant = any(k in request.text.lower() for k in PREGNANCY_KEYWORDS)
+    history = list(request.history)
+    stored = fetch_profile(request.customer_id)
+    if request.customer_id is not None and asked_to_save(history):
+        answer = consent_answer(request.text)
+        if answer is not None:
+            return _consent_reply(request, stored, history, answer)
+    # Hồ sơ đã lưu + điều khách vừa khai trong cuộc chat này (chưa lưu thì chỉ dùng trong phiên, UC-13).
+    session = session_profile(history, request.text)
+    profile = (stored or SkinProfile()).merged(session)
+    pregnant = bool(profile.pregnant) or any(k in request.text.lower() for k in PREGNANCY_KEYWORDS)
     warnings = check_routine(request.text, pregnant=pregnant)
 
     started = time.perf_counter()
     loaded = load_search_rows()
     db_ms = _ms_since(started)
     rank_ms = llm_ms = 0.0
-    history = list(request.history)
     rows = loaded or []
+    tool = choose_tool(request.text)
     attach_cards = True
     if continues_usage(request.text, history):
         attach_cards = False
@@ -76,7 +122,11 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     elif asks_for_image(request.text):
         reply = image_reply(request.text, history, rows, request.channel, request.channel_owned)
         grounding = []
-    elif choose_tool(request.text) == "get_price_and_stock":
+    elif tool == "get_orders_all_channels":
+        attach_cards = False
+        reply = answer_orders(request.customer_id, request.channel_owned)
+        grounding = []
+    elif tool == "get_price_and_stock":
         reply = answer_price_and_stock(
             request.text, rows, channel=request.channel, owned=request.channel_owned
         )
@@ -85,7 +135,9 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         constraints = parse_constraints(request.text)
         ranked_at = time.perf_counter()
         hits = (
-            search_product(request.text, rows, channel=request.channel, owned=request.channel_owned)
+            search_product(
+                request.text, rows, channel=request.channel, owned=request.channel_owned, default_skin=profile.skin_type
+            )
             if constraints.active
             else []
         )
@@ -95,12 +147,17 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             grounding = []
         else:
             shown = hits or search_product(
-                request.text, rows, channel=request.channel, owned=request.channel_owned, limit=PROMPT_PRODUCTS
+                request.text,
+                rows,
+                channel=request.channel,
+                owned=request.channel_owned,
+                limit=PROMPT_PRODUCTS,
+                default_skin=profile.skin_type,
             )
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned)
             asked_at = time.perf_counter()
-            reply = provider.generate(request, system_prompt_for(request, list(catalog.lines)))
+            reply = provider.generate(request, system_prompt_for(request, list(catalog.lines), profile))
             llm_ms = _ms_since(asked_at)
             # Giá chỉ được giữ khi khớp đúng các dòng vừa đưa cho LLM. Tồn kho và khuyến mãi vẫn bị xóa (T-06.6).
             reply, grounding = strip_unverified_numbers(reply, set(catalog.prices))
@@ -114,6 +171,11 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         reply = ensure_product_cards(reply, rows, request.channel, request.channel_owned)
     if warnings:
         reply = "Lưu ý: " + " ".join(w.message for w in warnings) + "\n" + reply
+
+    # T-19.1: khách vừa khai điều mới về da thì hỏi lại để lưu; chỉ khi biết khách là ai (customer_id).
+    draft = extract_profile(request.text)
+    if request.customer_id is not None and draft is not None and draft.adds_to(stored):
+        reply += "\n" + ask_to_save(profile)
 
     # Để T-43.2 tách phần đọc DB / xếp hạng khỏi thời gian LLM. Không log câu hỏi của khách.
     log.info(

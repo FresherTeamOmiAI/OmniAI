@@ -198,10 +198,12 @@ def search_product(
     channel: str = "WEB",
     owned: bool = True,
     limit: int = 3,
+    default_skin: str | None = None,
 ) -> list[ProductRow]:
     """Top sản phẩm active có giá ở kênh này, đúng ràng buộc trong câu hỏi, gần câu hỏi nhất.
 
     Câu hỏi "rẻ nhất" / "đắt nhất" thì xếp theo giá của kênh, cùng giá thì theo độ gần.
+    `default_skin` (loại da trong hồ sơ khách) lọc khi câu hỏi không nêu loại da.
     """
     constraints = parse_constraints(question)
     query_vector = embed(question)
@@ -212,13 +214,17 @@ def search_product(
             continue
         if constraints.category and row.category != constraints.category:
             continue
-        if constraints.skin and constraints.skin not in {part.strip() for part in row.skin_types.split(",")}:
+        skin = constraints.skin or default_skin
+        if skin and skin not in {part.strip() for part in row.skin_types.split(",")}:
             continue
         if constraints.max_price is not None and price > constraints.max_price:
             continue
         if constraints.min_price is not None and price < constraints.min_price:
             continue
         matched.append(row)
+    if not matched and default_skin and not constraints.skin:
+        # Loại da trong hồ sơ (T-19.2) chỉ là ưu tiên: không còn món nào thì tìm như khách chưa có hồ sơ.
+        return search_product(question, products, channel=channel, owned=owned, limit=limit)
     matched.sort(key=lambda row: (-cosine(query_vector, row.vector()), row.name))
     order = _price_order(question)
     if order:
