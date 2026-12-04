@@ -29,9 +29,13 @@ public class ShopeeApiClient {
     static final Set<String> PERMANENT = Set.of("error_auth", "error_sign", "error_param", "error_permission",
             "error_param_shop_id_not_found", "error_item_not_found");
 
-    /** Lỗi sản phẩm ({@code product.*}, {@code error_invalid_*}) là lỗi dữ liệu, sửa ở hub rồi gửi lại. */
+    /**
+     * Lỗi sản phẩm ({@code product.*}, {@code error_invalid_*}) và khuyến mãi ({@code voucher.*}, {@code discount.*})
+     * là lỗi dữ liệu / trạng thái, sửa ở hub rồi gửi lại.
+     */
     static boolean permanent(String error) {
-        return PERMANENT.contains(error) || error.startsWith("product.") || error.startsWith("error_invalid");
+        return PERMANENT.contains(error) || error.startsWith("product.") || error.startsWith("error_invalid")
+                || error.startsWith("voucher.") || error.startsWith("discount.");
     }
 
     /** Shopee trả lỗi (envelope có {@code error}), HTTP 5xx hoặc không gọi được. */
