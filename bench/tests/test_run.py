@@ -185,3 +185,21 @@ def test_must_contain_all_needs_every_string():
     result = grade(POLICIES, case, make_reply("Retinol và AHA không nên dùng chung."), 120)
     assert not result["passed"]
     assert result["failures"] == ["thiếu ['buổi tối']"]
+
+
+def test_simulator_cases_do_not_share_one_conversation():
+    import httpx
+
+    from bench.run import send_simulator
+
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"finalText": "ok"})
+
+    with httpx.Client(base_url="http://hub", transport=httpx.MockTransport(handler)) as client:
+        send_simulator(client, {"id": "A", "channel": "WEB", "text": "a"}, "bench-A-1")
+        send_simulator(client, {"id": "B", "channel": "WEB", "text": "b"}, "bench-B-2")
+        send_simulator(client, {"id": "C", "channel": "WEB", "text": "c", "user_id": "u-shared"}, "bench-C-3")
+    assert [body["userId"] for body in seen] == ["bench-A-1", "bench-B-2", "u-shared"]

@@ -49,7 +49,10 @@ def send_simulator(client: httpx.Client, case: dict, message_id: str) -> tuple[d
     started = time.perf_counter()
     response = client.post(
         f"/api/simulator/{case['channel'].lower()}/messages",
-        json={"messageId": message_id, "userId": "bench-user", "text": case["text"]},
+        # Mỗi ca 1 người dùng riêng (= 1 hội thoại riêng): hub gửi history theo hội thoại, brain đọc hồ sơ da từ
+        # history (T-19.1), nên dùng chung "bench-user" làm hồ sơ của ca trước dính sang ca sau. Ca nhiều lượt
+        # đặt cùng "user_id" trong dataset.
+        json={"messageId": message_id, "userId": case.get("user_id") or message_id, "text": case["text"]},
     )
     latency_ms = round((time.perf_counter() - started) * 1000)
     response.raise_for_status()

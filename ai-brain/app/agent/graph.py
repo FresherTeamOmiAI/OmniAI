@@ -20,12 +20,14 @@ from app.agent.profile_memory import (
     extract_profile,
     session_profile,
 )
+from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_text
 from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
 from app.llm.base import LLMProvider
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
 from app.rules.channel_prompt import marketplace_rules
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.product_names import strip_unknown_products
+from app.rules.safety import safe_rows
 from app.rules.scope import scope_block
 from app.schemas import ChatRequest, ChatResponse, HistoryTurn
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
@@ -121,6 +123,8 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     # UC-14: khách nhắc hoạt chất / sản phẩm thì tool check_ingredients chạy luật tất định (T-27.2).
     checked = check_ingredients(request.text, rows, pregnant=pregnant, customer_id=request.customer_id)
     warnings = checked.warnings
+    # T-31.2: gợi ý và prompt không được có sản phẩm chống chỉ định (mang thai, dị ứng trong hồ sơ).
+    advice_rows, _ = safe_rows(rows, pregnant=pregnant, allergies=profile.allergies)
     tool = choose_tool(request.text)
     attach_cards = True
     conflict = any(w.code.startswith(("conflict:", "duplicate:")) for w in warnings)
@@ -134,6 +138,16 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             else "Bạn gửi giúp shop mã hoặc tên sản phẩm vừa xem, shop đọc hướng dẫn dùng cho đúng sản phẩm đó."
         )
         grounding: list[str] = []
+    elif asks_routine(request.text) and not conflict:
+        # T-31.1 (UC-15): routine dựng tất định từ hồ sơ; thiếu loại da thì hỏi thêm.
+        routine = build_routine(
+            SkinProfile(profile.skin_type, profile.concerns, profile.allergies, pregnant),
+            rows,
+            channel=request.channel,
+            owned=request.channel_owned,
+        )
+        reply = ASK_SKIN if routine is None else routine_text(routine, profile, request.channel, request.channel_owned)
+        grounding = []
     elif asks_for_image(request.text):
         reply = image_reply(request.text, history, rows, request.channel, request.channel_owned)
         grounding = []
@@ -151,7 +165,11 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         ranked_at = time.perf_counter()
         hits = (
             search_product(
-                request.text, rows, channel=request.channel, owned=request.channel_owned, default_skin=profile.skin_type
+                request.text,
+                advice_rows,
+                channel=request.channel,
+                owned=request.channel_owned,
+                default_skin=profile.skin_type,
             )
             if constraints.active
             else []
@@ -163,7 +181,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         else:
             shown = hits or search_product(
                 request.text,
-                rows,
+                advice_rows,
                 channel=request.channel,
                 owned=request.channel_owned,
                 limit=PROMPT_PRODUCTS,
