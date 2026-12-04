@@ -76,8 +76,16 @@ public class ShopeeStore {
         public static final Buyer NONE = new Buyer(0, "", "", "");
     }
 
+    /** Đơn có 1..n dòng hàng (T-51.1), thứ tự như lúc phát đơn. */
     public record Order(String orderSn, String status, long updateTime, boolean cod, String messageToSeller,
-                        int daysToShip, long shipByDate, OrderLine line, Buyer buyer) {
+                        int daysToShip, long shipByDate, List<OrderLine> lines, Buyer buyer) {
+        public long totalAmount() {
+            return lines.stream().mapToLong(l -> l.price() * l.quantity()).sum();
+        }
+
+        public boolean hasItem(long itemId) {
+            return lines.stream().anyMatch(l -> l.itemId() == itemId);
+        }
     }
 
     public record Push(String orderSn, String callbackUrl, String rawBody, String authorization) {
@@ -166,27 +174,30 @@ public class ShopeeStore {
     }
 
     public void saveOrder(long shopId, Order order, Push push) {
-        OrderLine line = order.line();
         transactions.executeWithoutResult(status -> {
-            upsertItem(shopId, line.itemId(), line.itemSku(), line.itemName(), order.updateTime());
+            for (OrderLine line : order.lines()) {
+                upsertItem(shopId, line.itemId(), line.itemSku(), line.itemName(), order.updateTime());
+            }
             jdbc.update("""
                     INSERT INTO tbl_shopee_order
                         (order_sn, shop_id, order_status, region, currency, total_amount, create_time, update_time,
                          cod, message_to_seller, days_to_ship, ship_by_date,
                          buyer_user_id, buyer_username, recipient_name, recipient_phone)
                     VALUES (?, ?, ?, 'VN', 'VND', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, order.orderSn(), shopId, order.status(), line.price() * line.quantity(),
+                    """, order.orderSn(), shopId, order.status(), order.totalAmount(),
                     order.updateTime(), order.updateTime(), order.cod(), order.messageToSeller(),
                     order.daysToShip(), order.shipByDate(),
                     order.buyer().buyerUserId() > 0 ? order.buyer().buyerUserId() : null, order.buyer().buyerUsername(),
                     order.buyer().recipientName(), order.buyer().recipientPhone());
-            jdbc.update("""
-                    INSERT INTO tbl_shopee_order_item
-                        (order_sn, item_id, item_name, item_sku, model_id, model_quantity_purchased,
-                         model_original_price, model_discounted_price, model_name, model_sku)
-                    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
-                    """, order.orderSn(), line.itemId(), line.itemName(), line.itemSku(),
-                    line.quantity(), line.price(), line.price(), line.modelName(), line.modelSku());
+            for (OrderLine line : order.lines()) {
+                jdbc.update("""
+                        INSERT INTO tbl_shopee_order_item
+                            (order_sn, item_id, item_name, item_sku, model_id, model_quantity_purchased,
+                             model_original_price, model_discounted_price, model_name, model_sku)
+                        VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+                        """, order.orderSn(), line.itemId(), line.itemName(), line.itemSku(),
+                        line.quantity(), line.price(), line.price(), line.modelName(), line.modelSku());
+            }
             jdbc.update("""
                     INSERT INTO tbl_shopee_push
                         (order_sn, shop_id, code, ordersn, status, completed_scenario, update_time,
@@ -211,15 +222,15 @@ public class ShopeeStore {
         if (orders.isEmpty()) {
             return Optional.empty();
         }
-        OrderLine line = jdbc.queryForObject("""
+        List<OrderLine> lines = jdbc.query("""
                 SELECT item_id, item_sku, item_name, model_quantity_purchased, model_original_price, model_name, model_sku
-                FROM tbl_shopee_order_item WHERE order_sn = ? ORDER BY id LIMIT 1
+                FROM tbl_shopee_order_item WHERE order_sn = ? ORDER BY id
                 """, (rs, row) -> new OrderLine(rs.getLong("item_id"), rs.getString("item_sku"),
                 rs.getString("item_name"), rs.getInt("model_quantity_purchased"),
                 rs.getLong("model_original_price"), rs.getString("model_name"), rs.getString("model_sku")), orderSn);
         Order stored = orders.getFirst();
         return Optional.of(new Order(stored.orderSn(), stored.status(), stored.updateTime(), stored.cod(),
-                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), line, stored.buyer()));
+                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), lines, stored.buyer()));
     }
 
     /** Huỷ đơn: người huỷ ({@code seller}/{@code buyer}/{@code system}) và mã lý do. Chưa huỷ thì rỗng. */
