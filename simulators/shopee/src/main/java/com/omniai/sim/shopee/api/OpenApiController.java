@@ -167,27 +167,42 @@ public class OpenApiController {
         return ok(Map.of("order_list", orders));
     }
 
-    /** Bàn điều khiển tối thiểu: phát một đơn, ký push code 3, rồi hub lấy chi tiết bằng get_order_detail. */
+    /** Một dòng hàng của đơn phát từ bàn điều khiển. Cùng mã item không được lặp trong 1 đơn. */
+    private ShopeeStore.OrderLine orderLine(JsonNode item) {
+        long quantity = requiredLong(item, "quantity");
+        long price = requiredLong(item, "price");
+        if (quantity < 1 || price < 0) {
+            throw new IllegalArgumentException("Wrong parameters, detail: quantity >= 1, price >= 0.");
+        }
+        return new ShopeeStore.OrderLine(requiredLong(item, "item_id"), requiredText(item, "item_sku"),
+                requiredText(item, "item_name"), (int) quantity, price, item.path("model_name").asString(""),
+                item.path("model_sku").asString(""));
+    }
+
+    /** Bàn điều khiển tối thiểu: phát một đơn (1 dòng qua field phẳng, hoặc nhiều dòng qua {@code item_list}), ký push code 3, rồi hub lấy chi tiết bằng get_order_detail. */
     @PostMapping(value = "/api/simulator/shopee/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> emitOrder(@RequestBody JsonNode body) {
         long now = Instant.now().getEpochSecond();
         String orderSn = "26" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
         int daysToShip = body.has("days_to_ship") ? (int) requiredLong(body, "days_to_ship") : 0;
-        ShopeeStore.OrderLine line = new ShopeeStore.OrderLine(
-                requiredLong(body, "item_id"),
-                requiredText(body, "item_sku"),
-                requiredText(body, "item_name"),
-                (int) requiredLong(body, "quantity"),
-                requiredLong(body, "price"),
-                body.path("model_name").asString(""),
-                body.path("model_sku").asString(""));
+        List<ShopeeStore.OrderLine> lines = new ArrayList<>();
+        if (body.has("item_list")) {
+            for (JsonNode item : array(body, "item_list", 50)) {
+                lines.add(orderLine(item));
+            }
+        } else {
+            lines.add(orderLine(body));
+        }
+        if (lines.stream().map(ShopeeStore.OrderLine::itemId).distinct().count() != lines.size()) {
+            throw new IllegalArgumentException("Wrong parameters, detail: item_id must not repeat in item_list.");
+        }
         String status = body.path("status").asString("READY_TO_SHIP");
         ShopeeStore.Buyer buyer = new ShopeeStore.Buyer(body.path("buyer_user_id").asLong(0),
                 body.path("buyer_username").asString(""), body.path("recipient_name").asString(""),
                 body.path("recipient_phone").asString("").replaceAll("[^0-9+]", ""));
         ShopeeStore.Order order = new ShopeeStore.Order(
                 orderSn, status, now, body.path("cod").asBoolean(false), body.path("message_to_seller").asString(""),
-                daysToShip, now + daysToShip * 86400L, line, buyer);
+                daysToShip, now + daysToShip * 86400L, lines, buyer);
 
         ShopeeStore.Push push = orderStatusPush(orderSn, status, now);
         String raw = push.rawBody();
@@ -305,7 +320,7 @@ public class OpenApiController {
         if ("OUT_OF_STOCK".equals(reason)) {
             JsonNode items = array(body, "item_list", 50);
             for (JsonNode item : items) {
-                if (requiredLong(item, "item_id") != order.line().itemId() || number(item, "model_id") != 0) {
+                if (!order.hasItem(requiredLong(item, "item_id")) || number(item, "model_id") != 0) {
                     throw new IllegalArgumentException("Wrong parameters, detail: item_list item is not in the order.");
                 }
             }
@@ -439,7 +454,7 @@ public class OpenApiController {
         if (!orderSn.isEmpty()) {
             ShopeeStore.Order order = store.order(orderSn)
                     .orElseThrow(() -> new ShopeeCallException("error_not_found", "Order is not found."));
-            if (order.line().itemId() != itemId) {
+            if (!order.hasItem(itemId)) {
                 throw new IllegalArgumentException("Wrong parameters, detail: item_id is not in the order.");
             }
             if (buyer.isEmpty()) {
@@ -617,7 +632,6 @@ public class OpenApiController {
     }
 
     private Map<String, Object> orderBody(ShopeeStore.Order order, Set<String> optional) {
-        ShopeeStore.OrderLine line = order.line();
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("order_sn", order.orderSn());
         detail.put("region", "VN");
@@ -630,7 +644,7 @@ public class OpenApiController {
         detail.put("days_to_ship", order.daysToShip());
         detail.put("ship_by_date", order.shipByDate());
         if (optional.contains("total_amount")) {
-            detail.put("total_amount", line.price() * line.quantity());
+            detail.put("total_amount", order.totalAmount());
         }
         ShopeeStore.Buyer buyer = order.buyer();
         if (optional.contains("buyer_user_id")) {
@@ -659,17 +673,21 @@ public class OpenApiController {
             });
         }
         if (optional.contains("item_list")) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("item_id", line.itemId());
-            item.put("item_name", line.itemName());
-            item.put("item_sku", line.itemSku());
-            item.put("model_id", 0);
-            item.put("model_name", line.modelName());
-            item.put("model_sku", line.modelSku());
-            item.put("model_quantity_purchased", line.quantity());
-            item.put("model_original_price", line.price());
-            item.put("model_discounted_price", line.price());
-            detail.put("item_list", List.of(item));
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (ShopeeStore.OrderLine line : order.lines()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("item_id", line.itemId());
+                item.put("item_name", line.itemName());
+                item.put("item_sku", line.itemSku());
+                item.put("model_id", 0);
+                item.put("model_name", line.modelName());
+                item.put("model_sku", line.modelSku());
+                item.put("model_quantity_purchased", line.quantity());
+                item.put("model_original_price", line.price());
+                item.put("model_discounted_price", line.price());
+                items.add(item);
+            }
+            detail.put("item_list", items);
         }
         return detail;
     }

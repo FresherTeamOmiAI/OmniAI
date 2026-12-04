@@ -1,6 +1,6 @@
 # Đối chiếu API Shopee dùng cho simulator
 
-> Cập nhật: 2026-12-04 · T-55.1 simulator `get_comment` + tạo đánh giá; 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
+> Cập nhật: 2026-12-04 · T-51.1 simulator phát đơn nhiều dòng (`item_list`); 2026-12-04 · T-55.1 simulator `get_comment` + tạo đánh giá; 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
 > Đọc lại trên open.shopee.com ngày 2026-11-11. Owner: ChienPX. Phục vụ T-50.3 và T-51.1.
 > Cập nhật: 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`)
 
@@ -22,7 +22,7 @@ Push đơn dùng field `ordersn`. Chi tiết đơn dùng `order_sn`. Đó là t�
 | Nhận giá | `POST /api/v2/product/update_price` | Ghi hết `price_list` (1–50). Response có `warning`, `failure_list`, `success_list` |
 | Nhận tồn | `POST /api/v2/product/update_stock` | Ghi hết `seller_stock`. Thiếu `location_id` thì lưu `"-"` như mẫu tài liệu |
 | Xem số đã nhận | `GET /api/simulator/shopee/items/{itemId}` | Chỉ để kiểm tra, không có trên API Shopee. JSON `{item_id, original_price, stock}` |
-| Phát đơn | `POST /api/simulator/shopee/orders` | Không phải API Shopee. Tạo đơn và trả raw body `order_status_push` code 3; `"deliver": true` thì tự POST push tới hub |
+| Phát đơn | `POST /api/simulator/shopee/orders` | Không phải API Shopee. Tạo đơn (1 dòng, hoặc nhiều dòng qua `item_list`, T-51.1) và trả raw body `order_status_push` code 3; `get_order_detail` trả đủ các dòng, `total_amount` = tổng các dòng; `"deliver": true` thì tự POST push tới hub |
 | Lấy chi tiết | `GET /api/v2/order/get_order_detail` | `item_list` và `total_amount` chỉ có khi `response_optional_fields` xin hai field đó |
 | Khách nhắn vào | `POST /api/simulator/shopee/webchat` | Không phải API Shopee. Tạo tin và trả raw body `webchat_push` code 10; `"deliver": true` thì tự POST push tới hub |
 | Shop trả lời | `POST /api/v2/sellerchat/send_message` | Bản giả lập. Xem mục Chat bên dưới |
