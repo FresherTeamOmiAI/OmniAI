@@ -18,12 +18,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * POST /api/channels/shopee/push: hub nhận push Shopee (S2: từ simulator). Owner: ChienPX.
  * Chữ ký là HMAC của {@code callbackUrl + "|" + body}. Sai chữ ký thì từ chối, không trả lời khách.
+ * <p>T-21.6 (LucVT): tin chữ của khách (code 10) vào {@link ShopeePushQueue}, trả 200 ngay rồi mới gọi Brain và
+ * {@code send_message}; hàng đợi đầy thì 503 để simulator gửi lại. Push đơn (code 3) và vi phạm (code 16) nhanh nên
+ * vẫn xử lý ngay trong request: lỗi thì 500 để sàn gửi lại (decisions #76).
  */
 @RestController
 @RequestMapping("/api/channels/shopee")
@@ -31,9 +33,11 @@ public class ShopeePushController {
 
     private static final Logger log = LoggerFactory.getLogger(ShopeePushController.class);
     private static final long MAX_SKEW_SECONDS = 300;
+    private static final Map<String, Object> ACK = Map.of("error", "");
 
     private final ShopeeChannelProperties properties;
     private final ShopeePushProcessor processor;
+    private final ShopeePushQueue queue;
     private final Clock clock;
     private final JsonMapper json = JsonMapper.builder().build();
     private final IdempotencyStore seen;
@@ -41,20 +45,22 @@ public class ShopeePushController {
 
     @Autowired
     public ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor,
-                                IdempotencyStore seen, IdempotencyProperties idem) {
-        this(properties, processor, Clock.systemUTC(), seen, idem);
+                                ShopeePushQueue queue, IdempotencyStore seen, IdempotencyProperties idem) {
+        this(properties, processor, queue, Clock.systemUTC(), seen, idem);
     }
 
     /** Test: chống trùng trong bộ nhớ. */
-    ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, Clock clock) {
-        this(properties, processor, clock, new MemoryIdempotencyStore(),
+    ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, ShopeePushQueue queue,
+                         Clock clock) {
+        this(properties, processor, queue, clock, new MemoryIdempotencyStore(),
                 new IdempotencyProperties("memory", null, null, null));
     }
 
-    ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, Clock clock,
-                         IdempotencyStore seen, IdempotencyProperties idem) {
+    ShopeePushController(ShopeeChannelProperties properties, ShopeePushProcessor processor, ShopeePushQueue queue,
+                         Clock clock, IdempotencyStore seen, IdempotencyProperties idem) {
         this.properties = properties;
         this.processor = processor;
+        this.queue = queue;
         this.clock = clock;
         this.seen = seen;
         this.idem = idem;
@@ -86,10 +92,32 @@ public class ShopeePushController {
         String key = "shopee:message:" + push.path("shop_id").asString("") + ":" + messageId;
         if (!messageId.isBlank() && !seen.claim(key, idem.ttl())) {
             log.info("Shopee push {} trùng, bỏ qua", messageId);
-            return ResponseEntity.ok(ack(null));
+            return ResponseEntity.ok(ACK);
+        }
+        if (ShopeeChatAdapter.isBuyerText(push)) {
+            boolean queued = queue.offer(() -> {
+                try {
+                    processor.onPush(push);
+                } catch (RuntimeException e) {
+                    // Đã trả 200 nên Shopee không gửi lại; nhả khoá để lần push lặp (nếu có) được xử lý.
+                    if (!messageId.isBlank()) {
+                        seen.release(key);
+                    }
+                    log.error("Shopee: xử lý tin {} lỗi: {}", messageId, e.toString());
+                }
+            });
+            if (!queued) {
+                if (!messageId.isBlank()) {
+                    seen.release(key);
+                }
+                log.warn("Hàng đợi push Shopee đầy, trả 503 để simulator gửi lại {}", messageId);
+                return error(HttpStatus.SERVICE_UNAVAILABLE, "busy");
+            }
+            return ResponseEntity.ok(ACK);
         }
         try {
-            return ResponseEntity.ok(ack(processor.onPush(push)));
+            processor.onPush(push);
+            return ResponseEntity.ok(ACK);
         } catch (RuntimeException e) {
             if (!messageId.isBlank()) {
                 seen.release(key);
@@ -99,14 +127,6 @@ public class ShopeePushController {
         }
     }
 
-    private static Map<String, Object> ack(String finalText) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("error", "");
-        if (finalText != null) {
-            body.put("final_text", finalText);
-        }
-        return body;
-    }
 
     private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String error) {
         return ResponseEntity.status(status).body(Map.of("error", error));
