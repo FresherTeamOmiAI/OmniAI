@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Đánh giá sản phẩm Shopee (US-55, T-55.3). Owner: LucVT. Đọc {@code v2.product.get_comment} theo {@code item_id},
  * phân trang {@code cursor} / {@code more} / {@code next_cursor}. Tên field theo docs/channel-api/de-xuat-event-US54-US55.md,
- * <b>chưa đối chiếu</b> với Shopee thật (chờ ChienPX, T-55.1); sai thì chỉ sửa ở đây. Shopee không có push đánh giá.
+ * <b>chưa đối chiếu</b> với Shopee thật (trang tài liệu không hiện schema; simulator T-55.1 làm theo cùng bản đề xuất); sai thì chỉ sửa ở đây. Shopee không có push đánh giá.
  */
 @Component
 public class ShopeeRatingSource implements RatingSource {

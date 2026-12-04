@@ -29,6 +29,7 @@
   <button role="tab" data-tab="chat" class="active">Chat <span class="badge" id="cntChat">0</span></button>
   <button role="tab" data-tab="items">Sản phẩm <span class="badge" id="cntItems">0</span></button>
   <button role="tab" data-tab="orders">Đơn hàng <span class="badge" id="cntOrders">0</span></button>
+  <button role="tab" data-tab="comments">Đánh giá <span class="badge" id="cntComments">0</span></button>
   <button role="tab" data-tab="calls">API hub gọi <span class="badge" id="cntCalls">0</span></button>
   <button role="tab" data-tab="pushes">Push <span class="badge" id="cntPushes">0</span></button>
   <button role="tab" data-tab="control">Điều khiển</button>
@@ -136,6 +137,35 @@
   </section>
 
   <!-- ================= API calls ================= -->
+  <!-- ================= Đánh giá (T-55.1) ================= -->
+  <section class="tab-panel" id="tab-comments">
+    <div class="card">
+      <h3>Tạo đánh giá (hub đọc bằng <code>v2.product.get_comment</code>, 5 phút/lần)</h3>
+      <form id="commentForm" class="form-grid four" autocomplete="off">
+        <label class="span2">Sản phẩm
+          <select id="commentItemPick" name="item_id" required></select>
+        </label>
+        <label class="span2">Đơn (không bắt buộc)
+          <select id="commentOrderPick" name="order_sn"></select>
+        </label>
+        <label>Số sao
+          <select name="rating_star"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+        </label>
+        <label>Người mua <input name="buyer_username" maxlength="100" placeholder="lấy theo đơn nếu bỏ trống"></label>
+        <label class="span2">Nội dung <textarea name="comment" rows="2" maxlength="1000"></textarea></label>
+        <div class="span4 row">
+          <button class="btn primary" type="submit">Tạo đánh giá</button>
+          <span class="muted small" id="commentStatus"></span>
+        </div>
+      </form>
+    </div>
+    <table class="table" id="commentTable">
+      <thead><tr><th>comment_id</th><th>item_id</th><th>Sao</th><th>Nội dung</th><th>Người mua</th><th>order_sn</th><th>Tạo lúc</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="empty" id="commentEmpty">Chưa có đánh giá nào.</p>
+  </section>
+
   <section class="tab-panel" id="tab-calls">
     <div class="toolbar">
       <select id="callGroup">

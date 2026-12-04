@@ -27,7 +27,8 @@ import java.util.UUID;
 
 /**
  * Simulator Shopee theo schema Open Platform v2. Owner: ChienPX. T-50.3, T-51.1, T-21.6; T-53.3 (LucVT): xác nhận giao
- * ({@code get_shipping_parameter}, {@code ship_order}) và huỷ đơn ({@code cancel_order}).
+ * ({@code get_shipping_parameter}, {@code ship_order}) và huỷ đơn ({@code cancel_order}); T-55.1 (LucVT): đánh giá
+ * ({@code get_comment}, tạo bằng {@code /api/simulator/shopee/comments}).
  * Không gọi API sàn thật. Hub gửi giá/tồn vào đúng path của Shopee; simulator phát đơn bằng push code 3
  * rồi trả chi tiết đơn khi hub gọi get_order_detail. Chat shop là bản giả lập: trang seller chat bị khóa quyền.
  * Hai endpoint phát ({@code /api/simulator/shopee/orders}, {@code /webchat}) luôn trả raw body + chữ ký; gửi kèm
@@ -45,6 +46,8 @@ public class OpenApiController {
     static final String SHIPPING_PARAMETER_PATH = "/api/v2/logistics/get_shipping_parameter";
     static final String SHIP_ORDER_PATH = "/api/v2/logistics/ship_order";
     static final String CANCEL_ORDER_PATH = "/api/v2/order/cancel_order";
+    static final String GET_COMMENT_PATH = "/api/v2/product/get_comment";
+    static final int COMMENT_PAGE_MAX = 100;
     /** Địa chỉ lấy hàng mặc định của shop giả lập (get_shipping_parameter → ship_order pickup.address_id). */
     static final long PICKUP_ADDRESS_ID = 200_001L;
     static final int PICKUP_DAYS = 3;
@@ -362,6 +365,97 @@ public class OpenApiController {
         String raw = json.writeValueAsString(push);
         String authorization = ShopeeSign.push(properties.pushCallbackUrl(), raw, properties.partnerKey());
         return new ShopeeStore.Push(orderSn, properties.pushCallbackUrl(), raw, authorization);
+    }
+
+    /**
+     * Đánh giá sản phẩm (T-55.1, US-55): hub đọc chủ động, Shopee không có push đánh giá. Mới nhất trước; trang đầu
+     * {@code cursor} rỗng, trang sau dùng {@code next_cursor}. Field theo bản đề xuất, chưa đối chiếu schema thật.
+     */
+    @GetMapping(GET_COMMENT_PATH)
+    public Map<String, Object> getComment(@RequestParam("partner_id") long partnerId,
+                                          @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId,
+                                          @RequestParam String sign,
+                                          @RequestParam("item_id") long itemId,
+                                          @RequestParam(defaultValue = "") String cursor,
+                                          @RequestParam(value = "page_size", defaultValue = "50") int pageSize) {
+        Map<String, Object> rejected = reject(GET_COMMENT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        if (pageSize < 1 || pageSize > COMMENT_PAGE_MAX) {
+            throw new IllegalArgumentException("Wrong parameters, detail: page_size must be between 1 and "
+                    + COMMENT_PAGE_MAX + ".");
+        }
+        Long before = null;
+        if (!cursor.isBlank()) {
+            try {
+                before = Long.parseLong(cursor.trim());
+            } catch (NumberFormatException error) {
+                throw new IllegalArgumentException("Wrong parameters, detail: cursor.");
+            }
+        }
+        List<ShopeeStore.Comment> rows = store.comments(itemId, before, pageSize);
+        boolean more = rows.size() > pageSize;
+        List<ShopeeStore.Comment> page = more ? rows.subList(0, pageSize) : rows;
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (ShopeeStore.Comment c : page) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("comment_id", c.commentId());
+            row.put("comment", c.comment());
+            row.put("rating_star", c.ratingStar());
+            row.put("buyer_username", c.buyerUsername());
+            row.put("order_sn", c.orderSn() == null ? "" : c.orderSn());
+            row.put("item_id", c.itemId());
+            row.put("model_id", c.modelId());
+            row.put("create_time", c.createTime());
+            list.add(row);
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("more", more);
+        response.put("next_cursor", more ? Long.toString(page.getLast().commentId()) : "");
+        response.put("item_comment_list", list);
+        return ok(response);
+    }
+
+    /**
+     * Tạo đánh giá. Không phải API Shopee. Body {@code {item_id, rating_star, comment?, order_sn?, buyer_username?,
+     * model_id?}}; có {@code order_sn} thì đơn phải có thật và chứa {@code item_id}, thiếu tên người mua thì lấy của đơn.
+     */
+    @PostMapping(value = "/api/simulator/shopee/comments", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> emitComment(@RequestBody JsonNode body) {
+        long itemId = requiredLong(body, "item_id");
+        long star = requiredLong(body, "rating_star");
+        if (star < 1 || star > 5) {
+            throw new IllegalArgumentException("Wrong parameters, detail: rating_star must be between 1 and 5.");
+        }
+        String comment = body.path("comment").asString("").strip();
+        if (comment.length() > 1000) {
+            throw new IllegalArgumentException("Wrong parameters, detail: comment is too long.");
+        }
+        String orderSn = body.path("order_sn").asString("").strip();
+        String buyer = body.path("buyer_username").asString("").strip();
+        if (!orderSn.isEmpty()) {
+            ShopeeStore.Order order = store.order(orderSn)
+                    .orElseThrow(() -> new ShopeeCallException("error_not_found", "Order is not found."));
+            if (order.line().itemId() != itemId) {
+                throw new IllegalArgumentException("Wrong parameters, detail: item_id is not in the order.");
+            }
+            if (buyer.isEmpty()) {
+                buyer = order.buyer().buyerUsername();
+            }
+        }
+        ShopeeStore.Comment saved = store.saveComment(properties.shopId(), itemId, body.path("model_id").asLong(0),
+                orderSn.isEmpty() ? null : orderSn, buyer, (int) star, comment, Instant.now().getEpochSecond());
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("comment_id", saved.commentId());
+        response.put("item_id", saved.itemId());
+        response.put("order_sn", orderSn);
+        response.put("buyer_username", saved.buyerUsername());
+        response.put("rating_star", saved.ratingStar());
+        response.put("create_time", saved.createTime());
+        return response;
     }
 
     /**

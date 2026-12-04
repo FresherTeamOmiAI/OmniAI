@@ -155,6 +155,6 @@ Khác bản nháp ở 3 chỗ: bảng tên `product_rating` (không lẫn với 
 | 2 | Số `type` thật của `PRODUCT_AUDIT_STATUS_CHANGE`, tên field trong `data` | TuTM |
 | 3 | Simulator đọc chung YAML luật kênh với PolicyEngine được không, hay tự giữ danh sách từ cấm? | HungDQ, TuTM, ChienPX |
 | 4 | ~~US-55 đọc chủ động 5 phút một lần có chấp nhận được không, hay muốn simulator đẩy event?~~ **Đã chốt 03/12: PO đồng ý đọc chủ động 5 phút/lần** (decisions #69) | PO (HungDQ) |
-| 5 | Schema thật của `v2.product.get_comment` | ChienPX |
+| 5 | Schema thật của `v2.product.get_comment` | ChienPX (simulator T-55.1 đã làm theo bản đề xuất, 04/12; schema thật vẫn chưa đọc được) |
 
 Mục 1, 2 và 5 không cản việc làm: hub chỉ đọc `product_id`/`item_id` từ event, phần còn lại đọc qua API. Tên field sai thì chỉ phải sửa trong connector.

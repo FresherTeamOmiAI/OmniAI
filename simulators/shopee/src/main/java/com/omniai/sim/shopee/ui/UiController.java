@@ -87,6 +87,12 @@ public class UiController {
         return store.orders(ORDER_LIMIT);
     }
 
+    /** Đánh giá đã tạo (T-55.1), mới nhất trước. Hub đọc bằng get_comment. */
+    @GetMapping("/sim/ui/comments")
+    public List<ShopeeStore.Comment> comments() {
+        return store.latestComments(ORDER_LIMIT);
+    }
+
     /** Tin trong hội thoại. {@code fromShop} = tin shop gửi ra (send_message). {@code content} là JSON đã mở. */
     public record MessageView(String messageId, long fromId, String fromUserName, long toId, String toUserName,
                               boolean fromShop, String messageType, JsonNode content, long createdTimestamp,

@@ -27,7 +27,7 @@ import java.util.Optional;
 public class ShopeeStore {
 
     private static final String ALL_TABLES = """
-            tbl_shopee_webchat_push, tbl_shopee_message, tbl_shopee_conversation,
+            tbl_shopee_comment, tbl_shopee_webchat_push, tbl_shopee_message, tbl_shopee_conversation,
             tbl_shopee_push, tbl_shopee_order_item, tbl_shopee_order,
             tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item""";
 
@@ -235,6 +235,46 @@ public class ShopeeStore {
                     """, orderSn, shopId, orderSn, status, updateTime,
                     push.callbackUrl(), push.rawBody(), push.authorization(), updateTime);
         });
+    }
+
+    /** Đánh giá sản phẩm (T-55.1, US-55). {@code commentId} tăng dần theo thời điểm tạo. */
+    public record Comment(long commentId, long itemId, long modelId, String orderSn, String buyerUsername, int ratingStar,
+                          String comment, long createTime) {
+    }
+
+    public Comment saveComment(long shopId, long itemId, long modelId, String orderSn, String buyerUsername,
+                               int ratingStar, String comment, long createTime) {
+        Long id = jdbc.queryForObject("""
+                INSERT INTO tbl_shopee_comment
+                    (shop_id, item_id, model_id, order_sn, buyer_username, rating_star, comment, create_time)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING comment_id
+                """, Long.class, shopId, itemId, modelId, orderSn, buyerUsername, ratingStar, comment, createTime);
+        return new Comment(id, itemId, modelId, orderSn, buyerUsername, ratingStar, comment, createTime);
+    }
+
+    /**
+     * Đánh giá của 1 sản phẩm, mới nhất trước. {@code beforeId} = con trỏ trang trước ({@code null} = trang đầu).
+     * Lấy {@code limit + 1} dòng để biết còn trang sau không.
+     */
+    public List<Comment> comments(long itemId, Long beforeId, int limit) {
+        return jdbc.query("""
+                SELECT comment_id, item_id, model_id, order_sn, buyer_username, rating_star, comment, create_time
+                FROM tbl_shopee_comment
+                WHERE item_id = ? AND (?::bigint IS NULL OR comment_id < ?::bigint)
+                ORDER BY comment_id DESC LIMIT ?
+                """, (rs, row) -> new Comment(rs.getLong("comment_id"), rs.getLong("item_id"), rs.getLong("model_id"),
+                rs.getString("order_sn"), rs.getString("buyer_username"), rs.getInt("rating_star"),
+                rs.getString("comment"), rs.getLong("create_time")), itemId, beforeId, beforeId, limit + 1);
+    }
+
+    /** Cho trang /ui: đánh giá mới nhất của mọi sản phẩm. */
+    public List<Comment> latestComments(int limit) {
+        return jdbc.query("""
+                SELECT comment_id, item_id, model_id, order_sn, buyer_username, rating_star, comment, create_time
+                FROM tbl_shopee_comment ORDER BY comment_id DESC LIMIT ?
+                """, (rs, row) -> new Comment(rs.getLong("comment_id"), rs.getLong("item_id"), rs.getLong("model_id"),
+                rs.getString("order_sn"), rs.getString("buyer_username"), rs.getInt("rating_star"),
+                rs.getString("comment"), rs.getLong("create_time")), limit);
     }
 
     private static String nz(String s) {
