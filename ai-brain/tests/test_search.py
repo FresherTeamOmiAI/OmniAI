@@ -30,6 +30,7 @@ def catalog_rows() -> list[ProductRow]:
                     price_tiktok=int(raw["price_tiktok"]),
                     description=raw["description"],
                     active=raw["active"] == "true",
+                    ingredients=raw["ingredients_inci"],
                 )
             )
     return rows

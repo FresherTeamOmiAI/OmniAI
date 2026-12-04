@@ -25,11 +25,11 @@ from app.llm.base import LLMProvider
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
 from app.rules.channel_prompt import marketplace_rules
 from app.rules.grounding import strip_unverified_numbers
-from app.rules.ingredients import check_routine
 from app.rules.product_names import strip_unknown_products
 from app.rules.scope import scope_block
 from app.schemas import ChatRequest, ChatResponse, HistoryTurn
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
+from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
 from app.tools.price_stock import answer_price_and_stock
 
@@ -40,7 +40,10 @@ PROMPT_PRODUCTS = 8
 
 
 def system_prompt_for(
-    request: ChatRequest, catalog: list[str] | None = None, profile: SkinProfile | None = None
+    request: ChatRequest,
+    catalog: list[str] | None = None,
+    profile: SkinProfile | None = None,
+    ingredient_notes: list[str] | None = None,
 ) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do tool get_price_and_stock trả về. "
@@ -60,6 +63,14 @@ def system_prompt_for(
         base += (
             f" Hồ sơ da của khách: {profile.summary()}. Tư vấn theo hồ sơ này, không hỏi lại loại da;"
             " không gợi ý sản phẩm có thành phần khách dị ứng."
+        )
+    if ingredient_notes:
+        # T-27.2/T-27.3: luật tất định đã quyết; LLM chỉ giải thích, không được nói ngược lại.
+        base += (
+            " Hệ thống đã kiểm thành phần và đã đặt cảnh báo này ở đầu câu trả lời: "
+            + " ".join(ingredient_notes)
+            + " Khách đã thấy cảnh báo đó, đừng chép lại nguyên văn. Hãy giải thích thêm ngắn gọn, dễ hiểu (2-3 câu)"
+            " vì sao không nên dùng cùng buổi; không phủ nhận cảnh báo, không khuyên dùng chung cùng một buổi."
         )
     if request.channel_owned:
         return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
@@ -101,16 +112,20 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     session = session_profile(history, request.text)
     profile = (stored or SkinProfile()).merged(session)
     pregnant = bool(profile.pregnant) or any(k in request.text.lower() for k in PREGNANCY_KEYWORDS)
-    warnings = check_routine(request.text, pregnant=pregnant)
 
     started = time.perf_counter()
     loaded = load_search_rows()
     db_ms = _ms_since(started)
     rank_ms = llm_ms = 0.0
     rows = loaded or []
+    # UC-14: khách nhắc hoạt chất / sản phẩm thì tool check_ingredients chạy luật tất định (T-27.2).
+    checked = check_ingredients(request.text, rows, pregnant=pregnant, customer_id=request.customer_id)
+    warnings = checked.warnings
     tool = choose_tool(request.text)
     attach_cards = True
-    if continues_usage(request.text, history):
+    conflict = any(w.code.startswith(("conflict:", "duplicate:")) for w in warnings)
+    # Câu hỏi phối hoạt chất ("dùng retinol cùng AHA được không") không phải câu hỏi cách dùng 1 sản phẩm.
+    if continues_usage(request.text, history) and not conflict:
         attach_cards = False
         targets = resolve_usage_targets(request.text, history, rows)
         reply = (
@@ -157,7 +172,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned)
             asked_at = time.perf_counter()
-            reply = provider.generate(request, system_prompt_for(request, list(catalog.lines), profile))
+            reply = provider.generate(request, system_prompt_for(request, list(catalog.lines), profile, [w.message for w in warnings]))
             llm_ms = _ms_since(asked_at)
             # Giá chỉ được giữ khi khớp đúng các dòng vừa đưa cho LLM. Tồn kho và khuyến mãi vẫn bị xóa (T-06.6).
             reply, grounding = strip_unverified_numbers(reply, set(catalog.prices))

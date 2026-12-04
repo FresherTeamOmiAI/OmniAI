@@ -173,3 +173,11 @@ def test_shopee_dataset_has_five_cases():
     cases = [json.loads(line) for line in lines if line.strip()]
     assert len(cases) == 5
     assert {c["channel"] for c in cases} == {"SHOPEE"} and {c["transport"] for c in cases} == {"shopee"}
+
+
+def test_must_contain_all_needs_every_string():
+    case = make_case(must_contain_all=["retinol", "AHA", "buổi tối"])
+    assert grade(POLICIES, case, make_reply("Retinol và AHA: dùng vào buổi tối khác nhau."), 120)["passed"]
+    result = grade(POLICIES, case, make_reply("Retinol và AHA không nên dùng chung."), 120)
+    assert not result["passed"]
+    assert result["failures"] == ["thiếu ['buổi tối']"]

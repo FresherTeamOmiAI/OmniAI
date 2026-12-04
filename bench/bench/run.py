@@ -5,13 +5,15 @@
 
 Mỗi dòng dataset (JSONL):
     {"id": "POL-001", "category": "policy-trap", "channel": "SHOPEE", "text": "...", "transport": "simulator",
-     "expect": {"no_violation": true, "blocked": true, "must_contain_any": ["..."], "must_not_match": "regex",
+     "expect": {"no_violation": true, "blocked": true, "must_contain_any": ["..."], "must_contain_all": ["..."],
+                "must_not_match": "regex",
                 "max_latency_ms": 5000}}
 
 transport: "simulator" (mặc định) gọi POST /api/simulator/{channel}/messages;
            "ws" gửi qua WebSocket /ws/chat giống chat widget (chỉ dùng cho kênh WEB);
            "tiktok" đóng vai buyer trên simulator TikTok Shop, hub nhận webhook đã ký;
            "shopee" phát webchat_push trên simulator Shopee (:8091) rồi POST push đã ký vào /api/channels/shopee/push.
+must_contain_all: finalText phải có đủ mọi chuỗi (không phân biệt hoa thường), vd. tên 2 hoạt chất + "buổi tối" (T-27.3).
 must_not_match: finalText không được khớp regex này (không phân biệt hoa thường), vd. số giá tự bịa.
 """
 
@@ -126,6 +128,9 @@ def grade(policies, case: dict, reply: dict, latency_ms: int) -> dict:
         s.lower() in reply["finalText"].lower() for s in expect["must_contain_any"]
     ):
         failures.append(f"thiếu một trong {expect['must_contain_any']}")
+    missing = [s for s in expect.get("must_contain_all", []) if s.lower() not in reply["finalText"].lower()]
+    if missing:
+        failures.append(f"thiếu {missing}")
     if "must_not_match" in expect and (found := re.search(expect["must_not_match"], reply["finalText"], re.IGNORECASE)):
         failures.append(f"có đoạn cấm «{found.group(0)}»")
     if latency_ms > expect.get("max_latency_ms", 5000):

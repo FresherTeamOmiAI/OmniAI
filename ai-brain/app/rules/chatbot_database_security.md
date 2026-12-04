@@ -7,7 +7,7 @@ Tài liệu này là quy tắc của OmniAI, không phải mẫu database chung.
 | Nguồn | Chatbot |
 |---|---|
 | View `chatbot_catalog` | Được đọc. Cột: `brand`, `name`, `category`, `skin_types`, `skin_concerns`, `usage_time`, `price_web`, `price_shopee`, `price_tiktok`. Chỉ sản phẩm `active`. |
-| View `chatbot_catalog_search` | Được đọc khi tìm sản phẩm. Thêm `sku` và `embedding`. Vẫn chỉ sản phẩm `active`, không có tồn kho. |
+| View `chatbot_catalog_search` | Được đọc khi tìm sản phẩm. Thêm `sku`, `embedding`, `description` và `ingredients_inci` (INCI in trên bao bì, V35, để kiểm xung đột hoạt chất T-27.2). Vẫn chỉ sản phẩm `active`, không có tồn kho. |
 | `product.stock` | Không. Tồn kho vẫn chờ tool ở US-15. |
 | `customer` | Không. Có email và số điện thoại. |
 | `channel_identity` | Không. Có mã người dùng trên sàn và thời điểm consent. |
