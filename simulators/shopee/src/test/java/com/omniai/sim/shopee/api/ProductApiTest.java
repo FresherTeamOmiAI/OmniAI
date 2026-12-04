@@ -28,8 +28,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Tạo sản phẩm trên simulator (T-49.2): upload_image, add_item, update_item, unlist_item, get_item_base_info. */
-@SpringBootTest
+/**
+ * Tạo sản phẩm trên simulator (T-49.2): upload_image, add_item, update_item, unlist_item, get_item_base_info; tự duyệt
+ * theo luật kênh và push code 16 (T-54.1).
+ */
+@SpringBootTest(properties = "sim.review.delay=100ms")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)
 class ProductApiTest {
@@ -70,7 +73,8 @@ class ProductApiTest {
         assertThat(created.path("error").asString()).isEmpty();
         long itemId = created.path("response").path("item_id").asLong();
         assertThat(itemId).isEqualTo(880_000_001L);
-        assertThat(created.path("response").path("item_status").asString()).isEqualTo("NORMAL");
+        assertThat(created.path("response").path("item_status").asString()).isEqualTo("REVIEWING");
+        awaitStatus(itemId, "NORMAL");
         assertThat(created.path("response").path("image").path("image_url_list").get(0).asString())
                 .endsWith("/sim/media/" + imageId);
 
@@ -85,6 +89,7 @@ class ProductApiTest {
         assertThat(item.size()).isEqualTo(1);
         assertThat(item.get(0).path("item_name").asString()).isEqualTo("Serum CeraVe");
         assertThat(item.get(0).path("item_sku").asString()).isEqualTo("CERA-SER-01");
+        assertThat(item.get(0).path("item_status").asString()).isEqualTo("NORMAL");
         assertThat(item.get(0).path("category_id").asLong()).isEqualTo(100664L);
         assertThat(item.get(0).path("brand").path("original_brand_name").asString()).isEqualTo("CeraVe");
         assertThat(item.get(0).path("weight").asString()).isEqualTo("0.180");
@@ -137,6 +142,7 @@ class ProductApiTest {
                  "seller_stock":[{"stock":3}],"weight":0.2,"category_id":5,"image":{"image_id_list":["%s"]},
                  "logistic_info":[{"logistic_id":1,"enabled":true}]}
                 """.formatted(first)).path("response").path("item_id").asLong();
+        awaitStatus(itemId, "NORMAL");
 
         JsonNode updated = call(post(OpenApiController.UPDATE_ITEM_PATH), OpenApiController.UPDATE_ITEM_PATH, """
                 {"item_id":%d,"item_name":"Tên mới","image":{"image_id_list":["%s","%s"]}}
@@ -147,6 +153,8 @@ class ProductApiTest {
         assertThat(item.path("description").asString()).isEqualTo("Cũ");
         assertThat(item.path("category_id").asLong()).isEqualTo(5);
         assertThat(item.path("image").path("image_id_list").get(0).asString()).isEqualTo(second);
+        assertThat(item.path("item_status").asString()).isEqualTo("REVIEWING");
+        awaitStatus(itemId, "NORMAL");
 
         assertError(OpenApiController.UPDATE_ITEM_PATH, "{\"item_id\":%d,\"original_price\":1}".formatted(itemId),
                 "error_param");
@@ -163,14 +171,96 @@ class ProductApiTest {
                 "{\"item_list\":[{\"item_id\":%d,\"unlist\":false}]}".formatted(itemId));
         assertThat(itemStatus(itemId)).isEqualTo("NORMAL");
 
-        // Sàn đã khoá thì shop không sửa, không hiện lại được.
-        store.setItemStatus(shopee.shopId(), itemId, "BANNED");
+        // Sàn đã khoá thì shop không hiện lại được; SHOPEE_DELETE thì không sửa được nữa.
+        store.setItemStatus(shopee.shopId(), itemId, "SHOPEE_DELETE");
         assertError(OpenApiController.UPDATE_ITEM_PATH, "{\"item_id\":%d,\"item_name\":\"x\"}".formatted(itemId),
                 "product.error_item_status");
+        store.setItemStatus(shopee.shopId(), itemId, "BANNED");
         JsonNode banned = call(post(OpenApiController.UNLIST_ITEM_PATH), OpenApiController.UNLIST_ITEM_PATH,
                 "{\"item_list\":[{\"item_id\":%d,\"unlist\":false}]}".formatted(itemId));
         assertThat(banned.path("response").path("failure_list").size()).isEqualTo(1);
         assertThat(itemStatus(itemId)).isEqualTo("BANNED");
+    }
+
+    @Test
+    void violatingDescriptionIsBannedWithReasonsAndFixedItemIsApproved() throws Exception {
+        String imageId = upload(PNG);
+        long itemId = call(post(OpenApiController.ADD_ITEM_PATH), OpenApiController.ADD_ITEM_PATH, """
+                {"original_price":100000,"item_name":"Kem trị mụn","description":"Mua thêm tại https://shop.example.vn",
+                 "seller_stock":[{"stock":3}],"weight":0.2,"category_id":5,"image":{"image_id_list":["%s"]},
+                 "logistic_info":[{"logistic_id":1,"enabled":true}]}
+                """.formatted(imageId)).path("response").path("item_id").asLong();
+        awaitStatus(itemId, "BANNED");
+
+        JsonNode base = call(get(OpenApiController.ITEM_BASE_INFO_PATH).param("item_id_list", Long.toString(itemId)),
+                OpenApiController.ITEM_BASE_INFO_PATH, null).path("response").path("item_list").get(0);
+        assertThat(base.path("item_status").asString()).isEqualTo("BANNED");
+        JsonNode push = lastPush(itemId);
+        assertThat(push.path("code").asInt()).isEqualTo(16);
+        assertThat(push.path("shop_id").asLong()).isEqualTo(shopee.shopId());
+        assertThat(push.path("data").path("item_status").asString()).isEqualTo("BANNED");
+        JsonNode details = push.path("data").path("item_status_details");
+        assertThat(details.valueStream().map(d -> d.path("violation_type").asString()).toList())
+                .containsExactlyInAnyOrder("no-medical-claim", "no-external-link");
+        assertThat(details.get(0).path("violation_reason").asString()).isNotBlank();
+        assertThat(details.get(0).path("suggestion").asString()).isNotBlank();
+        String raw = store.jdbc().queryForObject(
+                "SELECT raw_body FROM tbl_shopee_violation_push WHERE item_id = ? ORDER BY id DESC LIMIT 1", String.class, itemId);
+        String authorization = store.jdbc().queryForObject(
+                "SELECT \"authorization\" FROM tbl_shopee_violation_push WHERE item_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, itemId);
+        assertThat(authorization).isEqualTo(ShopeeSign.push(shopee.pushCallbackUrl(), raw, shopee.partnerKey()));
+
+        // Item BANNED vẫn sửa được: gửi duyệt lại, nội dung sạch thì về NORMAL, push code 16 không còn lý do.
+        call(post(OpenApiController.UPDATE_ITEM_PATH), OpenApiController.UPDATE_ITEM_PATH, """
+                {"item_id":%d,"item_name":"Kem hỗ trợ giảm mụn","description":"Kem dịu da, dùng buổi tối."}
+                """.formatted(itemId));
+        awaitStatus(itemId, "NORMAL");
+        assertThat(lastPush(itemId).path("data").path("item_status_details").size()).isZero();
+    }
+
+    @Test
+    void laterSubmissionWinsAndForcedReviewPushesAtOnce() throws Exception {
+        String imageId = upload(PNG);
+        long itemId = call(post(OpenApiController.ADD_ITEM_PATH), OpenApiController.ADD_ITEM_PATH, """
+                {"original_price":100000,"item_name":"Kem","description":"Liên hệ zalo 0909123456",
+                 "seller_stock":[{"stock":3}],"weight":0.2,"category_id":5,"image":{"image_id_list":["%s"]},
+                 "logistic_info":[{"logistic_id":1,"enabled":true}],"item_status":"UNLIST"}
+                """.formatted(imageId)).path("response").path("item_id").asLong();
+        // Sửa đè trước khi lần 1 có kết luận: chỉ lần 2 được ghi, duyệt đạt thì về trạng thái shop chọn (UNLIST).
+        call(post(OpenApiController.UPDATE_ITEM_PATH), OpenApiController.UPDATE_ITEM_PATH,
+                "{\"item_id\":%d,\"description\":\"Kem dịu da.\"}".formatted(itemId));
+        awaitStatus(itemId, "UNLIST");
+        Thread.sleep(300);
+        assertThat(store.jdbc().queryForList("SELECT item_status FROM tbl_shopee_violation_push WHERE item_id = ?",
+                String.class, itemId)).containsExactly("UNLIST");
+
+        mvc.perform(post("/api/simulator/shopee/items/" + itemId + "/review").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"item_status\":\"BANNED\",\"reasons\":[\"Ảnh mờ\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.item_status").value("BANNED"))
+                .andExpect(jsonPath("$.item_status_details[0].violation_reason").value("Ảnh mờ"));
+        assertThat(lastPush(itemId).path("data").path("item_status").asString()).isEqualTo("BANNED");
+        mvc.perform(post("/api/simulator/shopee/items/" + itemId + "/review").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"item_status\":\"NORMAL\"}"))
+                .andExpect(jsonPath("$.item_status").value("UNLIST"));
+        mvc.perform(post("/api/simulator/shopee/items/999/review").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"item_status\":\"NORMAL\"}"))
+                .andExpect(jsonPath("$.error").value("error_param"));
+    }
+
+    private JsonNode lastPush(long itemId) {
+        return json.readTree(store.jdbc().queryForObject(
+                "SELECT raw_body FROM tbl_shopee_violation_push WHERE item_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, itemId));
+    }
+
+    private void awaitStatus(long itemId, String expected) throws InterruptedException {
+        long end = System.currentTimeMillis() + 5_000;
+        while (!expected.equals(itemStatus(itemId)) && System.currentTimeMillis() < end) {
+            Thread.sleep(50);
+        }
+        assertThat(itemStatus(itemId)).isEqualTo(expected);
     }
 
     private String itemStatus(long itemId) {

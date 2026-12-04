@@ -27,6 +27,13 @@ sim:
     timeout: 30s
     max-attempts: 3
     backoff: 1s
+  # Tự duyệt item hub tạo/sửa (US-54, T-54.1): kiểm tên, mô tả theo YAML luật kênh rồi phát push code 16.
+  # Đường dẫn tính từ thư mục chạy simulator (simulators/shopee).
+  review:
+    delay: ${SIM_REVIEW_DELAY:1500ms}
+    policy-files:
+      - ${SIM_POLICY_DIR:../../shared/policies}/common.yaml
+      - ${SIM_POLICY_DIR:../../shared/policies}/shopee.yaml
   # Lỗi bật sẵn khi đẩy push (US-29, T-29.2); POST /sim/faults đổi lúc chạy, POST /sim/reset về lại giá trị này.
   faults:
     push-delay-ms: ${SIM_FAULT_PUSH_DELAY_MS:0}
