@@ -11,8 +11,10 @@ from app.agent.loop import choose_tool
 from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
 from app.llm.base import LLMProvider
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
+from app.rules.channel_prompt import marketplace_rules
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.ingredients import check_routine
+from app.rules.product_names import strip_unknown_products
 from app.rules.scope import scope_block
 from app.schemas import ChatRequest, ChatResponse
 from app.tools.price_stock import answer_price_and_stock
@@ -39,11 +41,8 @@ def system_prompt_for(request: ChatRequest, catalog: list[str] | None = None) ->
         )
     if request.channel_owned:
         return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
-    return base + (
-        f" Đây là kênh sàn {request.channel}: tuyệt đối không nhắc kênh khác, không gửi link, "
-        "không cho/xin số điện thoại. Không viết http, www, Zalo, TikTok, Lazada, Tiki, "
-        "website hay trang web. Câu trả lời dưới 1000 ký tự."
-    )
+    # Luật sàn lấy từ shared/policies/<kênh>.yaml, cùng file hub dùng để chặn (T-21.7).
+    return base + marketplace_rules(request.channel)
 
 
 def _ms_since(started: float) -> float:
@@ -105,6 +104,9 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             llm_ms = _ms_since(asked_at)
             # Giá chỉ được giữ khi khớp đúng các dòng vừa đưa cho LLM. Tồn kho và khuyến mãi vẫn bị xóa (T-06.6).
             reply, grounding = strip_unverified_numbers(reply, set(catalog.prices))
+            # Không bịa tên: câu nhắc hãng ngoài các dòng vừa đưa cho LLM bị bỏ (T-10.4).
+            reply, named = strip_unknown_products(reply, {row.brand for row in shown}, {row.brand for row in rows})
+            grounding += named
             if hits:
                 lines = suggestion_lines(hits, request.channel, request.channel_owned)
                 reply = "Gợi ý trong shop:\n" + "\n".join(lines) + "\n" + reply
