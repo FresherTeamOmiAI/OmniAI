@@ -7,6 +7,7 @@ import com.omniai.conversation.ConversationRecorder;
 import com.omniai.policy.PolicyEngine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -14,9 +15,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -24,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Hub nhận push Shopee: kiểm chữ ký, qua luật kênh, trả lời bằng send_message (T-21.6). */
+/** Hub nhận push Shopee: kiểm chữ ký, trả 200 ngay, xử lý nền qua luật kênh, trả lời bằng send_message (T-21.6). */
 class ShopeePushTest {
 
     private static final String CALLBACK = "http://127.0.0.1:8080/api/channels/shopee/push";
@@ -51,7 +56,7 @@ class ShopeePushTest {
         properties.setPartnerKey(KEY);
         properties.setPushCallbackUrl(CALLBACK);
         ShopeePushController controller = new ShopeePushController(
-                properties, new ShopeePushProcessor(router, chat), clock);
+                properties, new ShopeePushProcessor(router, chat), new ShopeePushQueue(Runnable::run), clock);
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
@@ -78,13 +83,43 @@ class ShopeePushTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.final_text").value("Xem tại [đã ẩn] nhé"));
+                .andExpect(jsonPath("$.error").value(""))
+                .andExpect(jsonPath("$.final_text").doesNotExist());
 
         verify(chat).sendText(eq(165105353L), eq("Xem tại [đã ẩn] nhé"));
     }
 
     @Test
-    void failedSendMessageReturns500SoSimulatorRetries() throws Exception {
+    void slowBrainStillAcksPushWithinTwoSeconds() throws Exception {
+        // T-21.6: Brain mất 5 s, push vẫn được trả 200 ngay; câu trả lời đi send_message sau đó.
+        BrainClient slow = (message, history) -> {
+            try {
+                Thread.sleep(5_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new BrainResponse("Dạ còn hàng ạ", "test", List.of(), false);
+        };
+        ShopeePushQueue queue = new ShopeePushQueue();
+        try {
+            MockMvc async = mvcWith(slow, queue);
+            String body = buyerPush("m-slow", "Còn hàng không?");
+
+            long started = System.nanoTime();
+            async.perform(post("/api/channels/shopee/push").header("Authorization", ShopeeSign.push(CALLBACK, body, KEY))
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+            verify(chat, never()).sendText(anyLong(), anyString());
+
+            verify(chat, timeout(10_000)).sendText(eq(165105353L), eq("Dạ còn hàng ạ"));
+        } finally {
+            queue.destroy();
+        }
+    }
+
+    @Test
+    void failedSendMessageIsRetriedInBackground() throws Exception {
         String body = buyerPush("m-retry", "Còn hàng không?");
         String sign = ShopeeSign.push(CALLBACK, body, KEY);
         when(chat.sendText(anyLong(), anyString()))
@@ -93,14 +128,49 @@ class ShopeePushTest {
 
         mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.error").value("process_failed"));
-        mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.final_text").exists());
+                .andExpect(status().isOk());
 
         verify(chat, times(2)).sendText(eq(165105353L), anyString());
+    }
+
+    @Test
+    void permanentSendErrorIsNotRetriedAndPushCanBeRedelivered() throws Exception {
+        String body = buyerPush("m-perm", "Còn hàng không?");
+        String sign = ShopeeSign.push(CALLBACK, body, KEY);
+        when(chat.sendText(anyLong(), anyString()))
+                .thenThrow(new ShopeeApiClient.ShopeeApiException("error_param", "sai", false))
+                .thenReturn("42");
+
+        mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(chat, times(1)).sendText(anyLong(), anyString());
+        // Lỗi đã nhả khoá chống trùng: push gửi lại được xử lý.
+        mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(chat, times(2)).sendText(anyLong(), anyString());
+    }
+
+    @Test
+    void fullQueueAnswers503SoSimulatorRetries() throws Exception {
+        AtomicInteger offers = new AtomicInteger();
+        MockMvc busy = mvcWith((message, history) -> new BrainResponse("x", "test", List.of(), false),
+                new ShopeePushQueue(task -> {
+                    if (offers.getAndIncrement() == 0) {
+                        throw new RejectedExecutionException("đầy");
+                    }
+                    task.run();
+                }));
+        String body = buyerPush("m-busy", "Còn hàng không?");
+        String sign = ShopeeSign.push(CALLBACK, body, KEY);
+
+        busy.perform(post("/api/channels/shopee/push").header("Authorization", sign)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("busy"));
+        // Khoá chống trùng được nhả: lần gửi lại vào được hàng đợi.
+        busy.perform(post("/api/channels/shopee/push").header("Authorization", sign)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(chat, times(1)).sendText(anyLong(), anyString());
     }
 
     @Test
@@ -108,13 +178,12 @@ class ShopeePushTest {
         String body = buyerPush("m-block", "Cho mình xin Zalo");
         MockMvc blocked = mvcWithBrain("Bạn nhắn Zalo 0901234567 nhé");
 
-        String raw = blocked.perform(post("/api/channels/shopee/push")
+        blocked.perform(post("/api/channels/shopee/push")
                         .header("Authorization", ShopeeSign.push(CALLBACK, body, KEY))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String finalText = json.readTree(raw).path("final_text").asString();
+                .andExpect(status().isOk());
+        String finalText = sentText();
 
         assertThat(finalText).startsWith("Dạ, shop xin phép tư vấn trong phạm vi Shopee");
         assertThat(finalText).doesNotContain("Zalo").doesNotContain("090");
@@ -125,13 +194,12 @@ class ShopeePushTest {
         String body = buyerPush("m-long", "Kể chi tiết giúp mình");
         MockMvc longReply = mvcWithBrain("a".repeat(1_500));
 
-        String raw = longReply.perform(post("/api/channels/shopee/push")
+        longReply.perform(post("/api/channels/shopee/push")
                         .header("Authorization", ShopeeSign.push(CALLBACK, body, KEY))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String finalText = json.readTree(raw).path("final_text").asString();
+                .andExpect(status().isOk());
+        String finalText = sentText();
 
         assertThat(finalText.codePointCount(0, finalText.length())).isEqualTo(1_000);
         assertThat(finalText).endsWith("…");
@@ -146,20 +214,29 @@ class ShopeePushTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
         mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.final_text").doesNotExist());
+                .andExpect(status().isOk());
 
         verify(chat, times(1)).sendText(anyLong(), anyString());
     }
 
+    private String sentText() {
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        verify(chat).sendText(eq(165105353L), text.capture());
+        return text.getValue();
+    }
+
     private MockMvc mvcWithBrain(String reply) {
-        BrainClient brain = (message, history) -> new BrainResponse(reply, "test", List.of(), false);
+        return mvcWith((message, history) -> new BrainResponse(reply, "test", List.of(), false),
+                new ShopeePushQueue(Runnable::run));
+    }
+
+    private MockMvc mvcWith(BrainClient brain, ShopeePushQueue queue) {
         MessageRouter router = new MessageRouter(brain, new PolicyEngine("../shared/policies"), ConversationRecorder.NOOP);
         ShopeeChannelProperties properties = new ShopeeChannelProperties();
         properties.setPartnerKey(KEY);
         properties.setPushCallbackUrl(CALLBACK);
         return MockMvcBuilders.standaloneSetup(new ShopeePushController(
-                properties, new ShopeePushProcessor(router, chat), clock)).build();
+                properties, new ShopeePushProcessor(router, chat), queue, clock)).build();
     }
 
     private String buyerPush(String messageId, String text) {

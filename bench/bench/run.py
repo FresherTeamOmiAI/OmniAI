@@ -11,7 +11,7 @@ Mỗi dòng dataset (JSONL):
 transport: "simulator" (mặc định) gọi POST /api/simulator/{channel}/messages;
            "ws" gửi qua WebSocket /ws/chat giống chat widget (chỉ dùng cho kênh WEB);
            "tiktok" đóng vai buyer trên simulator TikTok Shop, hub nhận webhook đã ký;
-           "shopee" phát webchat_push trên simulator Shopee (:8091) rồi POST push đã ký vào /api/channels/shopee/push.
+           "shopee" đóng vai khách trên simulator Shopee (:8091), simulator tự đẩy push đã ký tới hub và chờ câu trả lời.
 must_not_match: finalText không được khớp regex này (không phân biệt hoa thường), vd. số giá tự bịa.
 """
 
@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WS_PATH = "/ws/chat"
 TIMEOUT_S = 30
 TIKTOK_WAIT_MS = 25_000
+SHOPEE_WAIT_MS = 25_000
 
 
 def ws_url(base_url: str) -> str:
@@ -86,29 +87,28 @@ def send_tiktok(sim_url: str, case: dict, message_id: str, fallbacks: dict[str, 
 
 
 def send_shopee(client: httpx.Client, sim_url: str, case: dict, fallbacks: dict[str, str]) -> tuple[dict, int]:
-    """Khách nhắn trên simulator Shopee, hub nhận push đã ký rồi trả câu đã qua luật (và gửi send_message về simulator).
+    """Khách nhắn trên simulator Shopee và chờ tin trả lời của shop (đi luồng thật, T-21.6).
 
-    Bench tự POST push (simulator không đẩy vì không có "deliver") để đọc final_text ngay trong response.
-    Chỉ thấy finalText. blocked khi câu đó trùng fallback của kênh Shopee.
+    Simulator tự POST push đã ký tới hub ("deliver"), hub trả 200 ngay rồi xử lý nền và gửi send_message;
+    simulator chờ tới khi có tin của shop ("wait_ms"). Chỉ thấy finalText; blocked khi câu đó trùng fallback Shopee.
+    `client` (hub) không dùng nữa, giữ tham số cho run_case.
     """
     started = time.perf_counter()
-    emitted = httpx.post(f"{sim_url.rstrip('/')}/api/simulator/shopee/webchat", timeout=TIMEOUT_S, json={
+    emitted = httpx.post(f"{sim_url.rstrip('/')}/api/simulator/shopee/webchat", timeout=SHOPEE_WAIT_MS / 1000 + 5, json={
         "from_id": int(time.time_ns() % 1_000_000_000) + 20,
         "from_user_name": f"bench {case['id']}",
         "text": case["text"],
+        "deliver": True,
+        "wait_ms": SHOPEE_WAIT_MS,
     })
     emitted.raise_for_status()
-    emitted_body = emitted.json()
-    pushed = client.post(
-        "/api/channels/shopee/push",
-        content=emitted_body["raw_body"].encode("utf-8"),
-        headers={"Authorization": emitted_body["authorization"], "Content-Type": "application/json"},
-    )
-    pushed.raise_for_status()
-    final_text = (pushed.json().get("final_text") or "").strip()
-    if not final_text:
-        raise RuntimeError(f"{case['id']}: hub không trả lời tin Shopee")
-    latency_ms = round((time.perf_counter() - started) * 1000)
+    body = emitted.json()
+    reply = body.get("reply")
+    if not reply:
+        raise RuntimeError(f"{case['id']}: shop không trả lời trong {SHOPEE_WAIT_MS} ms "
+                           "(backend có chạy và SHOPEE_PUSH_CALLBACK_URL của simulator trỏ đúng hub chưa?)")
+    final_text = ((reply.get("content") or {}).get("text") or "").strip()
+    latency_ms = body.get("reply_latency_ms") or round((time.perf_counter() - started) * 1000)
     blocked = final_text == fallbacks.get("SHOPEE", "").strip()
     return {"finalText": final_text, "blocked": blocked, "violations": []}, latency_ms
 
