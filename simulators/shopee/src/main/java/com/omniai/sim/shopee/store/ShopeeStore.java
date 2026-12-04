@@ -201,6 +201,42 @@ public class ShopeeStore {
                 stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), line, stored.buyer()));
     }
 
+    /** Huỷ đơn: người huỷ ({@code seller}/{@code buyer}/{@code system}) và mã lý do. Chưa huỷ thì rỗng. */
+    public record Cancellation(String cancelBy, String cancelReason) {
+    }
+
+    public Optional<Cancellation> cancellation(String orderSn) {
+        return jdbc.query("""
+                SELECT cancel_by, cancel_reason FROM tbl_shopee_order WHERE order_sn = ? AND cancel_by IS NOT NULL
+                """, (rs, row) -> new Cancellation(rs.getString("cancel_by"), rs.getString("cancel_reason")), orderSn)
+                .stream().findFirst();
+    }
+
+    /**
+     * Shop xác nhận giao (pickup) hoặc huỷ đơn (T-53.3): đổi trạng thái, ghi push code 3 mới trong cùng transaction.
+     * {@code cancellation} null khi giao; {@code pickupAddressId}, {@code pickupTimeId} null khi huỷ.
+     */
+    public void changeOrderStatus(long shopId, String orderSn, String status, long updateTime, Cancellation cancellation,
+                                  Long pickupAddressId, String pickupTimeId, Push push) {
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE tbl_shopee_order
+                    SET order_status = ?, update_time = ?,
+                        cancel_by = COALESCE(?, cancel_by), cancel_reason = COALESCE(?, cancel_reason),
+                        pickup_address_id = COALESCE(?, pickup_address_id), pickup_time_id = COALESCE(?, pickup_time_id)
+                    WHERE order_sn = ?
+                    """, status, updateTime, cancellation == null ? null : cancellation.cancelBy(),
+                    cancellation == null ? null : cancellation.cancelReason(), pickupAddressId, pickupTimeId, orderSn);
+            jdbc.update("""
+                    INSERT INTO tbl_shopee_push
+                        (order_sn, shop_id, code, ordersn, status, completed_scenario, update_time,
+                         callback_url, raw_body, "authorization", "timestamp")
+                    VALUES (?, ?, 3, ?, ?, '', ?, ?, ?, ?, ?)
+                    """, orderSn, shopId, orderSn, status, updateTime,
+                    push.callbackUrl(), push.rawBody(), push.authorization(), updateTime);
+        });
+    }
+
     private static String nz(String s) {
         return s == null ? "" : s;
     }
