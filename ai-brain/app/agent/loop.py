@@ -9,6 +9,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.rag.search import parse_constraints
+from app.tools.orders import asks_for_orders
 
 _STOCK = ("còn hàng", "còn không", "còn mấy", "còn bao nhiêu", "tồn kho", "hết hàng")
 _PRICE = ("giá bao nhiêu", "bao nhiêu tiền")
@@ -20,10 +21,12 @@ class TurnState(TypedDict, total=False):
 
 
 def route_tool(text: str) -> str:
-    """Một trong get_price_and_stock, search_product, none.
+    """Một trong get_orders_all_channels, get_price_and_stock, search_product, none.
 
     "giá bao nhiêu" là hỏi giá một món. "dưới 300k" là điều kiện tìm, nên vẫn đi search_product.
     """
+    if asks_for_orders(text):
+        return "get_orders_all_channels"
     lowered = text.lower()
     if any(phrase in lowered for phrase in _STOCK) or any(phrase in lowered for phrase in _PRICE):
         return "get_price_and_stock"
