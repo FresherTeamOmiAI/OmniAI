@@ -41,7 +41,21 @@ CATEGORY = (
     ("serum", "serum"),
     ("toner", "toner"),
 )
-_PRICE = re.compile(r"dưới\s*(\d{1,3}(?:[.\s]\d{3})+|\d+)\s*(k|nghìn|ngàn)?", re.IGNORECASE)
+# Số tiền trong câu hỏi (T-10.4): "300k", "300.000", "300 nghìn", "1 triệu", "1tr", "1.5tr", "1,2 triệu", "1tr5", "2 củ".
+# Possessive (Python ≥ 3.11) để "25 tuổi" không bị tách thành "2" + "5".
+_NUMBER = r"(\d++(?:[.,]\d++)*+)"
+_UNIT = r"(k|nghìn|ngàn|triệu|tr|củ)?"
+# Số đi kèm đơn vị khác không phải giá: "từ 2 đến 3 lần", "dưới 25 tuổi", "trên 50ml".
+_NOT_MONEY = r"(?!\s*(?:lần|ngày|đêm|tuổi|ml|g|gr|gam|%|giờ|phút|tuần|tháng|năm|bước|giọt|spf|pa|buổi|tiếng|sản phẩm|sp|món))"
+# Phần lẻ ("1tr5", "1 triệu 2") chỉ đứng ngay sau tr / triệu / củ.
+_AMOUNT = _NUMBER + r"\s*" + _UNIT + r"(?:(?<=[rủu])\s*(\d{1,3})(?![\d.,]))?" + _NOT_MONEY
+_RANGE = re.compile(r"(?:từ|khoảng|tầm|giá)?\s*" + _AMOUNT + r"\s*(?:đến|tới|-|–)\s*" + _AMOUNT, re.IGNORECASE)
+_AROUND = re.compile(r"(?:tầm|khoảng|cỡ|chừng|tầm giá|khoảng giá)\s*" + _AMOUNT, re.IGNORECASE)
+_MAX = re.compile(r"(?:dưới|không quá|tối đa|đổ lại|trở xuống|<=?)\s*" + _AMOUNT, re.IGNORECASE)
+_MIN = re.compile(r"(?:trên|hơn|từ|tối thiểu|>=?)\s*" + _AMOUNT, re.IGNORECASE)
+_MILLION = {"triệu", "tr", "củ"}
+# "tầm 300k" = 300k ± 20%.
+AROUND_MARGIN = 0.2
 # Hỏi rẻ/đắt nhất thì xếp theo giá của kênh, không theo độ gần câu chữ.
 _CHEAPEST = ("rẻ nhất", "giá thấp nhất")
 _PRICIEST = ("đắt nhất", "mắc nhất", "giá cao nhất")
@@ -95,10 +109,11 @@ class Constraints:
     skin: str | None = None
     category: str | None = None
     max_price: int | None = None
+    min_price: int | None = None
 
     @property
     def active(self) -> bool:
-        return bool(self.skin or self.category or self.max_price is not None)
+        return bool(self.skin or self.category or self.max_price is not None or self.min_price is not None)
 
 
 def product_text(row: ProductRow) -> str:
@@ -116,20 +131,56 @@ def product_text(row: ProductRow) -> str:
     )
 
 
+def _amount(number: str, unit: str | None, tail: str | None, default_unit: str | None = None) -> int | None:
+    """Đổi 1 số tiền sang đồng. Không đơn vị: < 10 thì không phải giá, < 1000 thì hiểu là nghìn ("dưới 300" = 300.000đ)."""
+    unit = (unit or default_unit or "").lower()
+    try:
+        if unit in _MILLION:
+            # "1.5tr", "1,2 triệu" là số thập phân; "1tr5" = 1,5 triệu, "1 triệu 2" = 1,2 triệu.
+            value = float(number.replace(",", "."))
+            if tail:
+                value += int(tail) / 10 ** len(tail)
+            return round(value * 1_000_000)
+        if unit in {"k", "nghìn", "ngàn"}:
+            return round(float(number.replace(",", ".")) * 1_000)
+        digits = int(number.replace(".", "").replace(",", ""))
+    except ValueError:
+        return None
+    if digits < 10:
+        # "từ 2 đến 3 tuần", "bước 1": số nhỏ không đơn vị không phải giá.
+        return None
+    return digits * 1000 if digits < 1000 else digits
+
+
+def parse_price(text: str) -> tuple[int | None, int | None]:
+    """(giá tối thiểu, giá tối đa) trong câu hỏi, đồng. Thứ tự ưu tiên: khoảng, "tầm X", "dưới X", "trên X"."""
+    text = text.lower()
+    for match in _RANGE.finditer(text):
+        if not (match.group(2) or match.group(5) or "từ" in match.group(0)):
+            continue
+        # "từ 200 đến 400k": số đầu mượn đơn vị của số sau.
+        low = _amount(match.group(1), match.group(2), match.group(3), default_unit=match.group(5))
+        high = _amount(match.group(4), match.group(5), match.group(6), default_unit=match.group(2))
+        if low is not None and high is not None:
+            return min(low, high), max(low, high)
+    for match in _AROUND.finditer(text):
+        value = _amount(*match.groups())
+        if value is not None:
+            return round(value * (1 - AROUND_MARGIN)), round(value * (1 + AROUND_MARGIN))
+    for pattern, is_max in ((_MAX, True), (_MIN, False)):
+        for match in pattern.finditer(text):
+            value = _amount(*match.groups())
+            if value is not None:
+                return (None, value) if is_max else (value, None)
+    return None, None
+
+
 def parse_constraints(question: str) -> Constraints:
     text = question.lower()
     skin = next((code for phrase, code in SKIN if phrase in text), None)
     category = next((code for phrase, code in CATEGORY if phrase in text), None)
-    max_price = None
-    match = _PRICE.search(text)
-    if match:
-        digits = match.group(1).replace(".", "").replace(" ", "")
-        amount = int(digits)
-        unit = (match.group(2) or "").lower()
-        if unit in {"k", "nghìn", "ngàn"} or amount < 1000:
-            amount *= 1000
-        max_price = amount
-    return Constraints(skin, category, max_price)
+    min_price, max_price = parse_price(text)
+    return Constraints(skin, category, max_price, min_price)
 
 
 def channel_price(row: ProductRow, channel: str, owned: bool) -> int | None:
@@ -164,6 +215,8 @@ def search_product(
         if constraints.skin and constraints.skin not in {part.strip() for part in row.skin_types.split(",")}:
             continue
         if constraints.max_price is not None and price > constraints.max_price:
+            continue
+        if constraints.min_price is not None and price < constraints.min_price:
             continue
         matched.append(row)
     matched.sort(key=lambda row: (-cosine(query_vector, row.vector()), row.name))

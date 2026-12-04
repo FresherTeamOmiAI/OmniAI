@@ -62,9 +62,26 @@ def test_shopee_prompt_forbids_off_platform_contact():
         text="Có Zalo không shop?",
     )
     prompt = system_prompt_for(request)
-    assert "Zalo" in prompt
+    assert "zalo" in prompt.lower()
     assert "http" in prompt
     assert "1000" in prompt
+    assert "tiktok" in prompt.lower()
+
+
+def test_tiktok_prompt_forbids_shopee_not_tiktok():
+    """T-21.7: luật trong prompt lấy từ tiktok.yaml, không dùng lại câu viết cho Shopee."""
+    request = ChatRequest(message_id="m-tt", channel="TIKTOK", channel_owned=False, user_id="u1", text="hi")
+    prompt = system_prompt_for(request)
+    forbidden = prompt.split("Tuyệt đối không viết các từ:")[1].split(";")[0].lower()
+    assert "shopee" in forbidden
+    assert "tiktok" not in forbidden
+    assert "TikTok Shop" in prompt
+    assert "1000 ký tự" in prompt
+
+
+def test_owned_channel_prompt_has_no_marketplace_rules():
+    request = ChatRequest(message_id="m-web", channel="WEB", channel_owned=True, user_id="u1", text="hi")
+    assert "Tuyệt đối không viết" not in system_prompt_for(request)
 
 
 def test_price_question_does_not_invent_a_number():
@@ -122,6 +139,30 @@ def test_unmatched_request_does_not_invent_a_name(monkeypatch):
     body = chat("nước hoa nam dưới 10k")
     assert "chưa có sản phẩm" in body["reply"]
     assert "Lumi Lab" not in body["reply"]
+
+
+def test_llm_naming_a_brand_outside_the_catalog_does_not_reach_the_customer(monkeypatch):
+    """T-10.4: câu LLM viết sau danh sách gợi ý không được nêu hãng ngoài catalog."""
+    from app.main import provider
+
+    monkeypatch.setattr("app.agent.graph.load_search_rows", _sun_rows)
+    monkeypatch.setattr(
+        provider,
+        "generate",
+        lambda request, prompt: "Lumi Lab hợp da dầu. Anessa Perfect UV cũng rất tốt nhé. Thoa lại sau 2 giờ.",
+    )
+    body = chat("kem chống nắng cho da dầu dưới 300k")
+    assert "Anessa" not in body["reply"]
+    assert "Thoa lại sau 2 giờ." in body["reply"]
+    assert "grounding:product" in body["warnings"]
+
+
+def test_one_million_budget_is_not_read_as_one_thousand(monkeypatch):
+    """T-10.4: "dưới 1 triệu" trước đây thành 1.000đ và bot trả "chưa có sản phẩm"."""
+    monkeypatch.setattr("app.agent.graph.load_search_rows", _sun_rows)
+    body = chat("kem chống nắng cho da dầu dưới 1 triệu")
+    assert body["reply"].startswith("Gợi ý trong shop:")
+    assert "chưa có sản phẩm" not in body["reply"]
 
 
 def _sun_rows():
