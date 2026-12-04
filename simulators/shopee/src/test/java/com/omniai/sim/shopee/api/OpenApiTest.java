@@ -18,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -347,6 +348,46 @@ class OpenApiTest {
     }
 
     /** T-53.3: huỷ đơn có lý do; OUT_OF_STOCK cần item_list đúng sản phẩm của đơn; huỷ rồi thì không huỷ lại. */
+    @Test
+    void multiLineOrderKeepsEveryLineAndTotal() throws Exception {
+        MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_list":[
+                          {"item_id":1,"item_sku":"LUMI-SUN-01","item_name":"Kem","quantity":2,"price":299000},
+                          {"item_id":2,"item_sku":"LUMI-SER-02","item_name":"Serum","quantity":1,"price":150000,
+                           "model_name":"30ml","model_sku":"LUMI-SER-02-30"}]}
+                        """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String orderSn = json.readTree(emitted.getResponse().getContentAsString()).get("order_sn").asString();
+
+        mvc.perform(signed(get(OpenApiController.ORDER_DETAIL_PATH).param("order_sn_list", orderSn)
+                        .param("response_optional_fields", "item_list,total_amount"), OpenApiController.ORDER_DETAIL_PATH))
+                .andExpect(jsonPath("$.response.order_list[0].total_amount").value(748000))
+                .andExpect(jsonPath("$.response.order_list[0].item_list.length()").value(2))
+                .andExpect(jsonPath("$.response.order_list[0].item_list[0].item_sku").value("LUMI-SUN-01"))
+                .andExpect(jsonPath("$.response.order_list[0].item_list[0].model_quantity_purchased").value(2))
+                .andExpect(jsonPath("$.response.order_list[0].item_list[1].item_id").value(2))
+                .andExpect(jsonPath("$.response.order_list[0].item_list[1].model_sku").value("LUMI-SER-02-30"));
+        assertThat(store.jdbc().queryForObject("SELECT total_amount FROM tbl_shopee_order WHERE order_sn = ?",
+                Long.class, orderSn)).isEqualTo(748_000L);
+
+        // Huỷ vì hết hàng nhận item ở dòng thứ 2.
+        mvc.perform(signed(post(OpenApiController.CANCEL_ORDER_PATH).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"order_sn":"%s","cancel_reason":"OUT_OF_STOCK","item_list":[{"item_id":2,"model_id":0}]}
+                        """.formatted(orderSn)), OpenApiController.CANCEL_ORDER_PATH))
+                .andExpect(jsonPath("$.error").value(""));
+
+        // Lặp item, danh sách rỗng, số lượng 0 → error_param.
+        for (String bad : List.of(
+                "{\"item_list\":[{\"item_id\":1,\"item_sku\":\"A\",\"item_name\":\"A\",\"quantity\":1,\"price\":1},"
+                        + "{\"item_id\":1,\"item_sku\":\"A\",\"item_name\":\"A\",\"quantity\":1,\"price\":1}]}",
+                "{\"item_list\":[]}",
+                "{\"item_id\":1,\"item_sku\":\"A\",\"item_name\":\"A\",\"quantity\":0,\"price\":1}")) {
+            mvc.perform(post("/api/simulator/shopee/orders").contentType(MediaType.APPLICATION_JSON).content(bad))
+                    .andExpect(jsonPath("$.error").value("error_param"));
+        }
+    }
+
     @Test
     void cancelOrderRecordsSellerReason() throws Exception {
         String orderSn = emitOrder();

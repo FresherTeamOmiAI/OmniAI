@@ -38,4 +38,19 @@ class ShopeeOrderConnectorTest {
                 "{\"order_sn\":\"2512C\",\"order_status\":\"UNPAID\",\"item_list\":[]}"));
         assertThat(none.recipient()).isNull();
     }
+
+    @Test
+    void multiLineOrderMapsEveryLine() {
+        // T-51.1: simulator phát đơn nhiều dòng qua item_list
+        MarketplaceOrder o = ShopeeOrderConnector.toMarketplace(json.readTree("""
+                {"order_sn":"2512D","order_status":"READY_TO_SHIP","total_amount":748000,"item_list":[
+                 {"item_id":1,"item_sku":"LUMI-SUN-01","item_name":"Kem","model_sku":"","model_quantity_purchased":2,
+                  "model_original_price":299000,"model_discounted_price":299000},
+                 {"item_id":2,"item_sku":"LUMI-SER-02","item_name":"Serum","model_sku":"LUMI-SER-02-30",
+                  "model_quantity_purchased":1,"model_original_price":150000,"model_discounted_price":150000}]}"""));
+
+        assertThat(o.lines()).containsExactly(new MarketplaceOrder.Line("LUMI-SUN-01", "Kem", 299_000, 2),
+                new MarketplaceOrder.Line("LUMI-SER-02-30", "Serum", 150_000, 1));
+        assertThat(o.totalAmount()).isEqualTo(748_000);
+    }
 }

@@ -55,7 +55,7 @@ Mục đích: chốt hình dạng dữ liệu **trước** khi làm, để simul
 ]
 ```
 
-### Shopee (T-54.1, ChienPX)
+### Shopee (T-54.1, LucVT nhận lại từ ChienPX; đã làm 04/12, xem [shopee.md](shopee.md) mục "Duyệt sản phẩm")
 
 **Push:** đề xuất dùng `violation_item_push`. **Mã `code` và field chưa đối chiếu**, nhờ ChienPX đọc trang push của Shopee rồi điền vào. Hình dạng đề xuất, theo cùng khung với push code 3 và 10:
 
