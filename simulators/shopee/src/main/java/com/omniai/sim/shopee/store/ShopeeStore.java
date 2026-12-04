@@ -29,7 +29,7 @@ public class ShopeeStore {
     private static final String ALL_TABLES = """
             tbl_shopee_comment, tbl_shopee_webchat_push, tbl_shopee_message, tbl_shopee_conversation,
             tbl_shopee_push, tbl_shopee_order_item, tbl_shopee_order,
-            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item, tbl_shopee_image""";
+            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item, tbl_shopee_image, tbl_shopee_violation_push""";
 
     public record Item(long itemId, Long originalPrice, Long stock) {
     }
@@ -46,7 +46,12 @@ public class ShopeeStore {
     /** Chi tiết item cho get_item_base_info. */
     public record ItemDetail(long itemId, String itemSku, String itemName, String itemStatus, String description,
                              Long categoryId, String brandName, java.math.BigDecimal weight, List<String> imageIds,
-                             Long originalPrice, Long stock, long createTime, long updateTime) {
+                             Long originalPrice, Long stock, long createTime, long updateTime, String listedStatus,
+                             int reviewVersion, String itemStatusDetails) {
+    }
+
+    /** Kết luận duyệt đã ghi (T-54.1). */
+    public record ReviewResult(long itemId, String itemStatus, String itemStatusDetails, long updateTime) {
     }
 
     /** Một item cho trang /ui: giá và tồn của model 0 (sản phẩm không biến thể, kho mặc định). */
@@ -464,16 +469,20 @@ public class ShopeeStore {
         return imageIds.stream().filter(id -> !found.contains(id)).toList();
     }
 
-    /** add_item: cấp item_id mới, ghi nội dung + giá + tồn model 0 (kho mặc định) trong 1 transaction. */
-    public long createItem(long shopId, ItemContent content, String itemStatus, long originalPrice, long stock) {
+    /**
+     * add_item: cấp item_id mới, ghi nội dung + giá + tồn model 0 (kho mặc định) trong 1 transaction. Item vào
+     * {@code REVIEWING} (lần duyệt 1, T-54.1); {@code listedStatus} là trạng thái shop muốn sau khi duyệt đạt.
+     */
+    public long createItem(long shopId, ItemContent content, String listedStatus, long originalPrice, long stock) {
         long now = Instant.now().getEpochSecond();
         Long id = transactions.execute(status -> {
             long itemId = jdbc.queryForObject("SELECT nextval('tbl_shopee_item_id_seq')", Long.class);
             jdbc.update("""
-                    INSERT INTO tbl_shopee_item (item_id, shop_id, item_sku, item_name, item_status, description,
-                        category_id, brand_name, weight, image_id_list, create_time, update_time)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, itemId, shopId, content.itemSku(), content.itemName(), itemStatus, content.description(),
+                    INSERT INTO tbl_shopee_item (item_id, shop_id, item_sku, item_name, item_status, listed_status,
+                        review_version, description, category_id, brand_name, weight, image_id_list, create_time,
+                        update_time)
+                    VALUES (?, ?, ?, ?, 'REVIEWING', ?, 1, ?, ?, ?, ?, ?, ?, ?)
+                    """, itemId, shopId, content.itemSku(), content.itemName(), listedStatus, content.description(),
                     content.categoryId(), content.brandName(), content.weight(), String.join(",", content.imageIds()),
                     now, now);
             jdbc.update("INSERT INTO tbl_shopee_price_list (item_id, model_id, original_price) VALUES (?, 0, ?)",
@@ -485,10 +494,13 @@ public class ShopeeStore {
         return id == null ? 0 : id;
     }
 
-    /** update_item: chỉ ghi field khác null. @return false nếu item không có. */
-    public boolean updateItem(long shopId, long itemId, ItemContent content, String itemStatus) {
+    /**
+     * update_item: chỉ ghi field khác null, item vào {@code REVIEWING} với lần duyệt mới (T-54.1), xoá lý do cũ.
+     * @return số lần duyệt mới, rỗng nếu item không có.
+     */
+    public Optional<Integer> updateItem(long shopId, long itemId, ItemContent content) {
         long now = Instant.now().getEpochSecond();
-        return jdbc.update("""
+        return jdbc.queryForList("""
                 UPDATE tbl_shopee_item SET
                     item_sku = COALESCE(?, item_sku),
                     item_name = COALESCE(?, item_name),
@@ -497,13 +509,67 @@ public class ShopeeStore {
                     brand_name = COALESCE(?, brand_name),
                     weight = COALESCE(?, weight),
                     image_id_list = COALESCE(?, image_id_list),
-                    item_status = COALESCE(?, item_status),
+                    item_status = 'REVIEWING',
+                    item_status_details = '[]',
+                    review_version = review_version + 1,
                     update_time = ?
                 WHERE item_id = ? AND shop_id = ?
-                """, content.itemSku(), content.itemName(), content.description(), content.categoryId(),
+                RETURNING review_version
+                """, Integer.class, content.itemSku(), content.itemName(), content.description(), content.categoryId(),
                 content.brandName(), content.weight(),
-                content.imageIds() == null ? null : String.join(",", content.imageIds()), itemStatus, now,
-                itemId, shopId) == 1;
+                content.imageIds() == null ? null : String.join(",", content.imageIds()), now,
+                itemId, shopId).stream().findFirst();
+    }
+
+    /**
+     * unlist_item: ghi trạng thái shop muốn; item đang bán / đang ẩn thì đổi ngay, đang duyệt thì áp dụng khi duyệt đạt.
+     */
+    public boolean setListedStatus(long shopId, long itemId, String listedStatus) {
+        return jdbc.update("""
+                UPDATE tbl_shopee_item SET listed_status = ?,
+                    item_status = CASE WHEN item_status IN ('NORMAL', 'UNLIST') THEN ? ELSE item_status END,
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                """, listedStatus, listedStatus, Instant.now().getEpochSecond(), itemId, shopId) == 1;
+    }
+
+    /**
+     * Ghi kết luận duyệt nếu còn đúng lần duyệt {@code version} (sửa đè thì kết luận cũ bị bỏ). Đạt
+     * ({@code approved}) thì item về {@code listed_status}, không thì {@code BANNED} kèm lý do.
+     */
+    public Optional<ReviewResult> concludeReview(long itemId, int version, boolean approved, String detailsJson) {
+        return jdbc.query("""
+                UPDATE tbl_shopee_item SET
+                    item_status = CASE WHEN ? THEN listed_status ELSE 'BANNED' END,
+                    item_status_details = ?,
+                    update_time = ?
+                WHERE item_id = ? AND review_version = ? AND item_status = 'REVIEWING'
+                RETURNING item_id, item_status, item_status_details, update_time
+                """, (rs, row) -> new ReviewResult(rs.getLong("item_id"), rs.getString("item_status"),
+                rs.getString("item_status_details"), rs.getLong("update_time")),
+                approved, detailsJson, Instant.now().getEpochSecond(), itemId, version).stream().findFirst();
+    }
+
+    /** Ép kết quả duyệt (control API): tăng lần duyệt để huỷ kết luận đang chờ. */
+    public Optional<ReviewResult> forceReview(long shopId, long itemId, String itemStatus, String detailsJson) {
+        return jdbc.query("""
+                UPDATE tbl_shopee_item SET
+                    item_status = CASE WHEN ? = 'NORMAL' THEN listed_status ELSE ? END,
+                    item_status_details = ?,
+                    review_version = review_version + 1,
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                RETURNING item_id, item_status, item_status_details, update_time
+                """, (rs, row) -> new ReviewResult(rs.getLong("item_id"), rs.getString("item_status"),
+                rs.getString("item_status_details"), rs.getLong("update_time")),
+                itemStatus, itemStatus, detailsJson, Instant.now().getEpochSecond(), itemId, shopId).stream().findFirst();
+    }
+
+    public void saveViolationPush(long itemId, String itemStatus, String rawBody, String authorization) {
+        jdbc.update("""
+                INSERT INTO tbl_shopee_violation_push (item_id, item_status, raw_body, "authorization", create_time)
+                VALUES (?, ?, ?, ?, ?)
+                """, itemId, itemStatus, rawBody, authorization, Instant.now().getEpochSecond());
     }
 
     /** unlist_item và (T-54.1) kết quả duyệt. @return false nếu item không có. */
@@ -527,7 +593,8 @@ public class ShopeeStore {
                 rs.getString("image_id_list").isEmpty() ? List.of() : List.of(rs.getString("image_id_list").split(",")),
                 rs.getObject("original_price") == null ? null : rs.getLong("original_price"),
                 rs.getObject("stock") == null ? null : rs.getLong("stock"),
-                rs.getLong("create_time"), rs.getLong("update_time")), itemId, shopId).stream().findFirst();
+                rs.getLong("create_time"), rs.getLong("update_time"), rs.getString("listed_status"),
+                rs.getInt("review_version"), rs.getString("item_status_details")), itemId, shopId).stream().findFirst();
     }
 
     /** Xóa toàn bộ dữ liệu simulator (POST /sim/reset). Giữ lịch sử Flyway. */

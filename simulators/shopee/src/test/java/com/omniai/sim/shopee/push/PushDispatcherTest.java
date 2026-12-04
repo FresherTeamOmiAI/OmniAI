@@ -61,7 +61,7 @@ class PushDispatcherTest {
         SimProperties props = new SimProperties(2000001L, "test-partner-key", 10001L, "shop", "test-access-token", url,
                 new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
                 new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
-                new SimProperties.Faults(0, 0, 0));
+                new SimProperties.Faults(0, 0, 0), new SimProperties.Review(Duration.ofMillis(1500), List.of()));
         if (faults == null) {
             faults = new PushFaults(props);
         }
@@ -108,7 +108,7 @@ class PushDispatcherTest {
         SimProperties props = new SimProperties(2000001L, "k", 10001L, "shop", "t", "http://x",
                 new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
                 new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
-                new SimProperties.Faults(0, 0, 0));
+                new SimProperties.Faults(0, 0, 0), new SimProperties.Review(Duration.ofMillis(1500), List.of()));
         faults = new PushFaults(props);
         assertThat(faults.apply(new PushFaults.Settings(300L, 2, 0L)).pushDuplicates()).isEqualTo(2);
         PushDispatcher pushes = dispatcher();
@@ -128,7 +128,7 @@ class PushDispatcherTest {
         SimProperties props = new SimProperties(2000001L, "k", 10001L, "shop", "t", "http://x",
                 new SimProperties.Push(Duration.ofSeconds(2), 3, Duration.ofMillis(10)),
                 new SimProperties.Datasource("jdbc:postgresql://localhost/shopee", "u", "p"),
-                new SimProperties.Faults(0, 1, 50));
+                new SimProperties.Faults(0, 1, 50), new SimProperties.Review(Duration.ofMillis(1500), List.of()));
         PushFaults f = new PushFaults(props);
         assertThat(f.snapshot()).isEqualTo(new PushFaults.Settings(0L, 1, 50L));
         assertThat(f.apply(new PushFaults.Settings(null, 99, null)).pushDuplicates()).isEqualTo(PushFaults.MAX_DUPLICATES);

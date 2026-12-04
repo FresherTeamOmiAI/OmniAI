@@ -3,6 +3,7 @@ package com.omniai.sim.shopee.api;
 import com.omniai.sim.shopee.SimProperties;
 import com.omniai.sim.shopee.common.ShopeeSign;
 import com.omniai.sim.shopee.push.PushDispatcher;
+import com.omniai.sim.shopee.review.ItemReviewer;
 import com.omniai.sim.shopee.store.ShopeeStore;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -59,7 +60,7 @@ public class OpenApiController {
     static final int DESCRIPTION_MAX = 3000;
     static final int IMAGE_MAX = 9;
     static final Set<String> ITEM_STATUS_INPUT = Set.of("NORMAL", "UNLIST");
-    /** Sàn khoá: shop không sửa / ẩn hiện được (T-54.1 duyệt ra BANNED). */
+    /** Sàn khoá: shop không ẩn hiện được. BANNED vẫn sửa được để gửi duyệt lại; SHOPEE_DELETE thì không (T-54.1). */
     static final Set<String> BANNED_STATUSES = Set.of("BANNED", "SHOPEE_DELETE");
     /** Địa chỉ lấy hàng mặc định của shop giả lập (get_shipping_parameter → ship_order pickup.address_id). */
     static final long PICKUP_ADDRESS_ID = 200_001L;
@@ -76,12 +77,15 @@ public class OpenApiController {
     private final ShopeeStore store;
     private final JsonMapper json;
     private final PushDispatcher pushes;
+    private final ItemReviewer reviewer;
 
-    public OpenApiController(SimProperties properties, ShopeeStore store, JsonMapper json, PushDispatcher pushes) {
+    public OpenApiController(SimProperties properties, ShopeeStore store, JsonMapper json, PushDispatcher pushes,
+                             ItemReviewer reviewer) {
         this.properties = properties;
         this.store = store;
         this.json = json;
         this.pushes = pushes;
+        this.reviewer = reviewer;
     }
 
     @PostMapping(value = PRICE_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -681,6 +685,7 @@ public class OpenApiController {
         }
         ShopeeStore.ItemContent content = itemContent(shopId, body, true);
         long itemId = store.createItem(shopId, content, status, price, stock);
+        reviewer.submit(itemId, 1);
         return ok(itemBody(store.itemDetail(shopId, itemId).orElseThrow()));
     }
 
@@ -707,11 +712,13 @@ public class OpenApiController {
             }
         }
         ShopeeStore.ItemDetail current = existingItem(shopId, itemId);
-        if (BANNED_STATUSES.contains(current.itemStatus())) {
+        if ("SHOPEE_DELETE".equals(current.itemStatus())) {
             throw new ShopeeCallException("product.error_item_status", "Item status " + current.itemStatus()
                     + " can not be updated.");
         }
-        store.updateItem(shopId, itemId, itemContent(shopId, body, false), null);
+        // Sửa (kể cả item BANNED, để shop sửa vi phạm) thì gửi duyệt lại (T-54.1).
+        int version = store.updateItem(shopId, itemId, itemContent(shopId, body, false)).orElseThrow();
+        reviewer.submit(itemId, version);
         return ok(itemBody(store.itemDetail(shopId, itemId).orElseThrow()));
     }
 
@@ -744,7 +751,7 @@ public class OpenApiController {
                 failure.add(Map.of("item_id", itemId, "failed_reason", reason));
                 continue;
             }
-            store.setItemStatus(shopId, itemId, unlist ? "UNLIST" : "NORMAL");
+            store.setListedStatus(shopId, itemId, unlist ? "UNLIST" : "NORMAL");
             success.add(Map.of("item_id", itemId, "unlist", unlist));
         }
         return productOk(Map.of("failure_list", failure, "success_list", success));
@@ -780,6 +787,27 @@ public class OpenApiController {
             store.itemDetail(shopId, itemId).ifPresent(item -> items.add(itemBody(item)));
         }
         return ok(Map.of("item_list", items));
+    }
+
+    /**
+     * Ép kết quả duyệt (không có trên Shopee, T-54.1): {@code {item_status: NORMAL|BANNED|SHOPEE_DELETE, reasons?[]}}.
+     * Phát push code 16 ngay, huỷ kết luận tự động đang chờ.
+     */
+    @PostMapping(value = "/api/simulator/shopee/items/{itemId}/review", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> forceReview(@PathVariable long itemId, @RequestBody JsonNode body) {
+        String status = requiredText(body, "item_status");
+        if (!Set.of("NORMAL", "BANNED", "SHOPEE_DELETE").contains(status)) {
+            throw new IllegalArgumentException("item_status phải là NORMAL, BANNED hoặc SHOPEE_DELETE");
+        }
+        List<String> reasons = new ArrayList<>();
+        body.path("reasons").forEach(r -> reasons.add(r.asString()));
+        ShopeeStore.ReviewResult result = reviewer.force(itemId, status, reasons)
+                .orElseThrow(() -> new IllegalArgumentException("Shopee chưa có item " + itemId));
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("item_id", result.itemId());
+        response.put("item_status", result.itemStatus());
+        response.put("item_status_details", json.readValue(result.itemStatusDetails(), List.class));
+        return response;
     }
 
     private ShopeeStore.ItemDetail existingItem(long shopId, long itemId) {
@@ -862,6 +890,8 @@ public class OpenApiController {
                 "image_url_list", item.imageIds().stream().map(this::imageUrl).toList()));
         body.put("weight", item.weight() == null ? "0" : item.weight().toPlainString());
         body.put("item_status", item.itemStatus());
+        // Không có trong get_item_base_info thật: lý do vi phạm lần duyệt gần nhất, để /ui và hub fallback đọc (T-54.1).
+        body.put("item_status_details", json.readValue(item.itemStatusDetails(), List.class));
         body.put("has_model", false);
         body.put("brand", Map.of("brand_id", 0, "original_brand_name", item.brandName() == null ? "" : item.brandName()));
         return body;
