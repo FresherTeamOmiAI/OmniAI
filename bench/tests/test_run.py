@@ -143,24 +143,28 @@ def test_tiktok_dataset_has_five_cases():
     assert {c["channel"] for c in cases} == {"TIKTOK"} and {c["transport"] for c in cases} == {"tiktok"}
 
 
-def test_shopee_push_reply_becomes_final_text(monkeypatch):
+def test_shopee_reply_from_simulator_becomes_final_text(monkeypatch):
     calls = []
 
     def sim_post(url, **kwargs):
-        calls.append(url)
-        return FakeResponse({"raw_body": "{\"code\":10}", "authorization": "abc"})
-
-    class Client:
-        def post(self, url, **kwargs):
-            calls.append(url)
-            return FakeResponse({"error": "", "final_text": "Dạ kem chống nắng kiềm dầu ạ"})
+        calls.append((url, kwargs["json"]))
+        return FakeResponse({"delivered_by_simulator": True, "reply_latency_ms": 1234,
+                             "reply": {"from_id": 10001, "content": {"text": "Dạ kem chống nắng kiềm dầu ạ"}}})
 
     monkeypatch.setattr(run.httpx, "post", sim_post)
-    reply, _ = run.send_shopee(Client(), "http://sim:8091/", {"id": "SHP-T", "text": "hi"}, FALLBACKS)
+    reply, latency = run.send_shopee(None, "http://sim:8091/", {"id": "SHP-T", "text": "hi"}, FALLBACKS)
 
-    assert calls == ["http://sim:8091/api/simulator/shopee/webchat", "/api/channels/shopee/push"]
+    assert calls[0][0] == "http://sim:8091/api/simulator/shopee/webchat"
+    assert calls[0][1]["deliver"] is True and calls[0][1]["wait_ms"] == run.SHOPEE_WAIT_MS
     assert reply["finalText"] == "Dạ kem chống nắng kiềm dầu ạ"
     assert reply["blocked"] is False
+    assert latency == 1234
+
+
+def test_shopee_without_reply_is_an_error(monkeypatch):
+    monkeypatch.setattr(run.httpx, "post", lambda url, **kwargs: FakeResponse({"reply": None}))
+    with pytest.raises(RuntimeError, match="shop không trả lời"):
+        run.send_shopee(None, "http://sim", {"id": "SHP-T", "text": "hi"}, FALLBACKS)
 
 
 def test_shopee_transport_only_for_shopee_channel():

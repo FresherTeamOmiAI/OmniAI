@@ -8,33 +8,44 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
+
 /**
  * Push code 10 của khách → luật Shopee → trả lời qua {@code v2.sellerchat.send_message} (T-21.6). Owner: ChienPX.
- * Gửi lỗi thì ném lỗi để push trả 500, simulator sẽ gửi lại push.
+ * Tin chat chạy nền sau khi push đã được trả 200 nên Shopee không gửi lại: {@code send_message} lỗi tạm thời (mạng,
+ * 5xx) thì tự thử lại {@value #SEND_ATTEMPTS} lần, cách 1 s, 2 s; vẫn lỗi thì ném ra để controller ghi log.
  */
 @Component
 public class ShopeePushProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(ShopeePushProcessor.class);
+    static final int SEND_ATTEMPTS = 3;
 
     private final ShopeeChatAdapter adapter = new ShopeeChatAdapter();
     private final MessageRouter router;
     private final ShopeeChatClient chat;
     private final ShopeeOrderConnector orders;
     private final ShopeeReviewConnector reviews;
+    private final Duration retryBackoff;
 
     @Autowired
     public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat, ShopeeOrderConnector orders,
                                ShopeeReviewConnector reviews) {
+        this(router, chat, orders, reviews, Duration.ofSeconds(1));
+    }
+
+    /** Test chỉ có chat, thử lại send_message không chờ. */
+    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat) {
+        this(router, chat, null, null, Duration.ZERO);
+    }
+
+    private ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat, ShopeeOrderConnector orders,
+                                ShopeeReviewConnector reviews, Duration retryBackoff) {
         this.router = router;
         this.chat = chat;
         this.orders = orders;
         this.reviews = reviews;
-    }
-
-    /** Test chỉ có chat. */
-    public ShopeePushProcessor(MessageRouter router, ShopeeChatClient chat) {
-        this(router, chat, null, null);
+        this.retryBackoff = retryBackoff;
     }
 
     /**
@@ -61,7 +72,27 @@ public class ShopeePushProcessor {
             return null;
         }
         long buyerId = push.path("data").path("content").path("from_id").asLong();
-        chat.sendText(buyerId, reply.finalText());
+        send(buyerId, reply.finalText());
         return reply.finalText();
+    }
+
+    private void send(long buyerId, String text) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                chat.sendText(buyerId, text);
+                return;
+            } catch (ShopeeApiClient.ShopeeApiException e) {
+                if (!e.retryable() || attempt >= SEND_ATTEMPTS) {
+                    throw e;
+                }
+                log.warn("Shopee: send_message lần {} lỗi ({}), thử lại", attempt, e.error());
+                try {
+                    Thread.sleep(retryBackoff.toMillis() * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 }
