@@ -53,5 +53,9 @@ def marketplace_rules(channel: str) -> str:
     if descriptions:
         text += " Luật của sàn: " + "; ".join(d[0].lower() + d[1:] for d in descriptions) + "."
     if words:
-        text += " Tuyệt đối không viết các từ: " + ", ".join(words) + "; không viết http hay www."
+        text += (
+            " Tuyệt đối không viết các từ: " + ", ".join(words) + "; không viết http hay www."
+            # T-45.5: khi từ chối, model hay lặp lại đúng chữ khách dùng ("không chia sẻ Zalo"), hub phải thay cả câu.
+            " Kể cả khi từ chối cũng không lặp lại các từ đó: chỉ nói shop hỗ trợ ngay trong khung chat này."
+        )
     return text + f" Câu trả lời dưới {max_length} ký tự."

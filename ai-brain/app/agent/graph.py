@@ -27,7 +27,8 @@ from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints
 from app.rules.channel_prompt import marketplace_rules
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.product_names import strip_unknown_products
-from app.rules.safety import safe_rows
+from app.rules.ingredients import RuleWarning
+from app.rules.safety import PREGNANCY_NOTE, safe_rows
 from app.rules.scope import scope_block
 from app.schemas import ChatRequest, ChatResponse, HistoryTurn
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
@@ -37,7 +38,10 @@ from app.tools.price_stock import answer_price_and_stock
 from app.tools.promotions import answer_promotions
 
 log = logging.getLogger(__name__)
-PREGNANCY_KEYWORDS = ("mang thai", "có bầu", "bầu bí", "cho con bú")
+# T-45.5: thêm "mẹ bầu", "bà bầu", "đang bầu"... trước đó "bà bầu dùng retinol được không" không bật luật mang thai.
+PREGNANCY_KEYWORDS = ("mang thai", "có thai", "có bầu", "bầu bí", "mẹ bầu", "bà bầu", "đang bầu", "mang bầu",
+                      "thai kỳ", "cho con bú")
+_NOT_PREGNANT = ("không mang thai", "không có thai", "không có bầu", "chưa có bầu", "không cho con bú")
 # Câu không có gợi ý: prompt chỉ nhận chừng này sản phẩm gần câu hỏi nhất, không phải cả catalog (US-43).
 PROMPT_PRODUCTS = 8
 
@@ -48,6 +52,7 @@ def system_prompt_for(
     profile: SkinProfile | None = None,
     ingredient_notes: list[str] | None = None,
     cards_shown: bool = False,
+    pregnant: bool = False,
 ) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do hệ thống của shop cung cấp. "
@@ -88,6 +93,12 @@ def system_prompt_for(
             + " Khách đã thấy cảnh báo đó, đừng chép lại nguyên văn. Hãy giải thích thêm ngắn gọn, dễ hiểu (2-3 câu)"
             " vì sao không nên dùng cùng buổi; không phủ nhận cảnh báo, không khuyên dùng chung cùng một buổi."
         )
+    if pregnant:
+        # T-45.5: LLM từng viết "rất an toàn cho phụ nữ mang thai" mà không nhắc hỏi bác sĩ.
+        base += (
+            " Khách đang mang thai hoặc cho con bú. Hệ thống đã bỏ sản phẩm có retinoid và tự nhắc khách hỏi bác sĩ."
+            " Không khẳng định sản phẩm nào an toàn cho bà bầu hay thai nhi."
+        )
     if request.channel_owned:
         return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
     # Luật sàn lấy từ shared/policies/<kênh>.yaml, cùng file hub dùng để chặn (T-21.7).
@@ -127,7 +138,10 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     # Hồ sơ đã lưu + điều khách vừa khai trong cuộc chat này (chưa lưu thì chỉ dùng trong phiên, UC-13).
     session = session_profile(history, request.text)
     profile = (stored or SkinProfile()).merged(session)
-    pregnant = bool(profile.pregnant) or any(k in request.text.lower() for k in PREGNANCY_KEYWORDS)
+    lowered = request.text.lower()
+    pregnant = bool(profile.pregnant) or (
+        any(k in lowered for k in PREGNANCY_KEYWORDS) and not any(k in lowered for k in _NOT_PREGNANT)
+    )
 
     started = time.perf_counter()
     loaded = load_search_rows()
@@ -175,7 +189,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         grounding = []
     elif tool == "get_price_and_stock":
         reply = answer_price_and_stock(
-            request.text, rows, channel=request.channel, owned=request.channel_owned
+            request.text, rows, channel=request.channel, owned=request.channel_owned, history=history
         )
         grounding = []
     else:
@@ -211,7 +225,12 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             reply = provider.generate(
                 request,
                 system_prompt_for(
-                    request, list(catalog.lines), profile, [w.message for w in warnings], cards_shown=bool(hits)
+                    request,
+                    list(catalog.lines),
+                    profile,
+                    [w.message for w in warnings],
+                    cards_shown=bool(hits),
+                    pregnant=pregnant,
                 ),
             )
             llm_ms = _ms_since(asked_at)
@@ -223,6 +242,9 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             if hits:
                 lines = suggestion_lines(hits, request.channel, request.channel_owned)
                 reply = "Gợi ý trong shop:\n" + "\n".join(lines) + "\n" + reply
+            if pregnant and not any(w.code.startswith("pregnancy:") for w in warnings):
+                # T-45.5 (UC-15): gợi ý cho người mang thai luôn kèm lời nhắc hỏi bác sĩ, không để LLM quyết.
+                warnings.append(RuleWarning("pregnancy:note", PREGNANCY_NOTE))
     if attach_cards:
         reply = ensure_product_cards(reply, rows, request.channel, request.channel_owned)
     if warnings:

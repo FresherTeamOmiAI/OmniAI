@@ -87,8 +87,17 @@ def answer_price_and_stock(
     channel: str,
     owned: bool,
     client: httpx.Client | None = None,
+    history: list | None = None,
 ) -> str:
     sku = resolve_sku(question, rows)
+    if sku is None:
+        # T-45.5: "còn hàng không" ngay sau khi khách hỏi giá 1 sản phẩm. Chỉ lấy từ câu của khách (mới nhất trước),
+        # không đoán từ câu bot vì câu bot thường liệt kê nhiều sản phẩm.
+        for turn in reversed(history or []):
+            if turn.role == "user":
+                sku = resolve_sku(turn.content, rows)
+                if sku is not None:
+                    break
     if sku is None:
         return ASK_WHICH
     try:
