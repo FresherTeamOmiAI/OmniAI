@@ -358,6 +358,19 @@ public class ShopeeStore {
                 """, (rs, row) -> messageRow(rs), conversationKey(conversationId), limit, offset);
     }
 
+    /** Tin đầu tiên shop gửi trong hội thoại sau tin {@code afterMessageId} (T-21.6: bench chờ câu trả lời). */
+    public Optional<StoredMessage> shopReplyAfter(String conversationId, String afterMessageId, long shopId) {
+        return jdbc.query("""
+                SELECT message_id, conversation_id, from_id, from_user_name, to_id, to_user_name,
+                       message_type, content, created_timestamp, status
+                FROM tbl_shopee_message
+                WHERE conversation_id = ? AND message_id > ? AND from_id = ?
+                ORDER BY message_id
+                LIMIT 1
+                """, (rs, row) -> messageRow(rs), conversationKey(conversationId), Long.parseLong(afterMessageId),
+                shopId).stream().findFirst();
+    }
+
     public int messageCount(String conversationId) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM tbl_shopee_message WHERE conversation_id = ?",

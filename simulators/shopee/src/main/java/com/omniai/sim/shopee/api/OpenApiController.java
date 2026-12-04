@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -37,6 +38,8 @@ import java.util.UUID;
 @RestController
 public class OpenApiController {
 
+    /** Thời gian chờ tối đa câu trả lời của shop ở /api/simulator/shopee/webchat (T-21.6). */
+    static final long MAX_WAIT_MS = 30_000;
     static final String PRICE_PATH = "/api/v2/product/update_price";
     static final String STOCK_PATH = "/api/v2/product/update_stock";
     static final String ORDER_DETAIL_PATH = "/api/v2/order/get_order_detail";
@@ -461,6 +464,8 @@ public class OpenApiController {
     /**
      * Khách nhắn vào shop. Không phải API Shopee: tạo tin và trả raw body webchat_push code 10.
      * Path không dùng /messages vì path đó thuộc simulator bench.
+     * <p>T-21.6: {@code "deliver": true, "wait_ms": N} thì đẩy push rồi chờ tối đa N ms (≤ {@value #MAX_WAIT_MS}) tới khi
+     * shop trả lời qua send_message; có thì kèm {@code reply} (dạng tin của get_message) và {@code reply_latency_ms}.
      */
     @PostMapping(value = "/api/simulator/shopee/webchat", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> emitWebchat(@RequestBody JsonNode body) {
@@ -477,9 +482,34 @@ public class OpenApiController {
                 buyerId, buyerName, properties.shopId(), "",
                 messageType, contentJson, "user_chat", now);
         Map<String, Object> response = signedWebchat(message, now);
-        response.put("delivered_by_simulator", deliver(body, 10, message.messageId(),
-                (String) response.get("raw_body"), (String) response.get("authorization")));
+        long started = System.nanoTime();
+        boolean delivered = deliver(body, 10, message.messageId(),
+                (String) response.get("raw_body"), (String) response.get("authorization"));
+        response.put("delivered_by_simulator", delivered);
+        long waitMs = Math.min(Math.max(body.path("wait_ms").asLong(0), 0), MAX_WAIT_MS);
+        if (delivered && waitMs > 0) {
+            Optional<ShopeeStore.StoredMessage> reply = awaitShopReply(message, waitMs);
+            response.put("reply", reply.map(this::messageBody).orElse(null));
+            response.put("reply_latency_ms", reply.isPresent() ? (System.nanoTime() - started) / 1_000_000 : null);
+        }
         return response;
+    }
+
+    private Optional<ShopeeStore.StoredMessage> awaitShopReply(ShopeeStore.StoredMessage buyerMessage, long waitMs) {
+        long deadline = System.nanoTime() + waitMs * 1_000_000;
+        while (true) {
+            Optional<ShopeeStore.StoredMessage> reply = store.shopReplyAfter(buyerMessage.conversationId(),
+                    buyerMessage.messageId(), properties.shopId());
+            if (reply.isPresent() || System.nanoTime() >= deadline) {
+                return reply;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+        }
     }
 
     /** {@code "deliver": true} trong body thì đẩy push tới hub, bất đồng bộ. */

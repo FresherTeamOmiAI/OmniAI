@@ -1,6 +1,6 @@
 # Tổng quan hệ thống
 
-> Cập nhật: 2026-12-04 · Maven wrapper ở gốc repo, script `.bat` dùng `mvnw.cmd`; 2026-12-04 · T-46.4 link hướng dẫn admin `docs/guides/admin/`; 2026-12-03 · T-29.1 Redis cho chống trùng, biến `REDIS_HOST`, `IDEMPOTENCY_STORE`; T-29.2, T-54.2 biến `SIM_FAULT_*`, `SIM_AUDIT_DELAY`, `SIM_POLICY_DIR` của simulator; 2026-12-03 · T-37.2 thêm `shared/identity/`, `tools/identity/`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
+> Cập nhật: 2026-12-04 · T-21.6 push Shopee trả 200 ngay, xử lý nền; 2026-12-04 · Maven wrapper ở gốc repo, script `.bat` dùng `mvnw.cmd`; 2026-12-04 · T-46.4 link hướng dẫn admin `docs/guides/admin/`; 2026-12-03 · T-29.1 Redis cho chống trùng, biến `REDIS_HOST`, `IDEMPOTENCY_STORE`; T-29.2, T-54.2 biến `SIM_FAULT_*`, `SIM_AUDIT_DELAY`, `SIM_POLICY_DIR` của simulator; 2026-12-03 · T-37.2 thêm `shared/identity/`, `tools/identity/`; 2026-11-18 · T-19.3 biến `INTERNAL_API_TOKEN`; T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`); 2026-11-18 · bonus: simulator TikTok có trang `/ui`; 2026-11-18 · T-43.4 biến `CATALOG_CACHE_TTL_SECONDS` của ai-brain; profile `supabase` không ghi đè mật khẩu `chatbot_reader` (decisions #45); T-49.1 biến `SYNC_ENABLED`; 2026-11-13 · profile `supabase` cho Postgres trên Supabase (decisions #33); trước đó 2026-11-11 · commit 0f3d600
 > Nguồn: `README.md`, `docker-compose.yml`, `.env.example`, `simulators/tiktok-shop/src/main/resources/application.yml`, `simulators/shopee/src/main/resources/application.yml`, `backend/src/main/resources/application.yml`, `web/vite.config.ts`, `tools/systembat/`
 
 ## Mục tiêu
@@ -20,8 +20,8 @@ Bench gọi /api/simulator và chấm lại finalText bằng chính bộ YAML đ
 TikTok Shop (US-25): simulator :8090 --webhook ký--> /api/channels/tiktok/webhook (trả 200 ngay)
   -> hàng đợi -> TiktokChatAdapter -> MessageRouter -> Send Message (ký, token từ channel_credential) -> simulator
 
-Shopee (US-21): simulator :8091 --push code 10 ký--> /api/channels/shopee/push (xử lý đồng bộ, body trả final_text)
-  -> ShopeeChatAdapter -> MessageRouter -> v2.sellerchat.send_message (ký) -> simulator
+Shopee (US-21): simulator :8091 --push code 10 ký--> /api/channels/shopee/push (trả 200 ngay)
+  -> hàng đợi -> ShopeeChatAdapter -> MessageRouter -> v2.sellerchat.send_message (ký) -> simulator
 
 Dữ liệu 2 chiều hub <-> sàn (trụ E, chưa có code, bảng US ở backend.md):
   ĐI  hub -> sàn : sản phẩm, giá theo kênh, tồn kho, khuyến mãi, trạng thái xử lý đơn

@@ -277,6 +277,36 @@ class OpenApiTest {
 
     /** T-53.3: shop xác nhận giao = get_shipping_parameter rồi ship_order kiểu pickup; READY_TO_SHIP → PROCESSED. */
     @Test
+    void webchatWaitsForShopReplyWhenAsked() throws Exception {
+        // T-21.6: bench gửi tin kèm deliver + wait_ms, simulator chờ shop trả lời qua send_message.
+        long buyerId = 7_770_001L;
+        Thread shop = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException e) {
+                return;
+            }
+            store.appendMessage(shopee.shopId(), buyerId, "", false, shopee.shopId(), "", buyerId, "bench",
+                    "text", "{\"text\":\"Dạ còn hàng ạ\"}", "normal", Instant.now().getEpochSecond());
+        });
+        shop.start();
+        mvc.perform(post("/api/simulator/shopee/webchat").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"from_id":%d,"from_user_name":"bench","text":"Còn hàng không?","deliver":true,"wait_ms":5000}
+                        """.formatted(buyerId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply.from_id").value(shopee.shopId()))
+                .andExpect(jsonPath("$.reply.content.text").value("Dạ còn hàng ạ"))
+                .andExpect(jsonPath("$.reply_latency_ms").isNumber());
+        shop.join();
+
+        // Không ai trả lời: chờ hết wait_ms rồi trả reply null.
+        mvc.perform(post("/api/simulator/shopee/webchat").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"from_id":7770002,"from_user_name":"bench","text":"Alo","deliver":true,"wait_ms":300}
+                        """))
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void shipOrderMovesReadyToShipToProcessedAndPushesStatus() throws Exception {
         String orderSn = emitOrder();
         MvcResult parameter = mvc.perform(signed(get(OpenApiController.SHIPPING_PARAMETER_PATH).param("order_sn", orderSn),
