@@ -29,9 +29,30 @@ public class ShopeeStore {
     private static final String ALL_TABLES = """
             tbl_shopee_comment, tbl_shopee_webchat_push, tbl_shopee_message, tbl_shopee_conversation,
             tbl_shopee_push, tbl_shopee_order_item, tbl_shopee_order,
-            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item""";
+            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item, tbl_shopee_image, tbl_shopee_violation_push,
+            tbl_shopee_discount_item, tbl_shopee_discount, tbl_shopee_voucher""";
 
     public record Item(long itemId, Long originalPrice, Long stock) {
+    }
+
+    /** Ảnh đã upload (upload_image, T-49.2). */
+    public record Image(String imageId, String contentType, byte[] data) {
+    }
+
+    /** Nội dung sản phẩm của add_item / update_item (T-49.2). Null = không đổi (update_item). */
+    public record ItemContent(String itemSku, String itemName, String description, Long categoryId, String brandName,
+                              java.math.BigDecimal weight, List<String> imageIds) {
+    }
+
+    /** Chi tiết item cho get_item_base_info. */
+    public record ItemDetail(long itemId, String itemSku, String itemName, String itemStatus, String description,
+                             Long categoryId, String brandName, java.math.BigDecimal weight, List<String> imageIds,
+                             Long originalPrice, Long stock, long createTime, long updateTime, String listedStatus,
+                             int reviewVersion, String itemStatusDetails) {
+    }
+
+    /** Kết luận duyệt đã ghi (T-54.1). */
+    public record ReviewResult(long itemId, String itemStatus, String itemStatusDetails, long updateTime) {
     }
 
     /** Một item cho trang /ui: giá và tồn của model 0 (sản phẩm không biến thể, kho mặc định). */
@@ -442,9 +463,298 @@ public class ShopeeStore {
                 rs.getInt("messages")));
     }
 
+    public void saveImage(long shopId, String imageId, String contentType, byte[] data) {
+        jdbc.update("INSERT INTO tbl_shopee_image (image_id, shop_id, content_type, data, create_time) VALUES (?, ?, ?, ?, ?)",
+                imageId, shopId, contentType, data, Instant.now().getEpochSecond());
+    }
+
+    public Optional<Image> image(String imageId) {
+        return jdbc.query("SELECT image_id, content_type, data FROM tbl_shopee_image WHERE image_id = ?",
+                (rs, row) -> new Image(rs.getString("image_id"), rs.getString("content_type"), rs.getBytes("data")),
+                imageId).stream().findFirst();
+    }
+
+    /** Ảnh nào trong danh sách chưa upload (hoặc của shop khác). */
+    public List<String> missingImages(long shopId, List<String> imageIds) {
+        List<String> found = jdbc.queryForList("SELECT image_id FROM tbl_shopee_image WHERE shop_id = ? AND image_id = ANY (?)",
+                String.class, shopId, imageIds.toArray(String[]::new));
+        return imageIds.stream().filter(id -> !found.contains(id)).toList();
+    }
+
+    /**
+     * add_item: cấp item_id mới, ghi nội dung + giá + tồn model 0 (kho mặc định) trong 1 transaction. Item vào
+     * {@code REVIEWING} (lần duyệt 1, T-54.1); {@code listedStatus} là trạng thái shop muốn sau khi duyệt đạt.
+     */
+    public long createItem(long shopId, ItemContent content, String listedStatus, long originalPrice, long stock) {
+        long now = Instant.now().getEpochSecond();
+        Long id = transactions.execute(status -> {
+            long itemId = jdbc.queryForObject("SELECT nextval('tbl_shopee_item_id_seq')", Long.class);
+            jdbc.update("""
+                    INSERT INTO tbl_shopee_item (item_id, shop_id, item_sku, item_name, item_status, listed_status,
+                        review_version, description, category_id, brand_name, weight, image_id_list, create_time,
+                        update_time)
+                    VALUES (?, ?, ?, ?, 'REVIEWING', ?, 1, ?, ?, ?, ?, ?, ?, ?)
+                    """, itemId, shopId, content.itemSku(), content.itemName(), listedStatus, content.description(),
+                    content.categoryId(), content.brandName(), content.weight(), String.join(",", content.imageIds()),
+                    now, now);
+            jdbc.update("INSERT INTO tbl_shopee_price_list (item_id, model_id, original_price) VALUES (?, 0, ?)",
+                    itemId, originalPrice);
+            jdbc.update("INSERT INTO tbl_shopee_seller_stock (item_id, model_id, location_id, stock) VALUES (?, 0, '-', ?)",
+                    itemId, stock);
+            return itemId;
+        });
+        return id == null ? 0 : id;
+    }
+
+    /**
+     * update_item: chỉ ghi field khác null, item vào {@code REVIEWING} với lần duyệt mới (T-54.1), xoá lý do cũ.
+     * @return số lần duyệt mới, rỗng nếu item không có.
+     */
+    public Optional<Integer> updateItem(long shopId, long itemId, ItemContent content) {
+        long now = Instant.now().getEpochSecond();
+        return jdbc.queryForList("""
+                UPDATE tbl_shopee_item SET
+                    item_sku = COALESCE(?, item_sku),
+                    item_name = COALESCE(?, item_name),
+                    description = COALESCE(?, description),
+                    category_id = COALESCE(?, category_id),
+                    brand_name = COALESCE(?, brand_name),
+                    weight = COALESCE(?, weight),
+                    image_id_list = COALESCE(?, image_id_list),
+                    item_status = 'REVIEWING',
+                    item_status_details = '[]',
+                    review_version = review_version + 1,
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                RETURNING review_version
+                """, Integer.class, content.itemSku(), content.itemName(), content.description(), content.categoryId(),
+                content.brandName(), content.weight(),
+                content.imageIds() == null ? null : String.join(",", content.imageIds()), now,
+                itemId, shopId).stream().findFirst();
+    }
+
+    /**
+     * unlist_item: ghi trạng thái shop muốn; item đang bán / đang ẩn thì đổi ngay, đang duyệt thì áp dụng khi duyệt đạt.
+     */
+    public boolean setListedStatus(long shopId, long itemId, String listedStatus) {
+        return jdbc.update("""
+                UPDATE tbl_shopee_item SET listed_status = ?,
+                    item_status = CASE WHEN item_status IN ('NORMAL', 'UNLIST') THEN ? ELSE item_status END,
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                """, listedStatus, listedStatus, Instant.now().getEpochSecond(), itemId, shopId) == 1;
+    }
+
+    /**
+     * Ghi kết luận duyệt nếu còn đúng lần duyệt {@code version} (sửa đè thì kết luận cũ bị bỏ). Đạt
+     * ({@code approved}) thì item về {@code listed_status}, không thì {@code BANNED} kèm lý do.
+     */
+    public Optional<ReviewResult> concludeReview(long itemId, int version, boolean approved, String detailsJson) {
+        return jdbc.query("""
+                UPDATE tbl_shopee_item SET
+                    item_status = CASE WHEN ? THEN listed_status ELSE 'BANNED' END,
+                    item_status_details = ?,
+                    update_time = ?
+                WHERE item_id = ? AND review_version = ? AND item_status = 'REVIEWING'
+                RETURNING item_id, item_status, item_status_details, update_time
+                """, (rs, row) -> new ReviewResult(rs.getLong("item_id"), rs.getString("item_status"),
+                rs.getString("item_status_details"), rs.getLong("update_time")),
+                approved, detailsJson, Instant.now().getEpochSecond(), itemId, version).stream().findFirst();
+    }
+
+    /** Ép kết quả duyệt (control API): tăng lần duyệt để huỷ kết luận đang chờ. */
+    public Optional<ReviewResult> forceReview(long shopId, long itemId, String itemStatus, String detailsJson) {
+        return jdbc.query("""
+                UPDATE tbl_shopee_item SET
+                    item_status = CASE WHEN ? = 'NORMAL' THEN listed_status ELSE ? END,
+                    item_status_details = ?,
+                    review_version = review_version + 1,
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                RETURNING item_id, item_status, item_status_details, update_time
+                """, (rs, row) -> new ReviewResult(rs.getLong("item_id"), rs.getString("item_status"),
+                rs.getString("item_status_details"), rs.getLong("update_time")),
+                itemStatus, itemStatus, detailsJson, Instant.now().getEpochSecond(), itemId, shopId).stream().findFirst();
+    }
+
+    public void saveViolationPush(long itemId, String itemStatus, String rawBody, String authorization) {
+        jdbc.update("""
+                INSERT INTO tbl_shopee_violation_push (item_id, item_status, raw_body, "authorization", create_time)
+                VALUES (?, ?, ?, ?, ?)
+                """, itemId, itemStatus, rawBody, authorization, Instant.now().getEpochSecond());
+    }
+
+    /** unlist_item và (T-54.1) kết quả duyệt. @return false nếu item không có. */
+    public boolean setItemStatus(long shopId, long itemId, String itemStatus) {
+        return jdbc.update("UPDATE tbl_shopee_item SET item_status = ?, update_time = ? WHERE item_id = ? AND shop_id = ?",
+                itemStatus, Instant.now().getEpochSecond(), itemId, shopId) == 1;
+    }
+
+    public Optional<ItemDetail> itemDetail(long shopId, long itemId) {
+        return jdbc.query("""
+                SELECT i.*, p.original_price, s.stock
+                FROM tbl_shopee_item i
+                LEFT JOIN tbl_shopee_price_list p ON p.item_id = i.item_id AND p.model_id = 0
+                LEFT JOIN tbl_shopee_seller_stock s
+                    ON s.item_id = i.item_id AND s.model_id = 0 AND s.location_id = '-'
+                WHERE i.item_id = ? AND i.shop_id = ?
+                """, (rs, row) -> new ItemDetail(rs.getLong("item_id"), rs.getString("item_sku"),
+                rs.getString("item_name"), rs.getString("item_status"), rs.getString("description"),
+                rs.getObject("category_id") == null ? null : rs.getLong("category_id"), rs.getString("brand_name"),
+                rs.getBigDecimal("weight"),
+                rs.getString("image_id_list").isEmpty() ? List.of() : List.of(rs.getString("image_id_list").split(",")),
+                rs.getObject("original_price") == null ? null : rs.getLong("original_price"),
+                rs.getObject("stock") == null ? null : rs.getLong("stock"),
+                rs.getLong("create_time"), rs.getLong("update_time"), rs.getString("listed_status"),
+                rs.getInt("review_version"), rs.getString("item_status_details")), itemId, shopId).stream().findFirst();
+    }
+
+    // ---------- Khuyến mãi (T-52.2) ----------
+
+    /** Voucher của shop. {@code status(now)}: upcoming / ongoing / expired (ended = kết thúc sớm). */
+    public record Voucher(long voucherId, String voucherName, String voucherCode, int voucherType, int rewardType,
+                          long discountAmount, long minBasketPrice, int usageQuantity, long startTime, long endTime,
+                          boolean ended) {
+        public String status(long now) {
+            return ended || now >= endTime ? "expired" : now >= startTime ? "ongoing" : "upcoming";
+        }
+    }
+
+    public record Discount(long discountId, String discountName, long startTime, long endTime, boolean ended) {
+        public String status(long now) {
+            return ended || now >= endTime ? "expired" : now >= startTime ? "ongoing" : "upcoming";
+        }
+    }
+
+    public record DiscountItem(long itemId, String itemName, Long originalPrice, long promotionPrice, int purchaseLimit) {
+    }
+
+    public long createVoucher(long shopId, Voucher v) {
+        long now = Instant.now().getEpochSecond();
+        return jdbc.queryForObject("""
+                INSERT INTO tbl_shopee_voucher (shop_id, voucher_name, voucher_code, voucher_type, reward_type,
+                    discount_amount, min_basket_price, usage_quantity, start_time, end_time, create_time, update_time)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING voucher_id
+                """, Long.class, shopId, v.voucherName(), v.voucherCode(), v.voucherType(), v.rewardType(),
+                v.discountAmount(), v.minBasketPrice(), v.usageQuantity(), v.startTime(), v.endTime(), now, now);
+    }
+
+    public void saveVoucher(long shopId, Voucher v) {
+        jdbc.update("""
+                UPDATE tbl_shopee_voucher SET voucher_name = ?, voucher_code = ?, discount_amount = ?,
+                    min_basket_price = ?, usage_quantity = ?, start_time = ?, end_time = ?, ended = ?, update_time = ?
+                WHERE voucher_id = ? AND shop_id = ?
+                """, v.voucherName(), v.voucherCode(), v.discountAmount(), v.minBasketPrice(), v.usageQuantity(),
+                v.startTime(), v.endTime(), v.ended(), Instant.now().getEpochSecond(), v.voucherId(), shopId);
+    }
+
+    public void deleteVoucher(long shopId, long voucherId) {
+        jdbc.update("UPDATE tbl_shopee_voucher SET deleted = true, update_time = ? WHERE voucher_id = ? AND shop_id = ?",
+                Instant.now().getEpochSecond(), voucherId, shopId);
+    }
+
+    public Optional<Voucher> voucher(long shopId, long voucherId) {
+        return jdbc.query("SELECT * FROM tbl_shopee_voucher WHERE voucher_id = ? AND shop_id = ? AND NOT deleted",
+                (rs, row) -> voucherRow(rs), voucherId, shopId).stream().findFirst();
+    }
+
+    /** Mã đang dùng (chưa xoá, chưa hết hạn) bởi voucher khác. */
+    public boolean voucherCodeTaken(long shopId, String code, long exceptId, long now) {
+        Integer n = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM tbl_shopee_voucher
+                WHERE shop_id = ? AND voucher_code = ? AND voucher_id <> ? AND NOT deleted AND NOT ended AND end_time > ?
+                """, Integer.class, shopId, code, exceptId, now);
+        return n != null && n > 0;
+    }
+
+    public List<Voucher> vouchers(long shopId) {
+        return jdbc.query("SELECT * FROM tbl_shopee_voucher WHERE shop_id = ? AND NOT deleted ORDER BY voucher_id DESC",
+                (rs, row) -> voucherRow(rs), shopId);
+    }
+
+    private static Voucher voucherRow(ResultSet rs) throws SQLException {
+        return new Voucher(rs.getLong("voucher_id"), rs.getString("voucher_name"), rs.getString("voucher_code"),
+                rs.getInt("voucher_type"), rs.getInt("reward_type"), rs.getLong("discount_amount"),
+                rs.getLong("min_basket_price"), rs.getInt("usage_quantity"), rs.getLong("start_time"),
+                rs.getLong("end_time"), rs.getBoolean("ended"));
+    }
+
+    public long createDiscount(long shopId, String name, long startTime, long endTime) {
+        long now = Instant.now().getEpochSecond();
+        return jdbc.queryForObject("""
+                INSERT INTO tbl_shopee_discount (shop_id, discount_name, start_time, end_time, create_time, update_time)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING discount_id
+                """, Long.class, shopId, name, startTime, endTime, now, now);
+    }
+
+    public void saveDiscount(long shopId, Discount d) {
+        jdbc.update("""
+                UPDATE tbl_shopee_discount SET discount_name = ?, start_time = ?, end_time = ?, ended = ?, update_time = ?
+                WHERE discount_id = ? AND shop_id = ?
+                """, d.discountName(), d.startTime(), d.endTime(), d.ended(), Instant.now().getEpochSecond(),
+                d.discountId(), shopId);
+    }
+
+    public void deleteDiscount(long shopId, long discountId) {
+        jdbc.update("UPDATE tbl_shopee_discount SET deleted = true, update_time = ? WHERE discount_id = ? AND shop_id = ?",
+                Instant.now().getEpochSecond(), discountId, shopId);
+    }
+
+    public Optional<Discount> discount(long shopId, long discountId) {
+        return jdbc.query("SELECT * FROM tbl_shopee_discount WHERE discount_id = ? AND shop_id = ? AND NOT deleted",
+                (rs, row) -> discountRow(rs), discountId, shopId).stream().findFirst();
+    }
+
+    public List<Discount> discounts(long shopId) {
+        return jdbc.query("SELECT * FROM tbl_shopee_discount WHERE shop_id = ? AND NOT deleted ORDER BY discount_id DESC",
+                (rs, row) -> discountRow(rs), shopId);
+    }
+
+    private static Discount discountRow(ResultSet rs) throws SQLException {
+        return new Discount(rs.getLong("discount_id"), rs.getString("discount_name"), rs.getLong("start_time"),
+                rs.getLong("end_time"), rs.getBoolean("ended"));
+    }
+
+    /** Ghi (thêm hoặc sửa) 1 item của discount. */
+    public void saveDiscountItem(long discountId, long itemId, long promotionPrice, int purchaseLimit) {
+        jdbc.update("""
+                INSERT INTO tbl_shopee_discount_item (discount_id, item_id, item_promotion_price, purchase_limit)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (discount_id, item_id) DO UPDATE SET item_promotion_price = EXCLUDED.item_promotion_price,
+                    purchase_limit = EXCLUDED.purchase_limit
+                """, discountId, itemId, promotionPrice, purchaseLimit);
+    }
+
+    public boolean deleteDiscountItem(long discountId, long itemId) {
+        return jdbc.update("DELETE FROM tbl_shopee_discount_item WHERE discount_id = ? AND item_id = ?",
+                discountId, itemId) == 1;
+    }
+
+    public List<DiscountItem> discountItems(long discountId) {
+        return jdbc.query("""
+                SELECT d.item_id, i.item_name, p.original_price, d.item_promotion_price, d.purchase_limit
+                FROM tbl_shopee_discount_item d
+                LEFT JOIN tbl_shopee_item i ON i.item_id = d.item_id
+                LEFT JOIN tbl_shopee_price_list p ON p.item_id = d.item_id AND p.model_id = 0
+                WHERE d.discount_id = ? ORDER BY d.item_id
+                """, (rs, row) -> new DiscountItem(rs.getLong("item_id"), rs.getString("item_name"),
+                rs.getObject("original_price") == null ? null : rs.getLong("original_price"),
+                rs.getLong("item_promotion_price"), rs.getInt("purchase_limit")), discountId);
+    }
+
+    /** Discount khác (chưa xoá, chưa kết thúc, giao thời gian) đang chứa item: Shopee không cho 1 item ở 2 discount. */
+    public Optional<Long> overlappingDiscount(long itemId, long exceptDiscountId, long startTime, long endTime, long now) {
+        return jdbc.queryForList("""
+                SELECT d.discount_id FROM tbl_shopee_discount_item di JOIN tbl_shopee_discount d USING (discount_id)
+                WHERE di.item_id = ? AND d.discount_id <> ? AND NOT d.deleted AND NOT d.ended AND d.end_time > ?
+                  AND d.start_time < ? AND d.end_time > ?
+                """, Long.class, itemId, exceptDiscountId, now, endTime, startTime).stream().findFirst();
+    }
+
     /** Xóa toàn bộ dữ liệu simulator (POST /sim/reset). Giữ lịch sử Flyway. */
     public void reset() {
         jdbc.execute("TRUNCATE TABLE " + ALL_TABLES + " RESTART IDENTITY CASCADE");
+        jdbc.execute("ALTER SEQUENCE tbl_shopee_item_id_seq RESTART");
     }
 
     /** Cho test đọc thẳng bảng. */

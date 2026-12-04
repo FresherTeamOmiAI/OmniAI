@@ -58,8 +58,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)
+// Tắt connector Shopee (T-52.2) để giữ ca "kênh không có connector → UNSUPPORTED"; connector Shopee có test riêng.
 @TestPropertySource(properties = {"omniai.sync.enabled=false", "omniai.sync.retry-backoff=1ms",
-        "omniai.images.base-url=https://test.supabase.co/"})
+        "omniai.images.base-url=https://test.supabase.co/", "omniai.channels.shopee.sync-enabled=false"})
 class PromotionSyncIT {
 
     private static final RequestPostProcessor ADMIN = httpBasic("admin", "admin");

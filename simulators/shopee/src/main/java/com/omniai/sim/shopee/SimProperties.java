@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
+import java.util.List;
 
 /** Cấu hình `sim.*` trong application.yml. Khóa test, không phải khóa sàn thật. */
 @ConfigurationProperties(prefix = "sim")
@@ -16,7 +17,15 @@ public record SimProperties(
         @DefaultValue("http://127.0.0.1:8080/api/channels/shopee/push") String pushCallbackUrl,
         @DefaultValue Push push,
         @DefaultValue Datasource datasource,
-        @DefaultValue Faults faults) {
+        @DefaultValue Faults faults,
+        @DefaultValue Review review) {
+
+    /**
+     * Tự duyệt item sau add_item / update_item (US-54, T-54.1): chờ {@code delay} rồi kiểm theo {@code policyFiles}
+     * (YAML luật kênh dùng chung với hub). Không đọc được file nào thì dùng luật dựng sẵn.
+     */
+    public record Review(@DefaultValue("1500ms") Duration delay, List<String> policyFiles) {
+    }
 
     /**
      * Lỗi bật sẵn khi đẩy push (US-29, T-29.2). {@code pushDuplicates}: số bản gửi thêm (0..5), gửi song song;
