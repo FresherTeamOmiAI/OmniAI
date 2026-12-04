@@ -29,9 +29,24 @@ public class ShopeeStore {
     private static final String ALL_TABLES = """
             tbl_shopee_comment, tbl_shopee_webchat_push, tbl_shopee_message, tbl_shopee_conversation,
             tbl_shopee_push, tbl_shopee_order_item, tbl_shopee_order,
-            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item""";
+            tbl_shopee_seller_stock, tbl_shopee_price_list, tbl_shopee_item, tbl_shopee_image""";
 
     public record Item(long itemId, Long originalPrice, Long stock) {
+    }
+
+    /** Ảnh đã upload (upload_image, T-49.2). */
+    public record Image(String imageId, String contentType, byte[] data) {
+    }
+
+    /** Nội dung sản phẩm của add_item / update_item (T-49.2). Null = không đổi (update_item). */
+    public record ItemContent(String itemSku, String itemName, String description, Long categoryId, String brandName,
+                              java.math.BigDecimal weight, List<String> imageIds) {
+    }
+
+    /** Chi tiết item cho get_item_base_info. */
+    public record ItemDetail(long itemId, String itemSku, String itemName, String itemStatus, String description,
+                             Long categoryId, String brandName, java.math.BigDecimal weight, List<String> imageIds,
+                             Long originalPrice, Long stock, long createTime, long updateTime) {
     }
 
     /** Một item cho trang /ui: giá và tồn của model 0 (sản phẩm không biến thể, kho mặc định). */
@@ -431,9 +446,94 @@ public class ShopeeStore {
                 rs.getInt("messages")));
     }
 
+    public void saveImage(long shopId, String imageId, String contentType, byte[] data) {
+        jdbc.update("INSERT INTO tbl_shopee_image (image_id, shop_id, content_type, data, create_time) VALUES (?, ?, ?, ?, ?)",
+                imageId, shopId, contentType, data, Instant.now().getEpochSecond());
+    }
+
+    public Optional<Image> image(String imageId) {
+        return jdbc.query("SELECT image_id, content_type, data FROM tbl_shopee_image WHERE image_id = ?",
+                (rs, row) -> new Image(rs.getString("image_id"), rs.getString("content_type"), rs.getBytes("data")),
+                imageId).stream().findFirst();
+    }
+
+    /** Ảnh nào trong danh sách chưa upload (hoặc của shop khác). */
+    public List<String> missingImages(long shopId, List<String> imageIds) {
+        List<String> found = jdbc.queryForList("SELECT image_id FROM tbl_shopee_image WHERE shop_id = ? AND image_id = ANY (?)",
+                String.class, shopId, imageIds.toArray(String[]::new));
+        return imageIds.stream().filter(id -> !found.contains(id)).toList();
+    }
+
+    /** add_item: cấp item_id mới, ghi nội dung + giá + tồn model 0 (kho mặc định) trong 1 transaction. */
+    public long createItem(long shopId, ItemContent content, String itemStatus, long originalPrice, long stock) {
+        long now = Instant.now().getEpochSecond();
+        Long id = transactions.execute(status -> {
+            long itemId = jdbc.queryForObject("SELECT nextval('tbl_shopee_item_id_seq')", Long.class);
+            jdbc.update("""
+                    INSERT INTO tbl_shopee_item (item_id, shop_id, item_sku, item_name, item_status, description,
+                        category_id, brand_name, weight, image_id_list, create_time, update_time)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, itemId, shopId, content.itemSku(), content.itemName(), itemStatus, content.description(),
+                    content.categoryId(), content.brandName(), content.weight(), String.join(",", content.imageIds()),
+                    now, now);
+            jdbc.update("INSERT INTO tbl_shopee_price_list (item_id, model_id, original_price) VALUES (?, 0, ?)",
+                    itemId, originalPrice);
+            jdbc.update("INSERT INTO tbl_shopee_seller_stock (item_id, model_id, location_id, stock) VALUES (?, 0, '-', ?)",
+                    itemId, stock);
+            return itemId;
+        });
+        return id == null ? 0 : id;
+    }
+
+    /** update_item: chỉ ghi field khác null. @return false nếu item không có. */
+    public boolean updateItem(long shopId, long itemId, ItemContent content, String itemStatus) {
+        long now = Instant.now().getEpochSecond();
+        return jdbc.update("""
+                UPDATE tbl_shopee_item SET
+                    item_sku = COALESCE(?, item_sku),
+                    item_name = COALESCE(?, item_name),
+                    description = COALESCE(?, description),
+                    category_id = COALESCE(?, category_id),
+                    brand_name = COALESCE(?, brand_name),
+                    weight = COALESCE(?, weight),
+                    image_id_list = COALESCE(?, image_id_list),
+                    item_status = COALESCE(?, item_status),
+                    update_time = ?
+                WHERE item_id = ? AND shop_id = ?
+                """, content.itemSku(), content.itemName(), content.description(), content.categoryId(),
+                content.brandName(), content.weight(),
+                content.imageIds() == null ? null : String.join(",", content.imageIds()), itemStatus, now,
+                itemId, shopId) == 1;
+    }
+
+    /** unlist_item và (T-54.1) kết quả duyệt. @return false nếu item không có. */
+    public boolean setItemStatus(long shopId, long itemId, String itemStatus) {
+        return jdbc.update("UPDATE tbl_shopee_item SET item_status = ?, update_time = ? WHERE item_id = ? AND shop_id = ?",
+                itemStatus, Instant.now().getEpochSecond(), itemId, shopId) == 1;
+    }
+
+    public Optional<ItemDetail> itemDetail(long shopId, long itemId) {
+        return jdbc.query("""
+                SELECT i.*, p.original_price, s.stock
+                FROM tbl_shopee_item i
+                LEFT JOIN tbl_shopee_price_list p ON p.item_id = i.item_id AND p.model_id = 0
+                LEFT JOIN tbl_shopee_seller_stock s
+                    ON s.item_id = i.item_id AND s.model_id = 0 AND s.location_id = '-'
+                WHERE i.item_id = ? AND i.shop_id = ?
+                """, (rs, row) -> new ItemDetail(rs.getLong("item_id"), rs.getString("item_sku"),
+                rs.getString("item_name"), rs.getString("item_status"), rs.getString("description"),
+                rs.getObject("category_id") == null ? null : rs.getLong("category_id"), rs.getString("brand_name"),
+                rs.getBigDecimal("weight"),
+                rs.getString("image_id_list").isEmpty() ? List.of() : List.of(rs.getString("image_id_list").split(",")),
+                rs.getObject("original_price") == null ? null : rs.getLong("original_price"),
+                rs.getObject("stock") == null ? null : rs.getLong("stock"),
+                rs.getLong("create_time"), rs.getLong("update_time")), itemId, shopId).stream().findFirst();
+    }
+
     /** Xóa toàn bộ dữ liệu simulator (POST /sim/reset). Giữ lịch sử Flyway. */
     public void reset() {
         jdbc.execute("TRUNCATE TABLE " + ALL_TABLES + " RESTART IDENTITY CASCADE");
+        jdbc.execute("ALTER SEQUENCE tbl_shopee_item_id_seq RESTART");
     }
 
     /** Cho test đọc thẳng bảng. */
