@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,7 +32,9 @@ import java.util.UUID;
  * Simulator Shopee theo schema Open Platform v2. Owner: ChienPX. T-50.3, T-51.1, T-21.6; T-53.3 (LucVT): xác nhận giao
  * ({@code get_shipping_parameter}, {@code ship_order}) và huỷ đơn ({@code cancel_order}); T-55.1 (LucVT): đánh giá
  * ({@code get_comment}, tạo bằng {@code /api/simulator/shopee/comments}); T-49.2 (LucVT): tạo sản phẩm
- * ({@code upload_image}, {@code add_item}, {@code update_item}, {@code unlist_item}, {@code get_item_base_info}).
+ * ({@code upload_image}, {@code add_item}, {@code update_item}, {@code unlist_item}, {@code get_item_base_info}); T-54.1:
+ * tự duyệt item, push code 16 ({@link ItemReviewer}); T-52.2: voucher ({@code v2.voucher.*}) và giảm giá sản phẩm
+ * ({@code v2.discount.*}).
  * Không gọi API sàn thật. Hub gửi giá/tồn vào đúng path của Shopee; simulator phát đơn bằng push code 3
  * rồi trả chi tiết đơn khi hub gọi get_order_detail. Chat shop là bản giả lập: trang seller chat bị khóa quyền.
  * Hai endpoint phát ({@code /api/simulator/shopee/orders}, {@code /webchat}) luôn trả raw body + chữ ký; gửi kèm
@@ -56,6 +59,23 @@ public class OpenApiController {
     static final String UPDATE_ITEM_PATH = "/api/v2/product/update_item";
     static final String UNLIST_ITEM_PATH = "/api/v2/product/unlist_item";
     static final String ITEM_BASE_INFO_PATH = "/api/v2/product/get_item_base_info";
+    static final String ADD_VOUCHER_PATH = "/api/v2/voucher/add_voucher";
+    static final String UPDATE_VOUCHER_PATH = "/api/v2/voucher/update_voucher";
+    static final String END_VOUCHER_PATH = "/api/v2/voucher/end_voucher";
+    static final String DELETE_VOUCHER_PATH = "/api/v2/voucher/delete_voucher";
+    static final String GET_VOUCHER_PATH = "/api/v2/voucher/get_voucher";
+    static final String ADD_DISCOUNT_PATH = "/api/v2/discount/add_discount";
+    static final String UPDATE_DISCOUNT_PATH = "/api/v2/discount/update_discount";
+    static final String ADD_DISCOUNT_ITEM_PATH = "/api/v2/discount/add_discount_item";
+    static final String UPDATE_DISCOUNT_ITEM_PATH = "/api/v2/discount/update_discount_item";
+    static final String DELETE_DISCOUNT_ITEM_PATH = "/api/v2/discount/delete_discount_item";
+    static final String END_DISCOUNT_PATH = "/api/v2/discount/end_discount";
+    static final String DELETE_DISCOUNT_PATH = "/api/v2/discount/delete_discount";
+    static final String GET_DISCOUNT_PATH = "/api/v2/discount/get_discount";
+    /** Khuyến mãi dài 1 giờ – 180 ngày; start_time lệch về quá khứ tối đa 60 s (đồng hồ hub, mạng). */
+    static final long PROMOTION_MIN_SECONDS = 3_600;
+    static final long PROMOTION_MAX_SECONDS = 180L * 86_400;
+    static final long START_GRACE_SECONDS = 60;
     static final int ITEM_NAME_MAX = 120;
     static final int DESCRIPTION_MAX = 3000;
     static final int IMAGE_MAX = 9;
@@ -915,6 +935,418 @@ public class OpenApiController {
             return "image/webp";
         }
         return null;
+    }
+
+    // ---------- Khuyến mãi: v2.voucher.*, v2.discount.* (T-52.2) ----------
+
+    /**
+     * Tạo voucher shop. Simulator nhận {@code voucher_type = 1} (cả shop), {@code reward_type = 1} (giảm số tiền).
+     * Mã 1–20 ký tự A-Z0-9, không trùng voucher đang chạy / sắp chạy; {@code start_time} không trong quá khứ,
+     * dài 1 giờ – 180 ngày.
+     */
+    @PostMapping(value = ADD_VOUCHER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> addVoucher(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                          @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(ADD_VOUCHER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        long now = Instant.now().getEpochSecond();
+        int voucherType = (int) requiredLong(body, "voucher_type");
+        int rewardType = (int) requiredLong(body, "reward_type");
+        if (voucherType != 1) {
+            throw new ShopeeCallException("voucher.error_voucher_type", "Simulator chỉ hỗ trợ voucher_type = 1 (shop voucher).");
+        }
+        if (rewardType != 1) {
+            throw new ShopeeCallException("voucher.error_reward_type", "Simulator chỉ hỗ trợ reward_type = 1 (fix amount).");
+        }
+        ShopeeStore.Voucher v = new ShopeeStore.Voucher(0, voucherName(requiredText(body, "voucher_name")),
+                voucherCode(requiredText(body, "voucher_code")), voucherType, rewardType,
+                positiveVnd(body, "discount_amount"), body.has("min_basket_price") ? wholeVnd(body, "min_basket_price") : 0,
+                usageQuantity(requiredLong(body, "usage_quantity")), requiredLong(body, "start_time"),
+                requiredLong(body, "end_time"), false);
+        checkPeriod(v.startTime(), v.endTime(), now, false, "voucher");
+        checkVoucher(shopId, v, 0, now);
+        return ok(Map.of("voucher_id", store.createVoucher(shopId, v)));
+    }
+
+    /** Sửa voucher. Đang chạy thì không đổi {@code start_time}, mã; đã kết thúc thì không sửa được. */
+    @PostMapping(value = UPDATE_VOUCHER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> updateVoucher(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                             @RequestParam("access_token") String accessToken,
+                                             @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                             @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(UPDATE_VOUCHER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        long now = Instant.now().getEpochSecond();
+        ShopeeStore.Voucher cur = existingVoucher(shopId, requiredLong(body, "voucher_id"));
+        String status = cur.status(now);
+        if ("expired".equals(status)) {
+            throw new ShopeeCallException("voucher.error_status", "Voucher đã kết thúc, không sửa được.");
+        }
+        boolean ongoing = "ongoing".equals(status);
+        long start = body.has("start_time") ? requiredLong(body, "start_time") : cur.startTime();
+        String code = body.has("voucher_code") ? voucherCode(requiredText(body, "voucher_code")) : cur.voucherCode();
+        if (ongoing && (start != cur.startTime() || !code.equals(cur.voucherCode()))) {
+            throw new ShopeeCallException("voucher.error_ongoing_update",
+                    "Voucher đang chạy, không đổi được start_time, voucher_code.");
+        }
+        ShopeeStore.Voucher v = new ShopeeStore.Voucher(cur.voucherId(),
+                body.has("voucher_name") ? voucherName(requiredText(body, "voucher_name")) : cur.voucherName(),
+                code, cur.voucherType(), cur.rewardType(),
+                body.has("discount_amount") ? positiveVnd(body, "discount_amount") : cur.discountAmount(),
+                body.has("min_basket_price") ? wholeVnd(body, "min_basket_price") : cur.minBasketPrice(),
+                body.has("usage_quantity") ? usageQuantity(requiredLong(body, "usage_quantity")) : cur.usageQuantity(),
+                start, body.has("end_time") ? requiredLong(body, "end_time") : cur.endTime(), false);
+        checkPeriod(v.startTime(), v.endTime(), now, ongoing, "voucher");
+        checkVoucher(shopId, v, v.voucherId(), now);
+        store.saveVoucher(shopId, v);
+        return ok(Map.of("voucher_id", v.voucherId()));
+    }
+
+    /** Kết thúc sớm voucher đang chạy. */
+    @PostMapping(value = END_VOUCHER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> endVoucher(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                          @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(END_VOUCHER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Voucher v = existingVoucher(shopId, requiredLong(body, "voucher_id"));
+        requireStatus(v.status(Instant.now().getEpochSecond()), "ongoing", "voucher.error_status");
+        store.saveVoucher(shopId, new ShopeeStore.Voucher(v.voucherId(), v.voucherName(), v.voucherCode(),
+                v.voucherType(), v.rewardType(), v.discountAmount(), v.minBasketPrice(), v.usageQuantity(),
+                v.startTime(), v.endTime(), true));
+        return ok(Map.of("voucher_id", v.voucherId()));
+    }
+
+    /** Xoá voucher chưa chạy. */
+    @PostMapping(value = DELETE_VOUCHER_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> deleteVoucher(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                             @RequestParam("access_token") String accessToken,
+                                             @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                             @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(DELETE_VOUCHER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Voucher v = existingVoucher(shopId, requiredLong(body, "voucher_id"));
+        requireStatus(v.status(Instant.now().getEpochSecond()), "upcoming", "voucher.error_status");
+        store.deleteVoucher(shopId, v.voucherId());
+        return ok(Map.of("voucher_id", v.voucherId()));
+    }
+
+    @GetMapping(GET_VOUCHER_PATH)
+    public Map<String, Object> getVoucher(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                          @RequestParam("access_token") String accessToken,
+                                          @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                          @RequestParam("voucher_id") long voucherId) {
+        Map<String, Object> rejected = reject(GET_VOUCHER_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        return ok(voucherBody(existingVoucher(shopId, voucherId), Instant.now().getEpochSecond()));
+    }
+
+    /** Tạo chương trình giảm giá sản phẩm. Dài 1 giờ – 180 ngày; không bắt đầu trong quá khứ. */
+    @PostMapping(value = ADD_DISCOUNT_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> addDiscount(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                           @RequestParam("access_token") String accessToken,
+                                           @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                           @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(ADD_DISCOUNT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        String name = discountName(requiredText(body, "discount_name"));
+        long start = requiredLong(body, "start_time");
+        long end = requiredLong(body, "end_time");
+        checkPeriod(start, end, Instant.now().getEpochSecond(), false, "discount");
+        return ok(Map.of("discount_id", store.createDiscount(shopId, name, start, end)));
+    }
+
+    /** Sửa tên / thời gian. Đang chạy thì không đổi {@code start_time}; đã kết thúc thì không sửa được. */
+    @PostMapping(value = UPDATE_DISCOUNT_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> updateDiscount(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                              @RequestParam("access_token") String accessToken,
+                                              @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                              @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(UPDATE_DISCOUNT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        long now = Instant.now().getEpochSecond();
+        ShopeeStore.Discount cur = existingDiscount(shopId, requiredLong(body, "discount_id"));
+        String status = cur.status(now);
+        if ("expired".equals(status)) {
+            throw new ShopeeCallException("discount.error_status", "Discount đã kết thúc, không sửa được.");
+        }
+        boolean ongoing = "ongoing".equals(status);
+        long start = body.has("start_time") ? requiredLong(body, "start_time") : cur.startTime();
+        if (ongoing && start != cur.startTime()) {
+            throw new ShopeeCallException("discount.error_ongoing_update", "Discount đang chạy, không đổi được start_time.");
+        }
+        long end = body.has("end_time") ? requiredLong(body, "end_time") : cur.endTime();
+        checkPeriod(start, end, now, ongoing, "discount");
+        String name = body.has("discount_name") ? discountName(requiredText(body, "discount_name")) : cur.discountName();
+        store.saveDiscount(shopId, new ShopeeStore.Discount(cur.discountId(), name, start, end, false));
+        return ok(Map.of("discount_id", cur.discountId()));
+    }
+
+    /** Thêm item vào discount. Lỗi từng item nằm trong {@code error_list}, item hợp lệ vẫn được ghi. */
+    @PostMapping(value = ADD_DISCOUNT_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> addDiscountItem(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                               @RequestParam("access_token") String accessToken,
+                                               @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                               @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(ADD_DISCOUNT_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        return rejected != null ? rejected : saveDiscountItems(shopId, body, false);
+    }
+
+    /** Sửa giá / giới hạn mua của item đã có trong discount. */
+    @PostMapping(value = UPDATE_DISCOUNT_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> updateDiscountItem(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                                  @RequestParam("access_token") String accessToken,
+                                                  @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                                  @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(UPDATE_DISCOUNT_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        return rejected != null ? rejected : saveDiscountItems(shopId, body, true);
+    }
+
+    /** Bỏ 1 item khỏi discount. */
+    @PostMapping(value = DELETE_DISCOUNT_ITEM_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> deleteDiscountItem(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                                  @RequestParam("access_token") String accessToken,
+                                                  @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                                  @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(DELETE_DISCOUNT_ITEM_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Discount d = existingDiscount(shopId, requiredLong(body, "discount_id"));
+        if ("expired".equals(d.status(Instant.now().getEpochSecond()))) {
+            throw new ShopeeCallException("discount.error_status", "Discount đã kết thúc, không sửa được.");
+        }
+        long itemId = requiredLong(body, "item_id");
+        List<Map<String, Object>> errors = new ArrayList<>();
+        if (!store.deleteDiscountItem(d.discountId(), itemId)) {
+            errors.add(Map.of("item_id", itemId, "model_id", 0, "fail_message", "Item không có trong discount."));
+        }
+        return ok(Map.of("discount_id", d.discountId(), "error_list", errors));
+    }
+
+    /** Kết thúc sớm discount đang chạy. */
+    @PostMapping(value = END_DISCOUNT_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> endDiscount(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                           @RequestParam("access_token") String accessToken,
+                                           @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                           @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(END_DISCOUNT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Discount d = existingDiscount(shopId, requiredLong(body, "discount_id"));
+        requireStatus(d.status(Instant.now().getEpochSecond()), "ongoing", "discount.error_status");
+        store.saveDiscount(shopId, new ShopeeStore.Discount(d.discountId(), d.discountName(), d.startTime(),
+                d.endTime(), true));
+        return ok(Map.of("discount_id", d.discountId(), "modify_time", Instant.now().getEpochSecond()));
+    }
+
+    /** Xoá discount chưa chạy. */
+    @PostMapping(value = DELETE_DISCOUNT_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> deleteDiscount(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                              @RequestParam("access_token") String accessToken,
+                                              @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                              @RequestBody JsonNode body) {
+        Map<String, Object> rejected = reject(DELETE_DISCOUNT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        ShopeeStore.Discount d = existingDiscount(shopId, requiredLong(body, "discount_id"));
+        requireStatus(d.status(Instant.now().getEpochSecond()), "upcoming", "discount.error_status");
+        store.deleteDiscount(shopId, d.discountId());
+        return ok(Map.of("discount_id", d.discountId(), "modify_time", Instant.now().getEpochSecond()));
+    }
+
+    @GetMapping(GET_DISCOUNT_PATH)
+    public Map<String, Object> getDiscount(@RequestParam("partner_id") long partnerId, @RequestParam long timestamp,
+                                           @RequestParam("access_token") String accessToken,
+                                           @RequestParam("shop_id") long shopId, @RequestParam String sign,
+                                           @RequestParam("discount_id") long discountId) {
+        Map<String, Object> rejected = reject(GET_DISCOUNT_PATH, partnerId, timestamp, accessToken, shopId, sign);
+        if (rejected != null) {
+            return rejected;
+        }
+        return ok(discountBody(existingDiscount(shopId, discountId), Instant.now().getEpochSecond()));
+    }
+
+    /** Voucher và discount của shop, mới trước (không có trên Shopee; cho /ui và kiểm tra). */
+    @GetMapping("/sim/ui/promotions")
+    public Map<String, Object> promotions() {
+        long now = Instant.now().getEpochSecond();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("vouchers", store.vouchers(properties.shopId()).stream().map(v -> voucherBody(v, now)).toList());
+        out.put("discounts", store.discounts(properties.shopId()).stream().map(d -> discountBody(d, now)).toList());
+        return out;
+    }
+
+    private Map<String, Object> saveDiscountItems(long shopId, JsonNode body, boolean update) {
+        long now = Instant.now().getEpochSecond();
+        ShopeeStore.Discount d = existingDiscount(shopId, requiredLong(body, "discount_id"));
+        if ("expired".equals(d.status(now))) {
+            throw new ShopeeCallException("discount.error_status", "Discount đã kết thúc, không sửa được.");
+        }
+        Set<Long> current = new HashSet<>();
+        store.discountItems(d.discountId()).forEach(i -> current.add(i.itemId()));
+        List<Map<String, Object>> errors = new ArrayList<>();
+        int count = 0;
+        for (JsonNode row : array(body, "item_list", 50)) {
+            long itemId = requiredLong(row, "item_id");
+            String fail = null;
+            Optional<ShopeeStore.ItemDetail> item = store.itemDetail(shopId, itemId);
+            long price = number(row, "item_promotion_price");
+            if (item.isEmpty()) {
+                fail = "Item không có.";
+            } else if (update != current.contains(itemId)) {
+                fail = update ? "Item chưa có trong discount." : "Item đã có trong discount.";
+            } else if (price <= 0 || item.get().originalPrice() == null || price >= item.get().originalPrice()) {
+                fail = "item_promotion_price phải > 0 và nhỏ hơn giá gốc.";
+            } else if (row.has("model_list") && !row.get("model_list").isEmpty()) {
+                fail = "Simulator chỉ hỗ trợ item không biến thể (không gửi model_list).";
+            } else if (!update) {
+                Optional<Long> other = store.overlappingDiscount(itemId, d.discountId(), d.startTime(), d.endTime(), now);
+                if (other.isPresent()) {
+                    fail = "Item đang ở discount " + other.get() + " cùng thời gian.";
+                }
+            }
+            if (fail != null) {
+                errors.add(Map.of("item_id", itemId, "model_id", 0, "fail_message", fail));
+                continue;
+            }
+            store.saveDiscountItem(d.discountId(), itemId, price, (int) number(row, "purchase_limit"));
+            count++;
+        }
+        return ok(Map.of("discount_id", d.discountId(), "count", count, "error_list", errors));
+    }
+
+    private Map<String, Object> voucherBody(ShopeeStore.Voucher v, long now) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("voucher_id", v.voucherId());
+        body.put("voucher_code", v.voucherCode());
+        body.put("voucher_name", v.voucherName());
+        body.put("voucher_type", v.voucherType());
+        body.put("reward_type", v.rewardType());
+        body.put("usage_quantity", v.usageQuantity());
+        body.put("current_usage", 0);
+        body.put("start_time", v.startTime());
+        body.put("end_time", v.endTime());
+        body.put("discount_amount", v.discountAmount());
+        body.put("min_basket_price", v.minBasketPrice());
+        body.put("status", v.status(now));
+        return body;
+    }
+
+    private Map<String, Object> discountBody(ShopeeStore.Discount d, long now) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("discount_id", d.discountId());
+        body.put("discount_name", d.discountName());
+        body.put("start_time", d.startTime());
+        body.put("end_time", d.endTime());
+        body.put("status", d.status(now));
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (ShopeeStore.DiscountItem i : store.discountItems(d.discountId())) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("item_id", i.itemId());
+            row.put("item_name", i.itemName() == null ? "" : i.itemName());
+            row.put("item_original_price", i.originalPrice() == null ? 0 : i.originalPrice());
+            row.put("item_promotion_price", i.promotionPrice());
+            row.put("purchase_limit", i.purchaseLimit());
+            row.put("model_list", List.of());
+            items.add(row);
+        }
+        body.put("item_list", items);
+        body.put("more", false);
+        return body;
+    }
+
+    private ShopeeStore.Voucher existingVoucher(long shopId, long voucherId) {
+        return store.voucher(shopId, voucherId)
+                .orElseThrow(() -> new ShopeeCallException("voucher.error_not_found", "Voucher " + voucherId + " is not found."));
+    }
+
+    private ShopeeStore.Discount existingDiscount(long shopId, long discountId) {
+        return store.discount(shopId, discountId)
+                .orElseThrow(() -> new ShopeeCallException("discount.error_not_found", "Discount " + discountId + " is not found."));
+    }
+
+    private void checkVoucher(long shopId, ShopeeStore.Voucher v, long exceptId, long now) {
+        if (v.minBasketPrice() > 0 && v.discountAmount() > v.minBasketPrice()) {
+            throw new ShopeeCallException("voucher.error_discount_amount", "discount_amount không được lớn hơn min_basket_price.");
+        }
+        if (store.voucherCodeTaken(shopId, v.voucherCode(), exceptId, now)) {
+            throw new ShopeeCallException("voucher.error_code_duplicate", "voucher_code " + v.voucherCode() + " đã được dùng.");
+        }
+    }
+
+    /** {@code ongoing}: khuyến mãi đang chạy thì bỏ kiểm "không bắt đầu trong quá khứ". */
+    private static void checkPeriod(long start, long end, long now, boolean ongoing, String kind) {
+        if (!ongoing && start < now - START_GRACE_SECONDS) {
+            throw new ShopeeCallException(kind + ".error_start_time", "start_time phải sau thời điểm hiện tại.");
+        }
+        if (end <= now) {
+            throw new ShopeeCallException(kind + ".error_end_time", "end_time phải sau thời điểm hiện tại.");
+        }
+        if (end - start < PROMOTION_MIN_SECONDS || end - start > PROMOTION_MAX_SECONDS) {
+            throw new ShopeeCallException(kind + ".error_time_range", "Thời gian khuyến mãi phải từ 1 giờ tới 180 ngày.");
+        }
+    }
+
+    private static void requireStatus(String status, String expected, String error) {
+        if (!expected.equals(status)) {
+            throw new ShopeeCallException(error, "Trạng thái " + status + ", cần " + expected + ".");
+        }
+    }
+
+    private static String voucherName(String name) {
+        if (name.length() > 100) {
+            throw new IllegalArgumentException("Wrong parameters, detail: voucher_name length must be at most 100.");
+        }
+        return name;
+    }
+
+    private static String discountName(String name) {
+        if (name.length() > 100) {
+            throw new IllegalArgumentException("Wrong parameters, detail: discount_name length must be at most 100.");
+        }
+        return name;
+    }
+
+    private static String voucherCode(String code) {
+        if (!code.matches("[A-Z0-9]{1,20}")) {
+            throw new ShopeeCallException("voucher.error_voucher_code", "voucher_code phải 1-20 ký tự A-Z, 0-9.");
+        }
+        return code;
+    }
+
+    private static int usageQuantity(long value) {
+        if (value < 1 || value > 200_000) {
+            throw new IllegalArgumentException("Wrong parameters, detail: usage_quantity must be between 1 and 200000.");
+        }
+        return (int) value;
+    }
+
+    private static long positiveVnd(JsonNode body, String field) {
+        long value = wholeVnd(body, field);
+        if (value <= 0) {
+            throw new ShopeeCallException("error_invalid_price", field + " must be greater than 0.");
+        }
+        return value;
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

@@ -1,6 +1,6 @@
 # Đối chiếu API Shopee dùng cho simulator
 
-> Cập nhật: 2026-12-04 · T-54.1 simulator tự duyệt item theo luật kênh, phát `violation_item_push` code 16 (LucVT, chưa đối chiếu); 2026-12-04 · T-49.2 simulator nhận `upload_image`, `add_item`, `update_item`, `unlist_item`, `get_item_base_info` (LucVT, chưa đối chiếu schema); 2026-12-04 · T-55.1 simulator `get_comment` + tạo đánh giá; 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
+> Cập nhật: 2026-12-04 · T-52.2 simulator nhận voucher `v2.voucher.*` và giảm giá sản phẩm `v2.discount.*` (LucVT, chưa đối chiếu schema); 2026-12-04 · T-54.1 simulator tự duyệt item theo luật kênh, phát `violation_item_push` code 16 (LucVT, chưa đối chiếu); 2026-12-04 · T-49.2 simulator nhận `upload_image`, `add_item`, `update_item`, `unlist_item`, `get_item_base_info` (LucVT, chưa đối chiếu schema); 2026-12-04 · T-55.1 simulator `get_comment` + tạo đánh giá; 2026-12-04 · T-53.3 simulator nhận `get_shipping_parameter`, `ship_order`, `cancel_order` (LucVT, chưa đối chiếu schema); 2026-12-03 · T-37.3 hub xin thêm `recipient_address` ở get_order_detail.
 > Đọc lại trên open.shopee.com ngày 2026-11-11. Owner: ChienPX. Phục vụ T-50.3 và T-51.1.
 > Cập nhật: 2026-11-18 · T-21.5, T-21.6 simulator Shopee tách ra `simulators/shopee` (:8091, trang `/ui`)
 
@@ -28,6 +28,8 @@ Push đơn dùng field `ordersn`. Chi tiết đơn dùng `order_sn`. Đó là t�
 | Đọc sản phẩm | `GET /api/v2/product/get_item_base_info?item_id_list=` | T-49.2, **chưa đối chiếu**. ≤ 50 id; `item_list[]` có `item_status`, `price_info`, `stock_info_v2`, `image`, `brand`, `weight` |
 | Duyệt sản phẩm | push `violation_item_push` code 16 | T-54.1, **chưa đối chiếu**. add_item / update_item đưa item vào `REVIEWING`; sau `sim.review.delay` (1,5 s) kiểm `item_name`, `description` theo `shared/policies/common.yaml` + `shopee.yaml` (cùng luật PolicyEngine của hub). Vi phạm → `BANNED`, không → trạng thái shop chọn (`NORMAL`/`UNLIST`, theo add_item `item_status` hoặc unlist_item). Push `{data: {item_id, item_status, item_status_details[{violation_type (= id luật), violation_reason, suggestion}], update_time}, shop_id, code: 16, timestamp}`, ký như push đơn, log ở `tbl_shopee_violation_push`. Chỉ phát kết luận; sửa đè thì kết luận cũ bị bỏ. `BANNED` sửa được để duyệt lại; `SHOPEE_DELETE` thì không |
 | Ép kết quả duyệt | `POST /api/simulator/shopee/items/{itemId}/review` | Không phải API Shopee. `{item_status: NORMAL\|BANNED\|SHOPEE_DELETE, reasons?[]}`, phát push ngay |
+| Voucher shop | `POST /api/v2/voucher/add_voucher`, `update_voucher`, `end_voucher`, `delete_voucher`, `GET get_voucher` | T-52.2, **chưa đối chiếu**. Chỉ `voucher_type = 1` (cả shop), `reward_type = 1` (giảm số tiền). Trạng thái `upcoming` / `ongoing` / `expired` theo giờ; end chỉ khi đang chạy, delete chỉ khi sắp chạy; đang chạy không đổi `start_time`, mã. Lỗi `voucher.*` |
+| Giảm giá sản phẩm | `POST /api/v2/discount/add_discount`, `update_discount`, `add_discount_item`, `update_discount_item`, `delete_discount_item`, `end_discount`, `delete_discount`, `GET get_discount` | T-52.2, **chưa đối chiếu**. Hub dùng cho flash sale (Shop Flash Sale thật đi theo khung giờ sàn cấp nên không dùng). Dài 1 giờ – 180 ngày; item không biến thể, giá khuyến mãi < giá gốc, 1 item không ở 2 discount trùng giờ; lỗi từng item ở `error_list`. Xem `/sim/ui/promotions` |
 | Xem số đã nhận | `GET /api/simulator/shopee/items/{itemId}` | Chỉ để kiểm tra, không có trên API Shopee. JSON `{item_id, original_price, stock}` |
 | Phát đơn | `POST /api/simulator/shopee/orders` | Không phải API Shopee. Tạo đơn và trả raw body `order_status_push` code 3; `"deliver": true` thì tự POST push tới hub |
 | Lấy chi tiết | `GET /api/v2/order/get_order_detail` | `item_list` và `total_amount` chỉ có khi `response_optional_fields` xin hai field đó |
@@ -99,6 +101,7 @@ Simulator ghi vào Postgres riêng của nó (hub không kết nối DB này). T
 |---|---|
 | `tbl_shopee_item` | `item_id` của update_price / update_stock; từ V7 (T-49.2) có `description`, `category_id`, `brand_name`, `weight`, `image_id_list` của add_item, `item_id` mới lấy từ `tbl_shopee_item_id_seq` (880000001) |
 | `tbl_shopee_violation_push` | Push code 16 đã phát (V8, T-54.1). V8 cũng thêm vào `tbl_shopee_item`: `listed_status` (shop muốn NORMAL/UNLIST), `review_version`, `item_status_details` (JSON lý do) |
+| `tbl_shopee_voucher`, `tbl_shopee_discount`, `tbl_shopee_discount_item` | Voucher, discount, item của discount (V9, T-52.2). `ended` = kết thúc sớm, `deleted` = xoá khi chưa chạy |
 | `tbl_shopee_image` | Ảnh của upload_image (`image_id`, `content_type`, byte ảnh), mở ở `/sim/media/{image_id}` |
 | `tbl_shopee_price_list` | `price_list[]`: `model_id`, `original_price` |
 | `tbl_shopee_seller_stock` | `stock_list[].seller_stock[]`: `location_id`, `stock` |
