@@ -34,6 +34,7 @@ from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
 from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
 from app.tools.price_stock import answer_price_and_stock
+from app.tools.promotions import answer_promotions
 
 log = logging.getLogger(__name__)
 PREGNANCY_KEYWORDS = ("mang thai", "có bầu", "bầu bí", "cho con bú")
@@ -154,6 +155,10 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     elif tool == "get_orders_all_channels":
         attach_cards = False
         reply = answer_orders(request.customer_id, request.channel_owned)
+        grounding = []
+    elif tool == "get_promotions":
+        # T-34.1 (UC-17): số liệu và quyết định mua ngay / đợi do code, kênh sàn chỉ thấy khuyến mãi của chính nó.
+        reply = answer_promotions(request.text, rows, channel=request.channel, owned=request.channel_owned)
         grounding = []
     elif tool == "get_price_and_stock":
         reply = answer_price_and_stock(

@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.rag.search import parse_constraints
 from app.tools.orders import asks_for_orders
+from app.tools.promotions import asks_promotions
 
 _STOCK = ("còn hàng", "còn không", "còn mấy", "còn bao nhiêu", "tồn kho", "hết hàng")
 _PRICE = ("giá bao nhiêu", "bao nhiêu tiền")
@@ -21,12 +22,15 @@ class TurnState(TypedDict, total=False):
 
 
 def route_tool(text: str) -> str:
-    """Một trong get_orders_all_channels, get_price_and_stock, search_product, none.
+    """Một trong get_orders_all_channels, get_promotions, get_price_and_stock, search_product, none.
 
     "giá bao nhiêu" là hỏi giá một món. "dưới 300k" là điều kiện tìm, nên vẫn đi search_product.
     """
     if asks_for_orders(text):
         return "get_orders_all_channels"
+    # Hỏi khuyến mãi / nên đợi sale (US-34) xét trước giá: "đang sale giá bao nhiêu" cần giá sau khuyến mãi.
+    if asks_promotions(text):
+        return "get_promotions"
     lowered = text.lower()
     if any(phrase in lowered for phrase in _STOCK) or any(phrase in lowered for phrase in _PRICE):
         return "get_price_and_stock"

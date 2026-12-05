@@ -12,7 +12,7 @@ CASES = [
     ("gợi ý serum vitamin C cho da dầu", "search_product"),
     ("toner cho da dầu", "search_product"),
     ("chào shop", "none"),
-    ("shop có giảm giá không", "none"),
+    ("shop có giảm giá không", "get_promotions"),  # US-34: từ T-34.1 có tool khuyến mãi
 ]
 
 
