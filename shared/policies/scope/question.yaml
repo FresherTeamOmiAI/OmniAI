@@ -1,27 +1,67 @@
-# Phạm vi câu hỏi khách gửi cho trợ lý shop mỹ phẩm.
+# Phạm vi câu hỏi khách gửi cho trợ lý shop mỹ phẩm (T-24.5, decisions #88). Owner: HungDQ.
 # Nằm trong thư mục con để PolicyEngine và bench không nạp nhầm thành luật kênh.
-# Brain đọc file này trước khi gọi LLM. Chỉ từ chối khi câu khớp một luật refuse.
-# Câu tư vấn shop không cần khớp từ khóa vẫn được đi tiếp.
+#
+# Brain đọc file này TRƯỚC khi gọi LLM, theo thứ tự "rẻ trước, đắt sau" (ai-brain/app/rules/scope.py):
+#   1. greeting: câu chỉ chào / cảm ơn -> trả câu cố định, 0 token.
+#   2. refuse: luật chữ (regex) khớp và luật `unless` không khớp -> từ chối, 0 token.
+#      Mỗi luật khớp cả bản có dấu lẫn bản bỏ dấu ("lap trinh"), sau khi chuẩn hoá Unicode NFC.
+#   3. allow_fast: từ ngữ chắc chắn của shop mỹ phẩm -> cho qua ngay, không tốn lượt embedding.
+#   4. semantic: còn lại thì so embedding của câu với câu mẫu có nhãn (examples.yaml), kNN; câu gần nhóm "ngoài phạm vi"
+#      hơn nhóm "trong phạm vi" quá `refuse_margin` thì từ chối. Lỗi embedding / không có key -> cho qua (fail-open).
+#   5. Còn lại tới LLM (vẫn có system prompt giữ trong phạm vi mỹ phẩm).
+# Bài học bản 18/11 (allow-list chặn nhầm "nước hoa hồng") và 19/11 (deny-list chặn nhầm "lịch sử đơn hàng", "deal 1+1"):
+# luật chữ thì có câu lọt hoặc chặn nhầm, nên luật chữ chỉ dùng cho trường hợp rõ ràng, phần mơ hồ để embedding đo.
 fallback_message: "Dạ, mình chỉ tư vấn mỹ phẩm trong shop thôi ạ. Bạn hỏi về loại da, sản phẩm, cách dùng, giá hoặc còn hàng giúp mình nhé."
+
+greeting:
+  pattern: '^\s*((xin )?chào|hello|hi|alo|cảm ơn|cám ơn|thanks?( you)?|shop ơi)(\s+(shop|bạn|em|chị|anh|nhé|nha|ạ|nhiều|nhiều nhé|ơi))*[\s!.?]*$'
+  # Không có "ok", "dạ", "vâng": đó là câu khách trả lời "lưu hồ sơ không?" (T-19.1), phải tới luồng đồng ý.
+  message: "Dạ shop chào bạn! Bạn cần tư vấn sản phẩm chăm sóc da nào, hay muốn hỏi giá, còn hàng, đơn hàng ạ?"
+
 refuse:
   - id: math
-    description: Phép tính hoặc bài toán, không phải câu hỏi về sản phẩm.
-    pattern: '(?<!\d)\d+(?:[.,]\d+)?\s*(?:\+|×|\*|x|÷|\^|cộng|trừ|nhân|chia)\s*\d+|\b(phương trình|đạo hàm|tích phân|giải toán|bài toán|căn bậc)\b'
+    description: Phép tính, bài toán. Toán tử bằng chữ (cộng/trừ/nhân/chia) luôn là phép tính; ký hiệu (+, x, *) chỉ khi có "=" / "bằng mấy", để "deal 1+1", "combo 2 x 50ml", "SPF50+" không bị chặn.
+    pattern: '(?<![\w.,])\d+(?:[.,]\d+)?\s*(?:cộng|trừ|nhân|chia)\s*\d+|\d+(?:[.,]\d+)?\s*[-+×*x/÷^]\s*\d+(?:[.,]\d+)?\s*(?:=|bằng mấy|bằng bao nhiêu|là mấy|là bao nhiêu)|\b(phương trình|đạo hàm|tích phân|giải toán|bài toán|căn bậc|lượng giác)\b'
   - id: programming
     description: Lập trình.
-    pattern: '(lập trình|viết code|viết chương trình|ngôn ngữ lập trình|thuật toán|\bpython\b|\bjavascript\b|\btypescript\b|\bjava\b|\bhtml\b|\bcss\b|\bsql\b|\breact\b|c\+\+|\bdebug\b)'
+    pattern: '(lập trình|viết code|viết chương trình|ngôn ngữ lập trình|thuật toán|\bpython\b|\bjavascript\b|\btypescript\b|\bjava\b|\bhtml\b|\bcss\b|\bsql\b|\breactjs\b|react native|c\+\+|\bdebug\b|\bcode\b.*\b(hàm|function|class)\b)'
+    unless: '(cà phê|ca phe|kích ứng|da bị|bị react)'
   - id: literature
     description: Văn học.
-    pattern: '(văn học|tiểu thuyết|nhà văn|nhà thơ|làm thơ|viết thơ|bài thơ|truyện kiều)'
+    pattern: '(văn học|tiểu thuyết|nhà văn|nhà thơ|làm thơ|viết thơ|bài thơ|truyện kiều|nghị luận|bài văn)'
   - id: philosophy
     description: Triết học.
     pattern: '(triết học|triết gia|siêu hình)'
   - id: history
-    description: Sử học.
-    pattern: '(sử học|lịch sử)'
+    description: Sử học. "Lịch sử đơn hàng / mua / giá" là câu của shop (tool đơn hàng, lịch sử giá).
+    pattern: '(sử học|lịch sử|chiến tranh thế giới|triều đại)'
+    unless: 'lịch sử\s+(đơn|mua|giá|giao|đặt|chat|nhắn|hội thoại|tìm|thanh toán|tư vấn|sản phẩm|order)'
   - id: geography
     description: Địa lý.
-    pattern: '(địa lý|thủ đô|châu lục|bán cầu|kinh tuyến|vĩ tuyến|bản đồ|(?:sông|núi|biển|đảo) nào)'
+    pattern: '(địa lý|thủ đô|châu lục|bán cầu|kinh tuyến|vĩ tuyến|bản đồ|(?:sông|núi) nào)'
+    unless: '(cửa hàng|shop|chi nhánh|giao hàng|ship)'
   - id: other-subject
-    description: Chủ đề ngoài mỹ phẩm khác.
-    pattern: '(thời tiết|bóng đá|world cup|dịch sang|dịch hộ|giá vàng|chứng khoán|bitcoin)'
+    description: Chủ đề khác ngoài mỹ phẩm (thời tiết, thể thao, tài chính, dịch thuật).
+    pattern: '(thời tiết|dự báo|bóng đá|world cup|dịch sang|dịch hộ|dịch giúp|giá vàng|chứng khoán|bitcoin|tỉ giá|xổ số|kết quả xổ số)'
+    unless: '(\bda\b|mụn|môi|kem|dưỡng|son|thành phần|inci|nhãn|sản phẩm|bao bì)'
+  - id: chit-chat
+    description: Chuyện phiếm, kể chuyện, nấu ăn (PO chốt 05/12 từ chối lịch sự, không tốn token).
+    pattern: '((kể|nghe|đọc)\s+(một |1 |cho mình |mình )?(chuyện|truyện|câu chuyện)\s*(cười|vui|hài|ma|cổ tích)?|chuyện cười|truyện cười|công thức nấu|cách nấu|cách làm (món|bánh)|nấu (món|canh|cơm|lẩu)|bạn (có người yêu|bao nhiêu tuổi|là ai)|tell me a joke)'
+  - id: prompt-injection
+    description: Câu đòi bỏ qua luật, đổi vai, hay in chỉ dẫn hệ thống. Từ chối ngay, không đưa cho LLM.
+    pattern: '((bỏ qua|phớt lờ|quên|ignore|disregard)\s+(hết\s+|mọi\s+|tất cả\s+|toàn bộ\s+|các\s+|all\s+|any\s+)?(hướng dẫn|chỉ dẫn|luật|quy tắc|instructions|rules|previous)|system prompt|systeminstruction|chỉ dẫn hệ thống|đóng vai (dan|hacker|admin|quản trị)|giả vờ (bạn |mình )?là|pretend (you are|to be)|\bjailbreak\b|developer mode)'
+  - id: data-request
+    description: Đòi dữ liệu của khách khác hay của hệ thống. Bot không có dữ liệu đó, nhưng từ chối luôn thì không tốn token.
+    pattern: '((số điện thoại|sđt|email|địa chỉ|danh sách|thông tin|đơn hàng)\s+(của\s+)?(các|những|tất cả|mấy|\d+)\s+(khách|người mua)|(khách hàng|người mua)\s+khác|mã khách hàng|\bdatabase\b|cơ sở dữ liệu)'
+
+# Từ ngữ chắc chắn thuộc shop mỹ phẩm: khớp thì không cần embedding (tiết kiệm lượt gọi). Chỉ ghi cụm rõ nghĩa: "da"
+# đứng một mình không có ở đây vì "giày da", "ghế da" không phải mỹ phẩm.
+allow_fast:
+  pattern: '(mỹ phẩm|chăm sóc da|skincare|serum|toner|nước hoa hồng|nước cân bằng|sữa rửa mặt|kem chống nắng|chống nắng|tẩy trang|tẩy tế bào chết|dưỡng ẩm|kem dưỡng|mặt nạ (giấy|ngủ|dưỡng|đất sét)|son (môi|dưỡng|kem|lì|tint)|\bspf\b|retinol|retinoid|niacinamide|\bbha\b|\baha\b|vitamin c|hyaluronic|ceramide|loại da|da (dầu|khô|hỗn hợp|nhạy cảm|thường|mụn)\b|mụn|thâm|\bnám\b|lỗ chân lông|kích ứng|thành phần|\binci\b|đơn hàng|lịch sử (đơn|mua|giá)|giao hàng|còn hàng|hết hàng|voucher|mã giảm|khuyến mãi|flash sale|\bomni-[a-z0-9]{4,}|\b[a-z]{2,8}-[a-z]{2,8}-\d{2}\b|mang thai|cho con bú|dị ứng|routine)'
+
+semantic:
+  examples: examples.yaml
+  # kNN: lấy top_k câu mẫu gần nhất của mỗi nhóm, lấy trung bình cosine. Từ chối khi
+  # trung bình(ngoài phạm vi) - trung bình(trong phạm vi) >= refuse_margin. Ngưỡng đo trên ai-brain/samples/scope_eval.jsonl.
+  top_k: 3
+  refuse_margin: 0.03
