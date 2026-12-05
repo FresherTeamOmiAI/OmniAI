@@ -65,8 +65,18 @@ public class LinkCodeChat {
         this.clock = clock;
     }
 
+    /**
+     * Tin của người mua thật trên sàn. Tin từ API simulator ({@code metadata.source = simulator}, admin/bench gửi với
+     * userId tuỳ ý) không tính: không gắn khách đã liên kết, không nhận mã OMNI, để không ai đóng vai người mua sàn
+     * mà đọc đơn/hồ sơ hay chiếm danh tính của họ (T-24.3, decisions #85).
+     */
     static boolean isMarketplace(CanonicalMessage message) {
-        return message.channel() != null && message.channel() != ChannelType.WEB && message.channelUserId() != null;
+        return message.channel() != null && message.channel() != ChannelType.WEB && message.channelUserId() != null
+                && !fromSimulator(message);
+    }
+
+    static boolean fromSimulator(CanonicalMessage message) {
+        return "simulator".equals(message.metadata().get("source"));
     }
 
     /** Điền {@code customerId} cho tin sàn từ {@code channel_identity}. Tra lỗi thì giữ nguyên tin. */

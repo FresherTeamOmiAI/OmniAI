@@ -22,8 +22,11 @@ def offline(monkeypatch):
     import app.catalog_access
     import app.main
     import app.rag.search
+    import app.rules.scope
 
     monkeypatch.setattr(app.main, "provider", StubProvider())
+    # Tầng embedding của bộ lọc phạm vi gọi Gemini: tắt mặc định, test nào cần thì tự đặt embedder giả (T-24.5).
+    app.rules.scope.use_embedder(None)
     # Cache catalog và thời gian ngừng thử kết nối là trạng thái của module: mỗi test bắt đầu sạch.
     app.rag.search.clear_cache()
     app.catalog_access.reset()

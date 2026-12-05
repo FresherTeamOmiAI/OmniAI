@@ -25,6 +25,8 @@ simulators/*/target/
 # Python
 .venv/
 __pycache__/
+# Cache vector câu mẫu / catalog của ai-brain (T-24.5, T-57.6), sinh lại được
+ai-brain/.cache/
 *.pyc
 .pytest_cache/
 bench/reports/*

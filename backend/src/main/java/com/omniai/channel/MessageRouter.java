@@ -52,6 +52,7 @@ public class MessageRouter {
     private final IdempotencyStore store;
     private final IdempotencyConfig.IdempotencyProperties idem;
     private final ConversationHandoff handoff;
+    private final ChatGuard guard;
     private final JsonMapper json = JsonMapper.builder().build();
 
     // Chống trùng 2 tầng. Trong instance: giữ future để request trùng đến khi lượt đầu chưa xong thì chờ và nhận
@@ -68,8 +69,9 @@ public class MessageRouter {
     @Autowired
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
-                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff) {
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard) {
         this.handoff = handoff == null ? ConversationHandoff.DISABLED : handoff;
+        this.guard = guard == null ? ChatGuard.DISABLED : guard;
         this.store = store;
         this.idem = idem;
         this.brainClient = brainClient;
@@ -80,11 +82,24 @@ public class MessageRouter {
         this.linkChat = linkChat;
     }
 
+    /** Test: chống trùng với store cho trước, không rate limit. */
+    public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
+                         ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff) {
+        this(brainClient, policyEngine, recorder, history, suggestions, linkChat, store, idem, handoff, null);
+    }
+
     /** Test: chống trùng trong bộ nhớ. */
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat) {
         this(brainClient, policyEngine, recorder, history, suggestions, linkChat, new MemoryIdempotencyStore(),
-                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null), null);
+                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null), null, null);
+    }
+
+    /** Test: có rate limit / giới hạn độ dài (T-24.4). */
+    MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, ChatGuard guard) {
+        this(brainClient, policyEngine, recorder, TurnHistory.NONE, null, null, new MemoryIdempotencyStore(),
+                new IdempotencyConfig.IdempotencyProperties("memory", null, null, null), null, guard);
     }
 
     /** Test không cần mã liên kết. */
@@ -104,7 +119,8 @@ public class MessageRouter {
     }
 
     public BotReply handle(CanonicalMessage message) {
-        String key = message.channel() + ":" + message.messageId();
+        // Khoá gắn cả người gửi (T-24.3, decisions #85): cùng messageId từ người khác không được nhận câu trả lời đã nhớ.
+        String key = message.channel() + ":" + message.channelUserId() + ":" + message.messageId();
         CompletableFuture<BotReply> mine = new CompletableFuture<>();
         CompletableFuture<BotReply> earlier = processed.putIfAbsent(key, mine);
         if (earlier != null) {
@@ -181,6 +197,16 @@ public class MessageRouter {
     }
 
     private BotReply process(CanonicalMessage incoming, String key) {
+        // Cửa chặn rẻ (T-24.4): tin quá dài hoặc nhắn quá nhanh thì không gọi AI Brain, không ghi DB (chống phình khi spam).
+        ChatGuard.Verdict verdict = guard.check(incoming);
+        if (verdict != ChatGuard.Verdict.OK) {
+            log.warn("Chặn tin {} của {} {}: {}", incoming.messageId(), incoming.channel(), incoming.channelUserId(), verdict);
+            return switch (verdict) {
+                case TOO_LONG -> fixedReply(incoming, guard.tooLongReply());
+                case SLOW_DOWN -> fixedReply(incoming, ChatGuard.SLOW_DOWN_REPLY);
+                default -> BotReply.silent(incoming.messageId(), incoming.channel());
+            };
+        }
         CanonicalMessage message = linkChat == null ? incoming : linkChat.withCustomer(incoming);
         // Lưu tin khách trước khi hỏi Brain: Brain treo hay lỗi thì tin vẫn còn (NFR-06). Mã OMNI bị che khi lưu.
         CanonicalMessage stored = linkChat == null ? message : linkChat.masked(message);
@@ -226,6 +252,12 @@ public class MessageRouter {
             requestHandoff(message, Conversation.HandoffReason.BRAIN_ERROR);
         }
         return reply;
+    }
+
+    private BotReply fixedReply(CanonicalMessage message, String text) {
+        PolicyResult checked = policyEngine.apply(message.channel(), text);
+        return new BotReply(message.messageId(), message.channel(), text, checked.finalText(), checked.violations(),
+                checked.blocked(), false);
     }
 
     /**

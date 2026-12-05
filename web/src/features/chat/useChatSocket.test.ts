@@ -2,7 +2,8 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChatSocket } from './useChatSocket'
 
-vi.mock('../account', () => ({ useCustomerSession: () => null }))
+const mocks = vi.hoisted(() => ({ session: null as null | { token: string } }))
+vi.mock('../account', () => ({ useCustomerSession: () => mocks.session }))
 
 // WebSocket giả: test tự gọi open/close/message thay cho server.
 class FakeSocket {
@@ -57,6 +58,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  mocks.session = null
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -159,5 +161,45 @@ describe('useChatSocket', () => {
     act(() => vi.advanceTimersByTime(10_000))
 
     expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('khách đã đăng nhập: lấy vé 1 lần rồi mở ?ticket=, JWT không nằm trên URL (T-24.7)', async () => {
+    mocks.session = { token: 'jwt-bi-mat' }
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ticket: 've-1lan', expiresInSeconds: 30 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderHook(() => useChatSocket())
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/api/me/ws-ticket')
+    expect(init.method).toBe('POST')
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer jwt-bi-mat' })
+    expect(latest().url).toBe(`ws://${location.host}/ws/chat?ticket=ve-1lan`)
+    expect(latest().url).not.toContain('jwt-bi-mat')
+  })
+
+  it('không lấy được vé: báo closed và thử lại sau 3 s, không nối thành khách vãng lai', async () => {
+    mocks.session = { token: 'jwt' }
+    const fetchMock = vi.fn().mockResolvedValue(new Response('down', { status: 502 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result } = renderHook(() => useChatSocket())
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(FakeSocket.instances).toHaveLength(0)
+    expect(result.current.status).toBe('closed')
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+      await Promise.resolve()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

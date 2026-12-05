@@ -1,6 +1,6 @@
 # Policy: luật kênh
 
-> Cập nhật: 2026-11-11 · commit 5bd0986 · Owner: HungDQ
+> Cập nhật: 2026-12-05 · T-24.5 bộ lọc phạm vi nhiều tầng (greeting, refuse + unless + bỏ dấu, allow_fast, embedding), decisions #88; 2026-11-11 · commit 5bd0986 · Owner: HungDQ
 > Nguồn: `shared/policies/*.yaml`, `shared/policies/tests/cases.yaml`, `backend/.../policy/*`, `bench/bench/policy_check.py`
 
 Cùng một bộ YAML được dùng ở **2 nơi**: backend Java (`PolicyEngine`, lọc trước khi gửi khách) và bench Python (`policy_check.py`, chấm lại `finalText`). Đổi định dạng YAML thì phải sửa cả hai.
@@ -57,11 +57,17 @@ YAML của sàn là **bản nháp**, chưa đối chiếu quy định hiện hà
 
 `shared/policies/scope/question.yaml` không phải luật kênh. File nằm trong thư mục con nên `PolicyEngine` và `policy_check.py` không nạp. AI Brain đọc file này trong `app/rules/scope.py` **trước** khi gọi tool hoặc LLM:
 
-- Khớp một mục `refuse` (phép tính, lập trình, văn học, triết học, sử học, địa lý, chủ đề khác) thì trả `fallback_message`, `provider` là `policy`, không gọi model.
-- Câu không khớp `refuse` được đi tiếp, kể cả khi không chứa từ khóa sản phẩm. Luật kênh vẫn lọc câu trả lời sau đó như cũ.
+Từ T-24.5 (decisions #88) là bộ lọc nhiều tầng, rẻ trước đắt sau, chạy trên câu đã chuẩn hoá NFC + chữ thường, khớp cả bản bỏ dấu:
+1. `greeting`: câu chỉ chào / cảm ơn → câu cố định, `warnings: ["scope:greeting"]`. Không gồm "ok", "dạ", "vâng" vì đó là câu trả lời "lưu hồ sơ không?" (T-19.1).
+2. `refuse`: luật regex (phép tính, lập trình, văn học, triết học, sử học, địa lý, chủ đề khác, chuyện phiếm, prompt injection, đòi dữ liệu khách khác). Mỗi luật có thể có `unless` để không chặn nhầm câu của shop ("lịch sử đơn hàng", "thời tiết hanh khô da bong tróc", "cà phê java"). Phép tính: toán tử bằng chữ luôn tính, ký hiệu chỉ khi có "=" / "bằng mấy" (để "deal 1+1", "combo 2 x 50ml" không bị chặn). → `fallback_message`, `provider` là `policy`, không gọi model.
+3. `allow_fast`: cụm từ chắc chắn của shop (serum, nước hoa hồng, đơn hàng, khuyến mãi, mã OMNI, SKU…) → đi tiếp, không tốn lượt embedding.
+4. `semantic`: so embedding câu khách với câu mẫu `examples.yaml` (nhóm trong / ngoài phạm vi, có cặp khó), trung bình top-`top_k` cosine; ngoài − trong ≥ `refuse_margin` (0,03) → từ chối, `scope:semantic`. Không có embedder / lỗi → đi tiếp.
+5. Còn lại tới LLM. Luật kênh vẫn lọc câu trả lời sau đó như cũ.
+
+Đo: `ai-brain/samples/run_scope_eval.py` trên `samples/scope_eval.jsonl` (117 câu nhãn riêng, không trùng câu mẫu): chặn nhầm 0/55, chặn 51/62 câu lạc đề (decisions #88). Sửa luật/câu mẫu thì chạy lại và ghi số mới.
 
 ## Lỗ hổng đã biết
-- `\bchữa\b` trong `no-medical-claim` khớp cả "sửa chữa", vốn không phải claim y khoa. Để T-20.2 (S4) xử lý cùng các ca không khớp nhầm khác.
+- `\bchữa\b` trong `no-medical-claim` khớp cả "sửa chữa", vốn không phải claim y khoa. Để T-20.2 xử lý cùng các ca không khớp nhầm khác.
 
 ## Kế hoạch
 - US-20 (S4): đủ luật 3 kênh (WEB, SHOPEE, TIKTOK), mỗi luật có ít nhất 2 ca trong `shared/policies/tests/cases.yaml`.

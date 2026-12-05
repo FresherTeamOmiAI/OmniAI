@@ -1,5 +1,7 @@
 package com.omniai.order;
 
+import com.omniai.common.CustomerContextTokens;
+import static com.omniai.common.CustomerContextSupport.customerContext;
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
 import com.omniai.customer.Customer;
@@ -46,6 +48,9 @@ class OrderHistoryApiTest {
     private static final String INTERNAL = "test-internal-token";
     private static final String LAN_SHOPEE = "shopee-buyer-23101";
     private static final String LAN_TIKTOK = "tiktok-buyer-23102";
+
+    @Autowired
+    private CustomerContextTokens contextTokens;
 
     @Autowired
     MockMvc mvc;
@@ -163,8 +168,22 @@ class OrderHistoryApiTest {
         mvc.perform(get("/api/internal/customers/{id}/orders", lan)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/internal/customers/{id}/orders", lan).header("X-Internal-Token", "wrong"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/internal/customers/{id}/orders", 999_999_999L).header("X-Internal-Token", INTERNAL))
+        mvc.perform(get("/api/internal/customers/{id}/orders", 999_999_999L).header("X-Internal-Token", INTERNAL)
+                        .with(customerContext(contextTokens)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void internalApiOnlyReadsTheCustomerOfTheCurrentChat() throws Exception {
+        // T-24.6: token nội bộ đúng nhưng thiếu / sai / của khách khác X-Customer-Context thì 403, không đọc được theo id.
+        mvc.perform(get("/api/internal/customers/{id}/orders", lan).header("X-Internal-Token", INTERNAL))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/internal/customers/{id}/orders", lan).header("X-Internal-Token", INTERNAL)
+                        .header(CustomerContextTokens.HEADER, contextTokens.issue(lan + 1).orElseThrow()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/internal/customers/{id}/orders", lan).header("X-Internal-Token", INTERNAL)
+                        .header(CustomerContextTokens.HEADER, "v1." + lan + ".9999999999.gia-mao"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -216,7 +235,7 @@ class OrderHistoryApiTest {
 
     private ResultActions internal(long customerId, String query) throws Exception {
         return mvc.perform(get("/api/internal/customers/" + customerId + "/orders" + query)
-                .header("X-Internal-Token", INTERNAL));
+                .header("X-Internal-Token", INTERNAL).with(customerContext(contextTokens)));
     }
 
     private String bearer(long customerId) {

@@ -1,16 +1,22 @@
 """Gọi `/api/internal/**` của backend (hồ sơ da US-19, đơn mọi kênh US-23).
 
 Header `X-Internal-Token` = env `INTERNAL_API_TOKEN`, cùng giá trị với backend (decisions #48). Thiếu token thì không
-gọi (backend sẽ trả 401). Không log token, không log nội dung hồ sơ.
+gọi (backend sẽ trả 401). Đường `/api/internal/customers/{id}/**` còn cần `X-Customer-Context`: token hub ký cho đúng
+khách của lượt chat đang chạy (T-24.6, decisions #86), lấy từ `ChatRequest.customer_context` và giữ trong
+`CUSTOMER_CONTEXT` suốt lượt chat. Không log token, không log nội dung hồ sơ.
 """
 
 import logging
 import os
+from contextvars import ContextVar
 
 import httpx
 
 log = logging.getLogger(__name__)
 TIMEOUT_S = 2.0
+
+
+CUSTOMER_CONTEXT: ContextVar[str | None] = ContextVar("customer_context", default=None)
 
 
 class InternalApiError(Exception):
@@ -25,7 +31,11 @@ def _headers() -> dict[str, str]:
     token = os.getenv("INTERNAL_API_TOKEN", "").strip()
     if not token:
         raise InternalApiError("thiếu INTERNAL_API_TOKEN")
-    return {"X-Internal-Token": token}
+    headers = {"X-Internal-Token": token}
+    context = CUSTOMER_CONTEXT.get()
+    if context:
+        headers["X-Customer-Context"] = context
+    return headers
 
 
 def get_json(path: str, params: dict | None = None, client: httpx.Client | None = None) -> dict | None:

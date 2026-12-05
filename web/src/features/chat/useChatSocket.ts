@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { wsUrl } from '../../shared/lib/http'
+import { requestJson, wsUrl } from '../../shared/lib/http'
 import { useCustomerSession } from '../account'
 import type { BotReply, ProductCard, WsErrorReply } from '../../shared/types'
 
@@ -27,8 +27,13 @@ function isErrorReply(data: unknown): data is WsErrorReply {
   return typeof data === 'object' && data !== null && 'error' in data
 }
 
+/** Đổi JWT lấy vé 1 lần (30 s) để mở WebSocket: JWT không còn nằm trên URL /ws/chat (T-24.7). */
+function fetchTicket(token: string): Promise<{ ticket: string }> {
+  return requestJson('/api/me/ws-ticket', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+}
+
 // Kết nối kênh WEB qua WebSocket /ws/chat. Có tự kết nối lại và báo trạng thái rõ ràng.
-// Đã đăng nhập (US-13) thì gửi JWT qua ?token= để backend gắn hội thoại vào tài khoản.
+// Đã đăng nhập (US-13) thì lấy vé ở /api/me/ws-ticket rồi mở ?ticket= để backend gắn hội thoại vào tài khoản.
 export function useChatSocket() {
   const token = useCustomerSession()?.token ?? null
   const [lines, setLines] = useState<ChatLine[]>([])
@@ -39,6 +44,8 @@ export function useChatSocket() {
   const explicitlyClosedRef = useRef(false)
   const connectRef = useRef<() => void>(() => {})
   const replyTimerRef = useRef<number | null>(null)
+  // Lần nối đang chờ vé: bỏ kết quả của lần cũ nếu đã nối lại / đóng widget trong lúc chờ.
+  const attemptRef = useRef(0)
 
   const clearReplyTimer = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -47,22 +54,8 @@ export function useChatSocket() {
     }
   }, [])
 
-  const connect = useCallback(() => {
-    if (reconnectTimerRef.current !== null) {
-      window.clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
-
-    if (
-      socketRef.current &&
-      (socketRef.current.readyState === WebSocket.OPEN ||
-        socketRef.current.readyState === WebSocket.CONNECTING)
-    ) {
-      return
-    }
-
-    setStatus('connecting')
-    const socket = new WebSocket(wsUrl(token ? `/ws/chat?token=${encodeURIComponent(token)}` : '/ws/chat'))
+  const open = useCallback((url: string) => {
+    const socket = new WebSocket(url)
     socketRef.current = socket
 
     socket.onopen = () => {
@@ -118,7 +111,40 @@ export function useChatSocket() {
         console.error('Lỗi giải mã phản hồi WebSocket:', err)
       }
     }
-  }, [clearReplyTimer, token])
+  }, [clearReplyTimer])
+
+  const connect = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
+
+    if (
+      socketRef.current &&
+      (socketRef.current.readyState === WebSocket.OPEN ||
+        socketRef.current.readyState === WebSocket.CONNECTING)
+    ) {
+      return
+    }
+
+    setStatus('connecting')
+    const attempt = ++attemptRef.current
+    if (token) {
+      fetchTicket(token)
+        .then(({ ticket }) => {
+          if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+          open(wsUrl(`/ws/chat?ticket=${encodeURIComponent(ticket)}`))
+        })
+        .catch(() => {
+          if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+          // Không lấy được vé: thử lại như mất kết nối, không lặng lẽ nối thành khách vãng lai.
+          setStatus('closed')
+          reconnectTimerRef.current = window.setTimeout(() => connectRef.current(), RECONNECT_INTERVAL_MS)
+        })
+      return
+    }
+    open(wsUrl('/ws/chat'))
+  }, [token, open])
 
   useEffect(() => {
     connectRef.current = connect

@@ -1,7 +1,9 @@
+import hmac
 import logging
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.agent.graph import respond
@@ -10,6 +12,7 @@ from app.llm.base import LLMError
 from app.llm.factory import get_provider
 from app.rag.search import prewarm
 from app.schemas import ChatRequest, ChatResponse
+from app.tools.internal_api import CUSTOMER_CONTEXT
 
 log = logging.getLogger(__name__)
 # uvicorn chỉ cấu hình logger của nó. Logger "app" in INFO (thời gian từng chặng của /chat, T-43.4) ra stderr.
@@ -46,6 +49,21 @@ async def llm_unavailable(request: Request, error: LLMError) -> JSONResponse:
     return JSONResponse(status_code=502, content={"error": "llm_unavailable"})
 
 
-@app.post("/chat", response_model=ChatResponse)
+def require_hub(x_internal_token: str | None = Header(default=None)) -> None:
+    """Chỉ hub gọi được /chat (T-24.6, decisions #86): đã đặt INTERNAL_API_TOKEN thì header X-Internal-Token phải khớp.
+
+    /chat nhận customer_id trong body, nên ai gọi thẳng được brain là đọc được đơn/hồ sơ của khách đó. Chưa đặt token
+    (máy dev cũ) thì cho qua để không gãy, profile prod của backend bắt buộc đặt (T-24.8).
+    """
+    expected = os.getenv("INTERNAL_API_TOKEN", "").strip()
+    if expected and not hmac.compare_digest(expected.encode(), (x_internal_token or "").encode()):
+        raise HTTPException(status_code=401, detail="thiếu hoặc sai X-Internal-Token")
+
+
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_hub)])
 def chat(request: ChatRequest) -> ChatResponse:
-    return respond(request, provider)
+    token = CUSTOMER_CONTEXT.set(request.customer_context)
+    try:
+        return respond(request, provider)
+    finally:
+        CUSTOMER_CONTEXT.reset(token)

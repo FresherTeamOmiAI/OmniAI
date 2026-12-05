@@ -22,6 +22,10 @@ ALLOWED_COLUMNS = {
     "chatbot_catalog_search": PUBLIC_COLUMNS | {"sku", "embedding", "description", "ingredients_inci"},
 }
 MAX_ROWS = 100
+# Hàm được phép (T-24.6): đủ cho câu SELECT viết sẵn (CAST embedding) và lọc đơn giản. Hàm khác (pg_sleep, set_config,
+# current_setting, query_to_xml, version...) bị chặn: không đọc được bảng ngoài view nhưng vẫn treo DB, đổi cấu hình
+# phiên hoặc lộ thông tin máy chủ. Lớp này chỉ là lớp thứ hai: LLM không sinh SQL (chatbot_database_security.md).
+ALLOWED_FUNCTIONS = frozenset({"cast", "lower", "upper", "coalesce", "count", "trim", "length"})
 
 SEARCH_SQL = (
     "SELECT sku, brand, name, category, skin_types, skin_concerns, usage_time, "
@@ -58,6 +62,13 @@ def validate_sql(sql: str) -> str:
     for column in statement.find_all(exp.Column):
         if column.name.lower() not in allowed:
             raise SqlRejected("cột không thuộc catalog công khai")
+    for star in statement.find_all(exp.Star):
+        if not isinstance(star.parent, exp.Count):
+            raise SqlRejected("không SELECT *, phải ghi rõ cột")
+    for func in statement.find_all(exp.Func):
+        name = (func.name if isinstance(func, exp.Anonymous) else func.sql_name()).lower()
+        if name not in ALLOWED_FUNCTIONS:
+            raise SqlRejected(f"hàm {name} không được phép")
     limit = statement.args.get("limit")
     if limit is None:
         statement = statement.limit(MAX_ROWS)

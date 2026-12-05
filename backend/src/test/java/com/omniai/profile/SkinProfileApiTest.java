@@ -1,5 +1,7 @@
 package com.omniai.profile;
 
+import com.omniai.common.CustomerContextTokens;
+import static com.omniai.common.CustomerContextSupport.customerContext;
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
 import com.omniai.customer.Customer;
@@ -54,6 +56,9 @@ class SkinProfileApiTest {
              "pregnant": false, "consent": true}""";
 
     @Autowired
+    private CustomerContextTokens contextTokens;
+
+    @Autowired
     MockMvc mvc;
 
     @Autowired
@@ -87,7 +92,8 @@ class SkinProfileApiTest {
     }
 
     private ResultActions internal(MockHttpServletRequestBuilder request) throws Exception {
-        return mvc.perform(request.header("X-Internal-Token", INTERNAL).contentType(MediaType.APPLICATION_JSON));
+        return mvc.perform(request.header("X-Internal-Token", INTERNAL).with(customerContext(contextTokens))
+                .contentType(MediaType.APPLICATION_JSON));
     }
 
     /** Đẩy thay đổi của JPA xuống DB (cùng transaction test) trước khi kiểm bằng SQL. */
