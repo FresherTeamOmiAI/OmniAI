@@ -3,9 +3,14 @@
 from pydantic import BaseModel, Field
 
 
+# Giới hạn độ dài (T-24.4): hub đã chặn tin > CHAT_MAX_CHARS, đây là lớp thứ hai để request lạ không đốt token.
+MAX_TEXT_CHARS = 2000
+MAX_HISTORY_TURNS = 40
+
+
 class HistoryTurn(BaseModel):
     role: str
-    content: str
+    content: str = Field(max_length=8000)
 
 
 class ChatRequest(BaseModel):
@@ -14,9 +19,11 @@ class ChatRequest(BaseModel):
     channel_owned: bool = Field(description="True nếu là kênh shop sở hữu (được so sánh kênh, gửi link)")
     user_id: str
     customer_id: int | None = None
-    text: str
+    text: str = Field(max_length=MAX_TEXT_CHARS)
     # Các lượt trước của đúng cuộc chat này, cũ đến mới, không gồm câu hiện tại.
-    history: list[HistoryTurn] = Field(default_factory=list)
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+    # Token ngữ cảnh khách do hub ký (T-24.6): gửi lại ở X-Customer-Context khi gọi /api/internal/customers/{id}/**.
+    customer_context: str | None = Field(default=None, max_length=200)
 
 
 class SuggestedProduct(BaseModel):

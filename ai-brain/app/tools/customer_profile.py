@@ -5,6 +5,7 @@ Chỉ có khi `customer_id` khác null (khách đăng nhập web hoặc danh tí
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 import httpx
@@ -75,6 +76,22 @@ class SkinProfile:
         elif self.pregnant is False:
             parts.append("không mang thai")
         return "; ".join(parts)
+
+
+    def prompt_summary(self) -> str:
+        """Bản đưa vào system prompt (T-24.6, decisions #86). Dị ứng là chữ khách tự gõ (chat hoặc form web) nên có
+        thể chứa câu lệnh nhằm điều khiển bot: chỉ giữ chữ, số, khoảng trắng, gạch nối; tối đa 5 mục × 30 ký tự.
+        Sản phẩm có chất khách dị ứng đã bị loại bằng code trước khi tới LLM (rules/safety.safe_rows), nên LLM chỉ
+        cần biết tên để giải thích, không cần nguyên văn."""
+        clean = []
+        for allergy in self.allergies[:5]:
+            text = " ".join(_UNSAFE_PROMPT_CHARS.sub(" ", allergy).split())[:30]
+            if text:
+                clean.append(text)
+        return SkinProfile(self.skin_type, self.concerns, tuple(clean), self.pregnant).summary()
+
+
+_UNSAFE_PROMPT_CHARS = re.compile(r"[^\w\s-]", re.UNICODE)
 
 
 def _union(first: tuple[str, ...], second: tuple[str, ...], key=lambda value: value) -> tuple[str, ...]:
