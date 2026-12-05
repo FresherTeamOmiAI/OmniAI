@@ -58,6 +58,8 @@ export interface LinkSuggestion {
   lastOrderAt: string | null
   score: number
   reasons: string[]
+  /** Shop đã kiểm và duyệt gợi ý (US-38); khách vẫn phải tự xác nhận. */
+  reviewed: boolean
 }
 
 export type LinkErrorCode = 'link_code_invalid' | 'link_code_expired' | 'link_locked' | 'identity_already_linked'
