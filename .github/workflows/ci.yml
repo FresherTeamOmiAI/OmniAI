@@ -1,0 +1,122 @@
+# CI của OmniAI (T-16.1, US-16): chạy đúng các phần của tools/systembat/test-all.bat trên mỗi push/PR.
+# Không cần LLM_API_KEY: pytest ai-brain dùng provider giả (tests/conftest.py), backend/simulator dùng Testcontainers.
+# Bench thật với Gemini chạy tay bằng workflow bench.yml (cần secret LLM_API_KEY).
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (mvnw test, Testcontainers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test
+        working-directory: backend
+        run: ../mvnw -B -ntp test
+      - name: Báo cáo test khi lỗi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-surefire-reports
+          path: backend/target/surefire-reports/
+          retention-days: 7
+
+  simulators:
+    name: simulator ${{ matrix.sim }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sim: [tiktok-shop, shopee]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test
+        working-directory: simulators/${{ matrix.sim }}
+        run: ../../mvnw -B -ntp test
+      - name: Báo cáo test khi lỗi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.sim }}-surefire-reports
+          path: simulators/${{ matrix.sim }}/target/surefire-reports/
+          retention-days: 7
+
+  ai-brain:
+    name: ai-brain (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: ai-brain/requirements.txt
+      - name: Cài thư viện
+        run: pip install -r ai-brain/requirements.txt
+      - name: Test
+        working-directory: ai-brain
+        run: python -m pytest -q
+
+  python-tools:
+    name: bench + tools (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: bench/requirements.txt
+      - name: Cài thư viện
+        run: pip install -r bench/requirements.txt
+      - name: Test bench
+        working-directory: bench
+        run: python -m pytest -q
+      - name: Test tools (catalog, identity)
+        working-directory: tools
+        run: python -m pytest -q catalog/test_normalize_inci.py identity/test_gen_pairs.py
+
+  web:
+    name: web (lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

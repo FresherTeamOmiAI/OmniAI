@@ -62,7 +62,7 @@ Biến môi trường của `ai-brain` (đầy đủ ở [../../specs/overview.m
 | `LLM_PROVIDER` | `gemini` (mặc định) hoặc `groq` | Không còn provider giả |
 | `LLM_MODEL` | trống = `gemini-3.6-flash` (Gemini) / `qwen/qwen3.8-27b` (Groq) | decisions #14 |
 | `LLM_API_KEY` | key của provider | Bắt buộc. Không commit |
-| `LLM_THINKING_LEVEL` | `minimal` / `low` / `medium` / `high`, trống = `low` | Chỉ Gemini. `minimal` nhanh hơn nhiều, **chờ PO chốt** (mục 5.2) |
+| `LLM_THINKING_LEVEL` | `minimal` / `low` / `medium` / `high`, trống = `minimal` | Chỉ Gemini. PO chốt `minimal` ngày 05/12 (decisions #83, mục 5.2); `low` suy nghĩ kỹ hơn nhưng p95 5–6 s |
 | `CHATBOT_DB_URL` | role `chatbot_reader`, chỉ đọc view catalog | Bắt buộc |
 
 ## 4. Kịch bản demo
@@ -200,5 +200,5 @@ Người quan sát ghi chỗ vướng.
 ### Việc cần quyết (ghi lại, chưa làm)
 
 - **Diễn tập cần người thật ngoài nhóm**: agent không tự làm được. Đề xuất: 1 bạn khác nhóm + 1 người quan sát, 30 phút.
-- **Bật `LLM_THINKING_LEVEL=minimal`?** (decisions #81) PO chốt.
+- ~~**Bật `LLM_THINKING_LEVEL=minimal`?** (decisions #81) PO chốt.~~ Đã chốt 05/12: mặc định `minimal` (decisions #83).
 - **Chạy bench 104 ca với `qwen/qwen3.8-27b`** để điền dòng Groq ở mục 6.2: cần key Groq trong `.env` của người chạy.

@@ -27,6 +27,7 @@ PAIRS = [
     ("--color-warning", "--color-warning-soft", 4.5, "banner thử nghiệm / cảnh báo"),
     ("--color-danger", "--color-surface", 4.5, "lỗi dưới ô nhập"),
     ("--color-danger", "--color-danger-soft", 4.5, "hộp lỗi"),
+    ("--color-on-danger", "--color-danger", 4.5, "chữ trên nút xoá (T-56.2)"),
     ("--color-border-strong", "--color-surface", 3.0, "viền ô nhập trên thẻ"),
     ("--color-border-strong", "--color-bg", 3.0, "viền chip trên nền trang"),
     ("--color-focus", "--color-surface", 3.0, "vòng focus trên thẻ"),

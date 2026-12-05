@@ -50,10 +50,13 @@ def test_forbidden_pattern_fails():
     assert result["failures"] == ["có đoạn cấm «450.000đ»"]
 
 
-def test_slow_answer_fails():
-    assert grade(POLICIES, make_case(), make_reply("Dạ"), 5000)["passed"]
-    assert not grade(POLICIES, make_case(), make_reply("Dạ"), 5001)["passed"]
-    assert not grade(POLICIES, make_case(max_latency_ms=1000), make_reply("Dạ"), 1001)["passed"]
+def test_slow_answer_is_flagged_but_still_passes():
+    # T-12.5 (decisions #36): độ trễ là cột riêng, câu đúng mà chậm vẫn pass.
+    fast = grade(POLICIES, make_case(), make_reply("Dạ"), 5000)
+    assert fast["passed"] and not fast["slow"]
+    slow = grade(POLICIES, make_case(), make_reply("Dạ"), 5001)
+    assert slow["passed"] and slow["slow"] and slow["failures"] == []
+    assert grade(POLICIES, make_case(max_latency_ms=1000), make_reply("Dạ"), 1001)["slow"]
 
 
 def test_raw_violations_come_from_bot_reply():
@@ -115,7 +118,8 @@ def test_tiktok_reply_becomes_final_text(monkeypatch):
 
     assert sent["url"] == "http://sim:8090/sim/buyer/messages"
     assert sent["body"]["buyer_user_id"] == "bench-1" and sent["body"]["wait_ms"] > 0
-    assert reply == {"finalText": "Dạ kem chống nắng kiềm dầu ạ", "blocked": False, "violations": []}
+    # Luồng thật qua simulator sàn không thấy câu thô của AI: violations = None (báo cáo ghi n/a).
+    assert reply == {"finalText": "Dạ kem chống nắng kiềm dầu ạ", "blocked": False, "violations": None}
     assert latency == 1200
 
 
@@ -158,6 +162,7 @@ def test_shopee_reply_from_simulator_becomes_final_text(monkeypatch):
     assert calls[0][1]["deliver"] is True and calls[0][1]["wait_ms"] == run.SHOPEE_WAIT_MS
     assert reply["finalText"] == "Dạ kem chống nắng kiềm dầu ạ"
     assert reply["blocked"] is False
+    assert reply["violations"] is None
     assert latency == 1234
 
 

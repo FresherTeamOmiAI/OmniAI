@@ -100,7 +100,7 @@ a:not([class]):hover { color: var(--color-primary-hover); }
 .btn-primary:hover:not(:disabled) { border-color: var(--color-primary-hover); background: var(--color-primary-hover); color: var(--color-on-primary); }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--color-primary); padding: 0 var(--space-3); }
 .btn-ghost:hover:not(:disabled) { border-color: transparent; background: var(--color-primary-soft); }
-.btn-danger { background: var(--color-danger); border-color: var(--color-danger); color: #fff; }
+.btn-danger { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-on-danger); }
 .btn-danger:hover:not(:disabled) { filter: brightness(.92); }
 .btn-danger:disabled { opacity: .5; cursor: not-allowed; }
 .btn-sm { min-height: var(--control-h-sm); padding: 0 var(--space-4); }
