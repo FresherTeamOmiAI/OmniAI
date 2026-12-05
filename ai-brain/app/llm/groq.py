@@ -2,7 +2,7 @@
 
 import httpx
 
-from app.llm.base import LLMError
+from app.llm.base import LLMError, UsageTracker
 from app.llm.transcript import groq_messages
 from app.schemas import ChatRequest
 
@@ -19,6 +19,7 @@ class GroqProvider:
         self.model = model
         self._api_key = api_key
         self._transport = transport
+        self.usage = UsageTracker()
 
     def generate(self, request: ChatRequest, system_prompt: str) -> str:
         payload = {
@@ -32,6 +33,8 @@ class GroqProvider:
         if "gpt-oss" in self.model:
             payload["reasoning_effort"] = "low"
         body = self._post(payload)
+        used = body.get("usage") or {}
+        self.usage.record(self.model, used.get("prompt_tokens"), used.get("completion_tokens"))
         message = body.get("choices", [{}])[0].get("message", {})
         answer = (message.get("content") or "").strip()
         if not answer:

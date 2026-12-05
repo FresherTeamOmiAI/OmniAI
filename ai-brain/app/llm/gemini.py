@@ -7,7 +7,7 @@ trả lời nên câu không bị cắt như lúc trần 400 (T-06.4).
 
 import httpx
 
-from app.llm.base import LLMError
+from app.llm.base import LLMError, UsageTracker
 from app.llm.transcript import gemini_contents
 from app.schemas import ChatRequest
 
@@ -39,6 +39,7 @@ class GeminiProvider:
         self._transport = transport
         self.last_finish_reason = ""
         self.last_usage: dict = {}
+        self.usage = UsageTracker()
 
     def generate(self, request: ChatRequest, system_prompt: str) -> str:
         payload = {
@@ -53,6 +54,12 @@ class GeminiProvider:
         url = GENERATE_URL.format(model=self.model)
         body = self._post(url, payload, {"x-goog-api-key": self._api_key})
         self.last_usage = body.get("usageMetadata") or {}
+        meta = self.last_usage
+        self.usage.record(
+            self.model,
+            meta.get("promptTokenCount"),
+            (meta.get("candidatesTokenCount") or 0) + (meta.get("thoughtsTokenCount") or 0),
+        )
         candidate = (body.get("candidates") or [{}])[0]
         self.last_finish_reason = candidate.get("finishReason") or ""
         parts = candidate.get("content", {}).get("parts", [])
