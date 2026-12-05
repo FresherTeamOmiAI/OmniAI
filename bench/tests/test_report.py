@@ -20,7 +20,7 @@ def result(case_id="A", channel="WEB", passed=True, latency=100, raw=(), leaked=
 
 
 @pytest.mark.parametrize("values, percent, expected", [
-    (list(range(1, 12)), 95, 10),  # CỐ TÌNH SAI để kiểm CI báo đỏ (AC T-16.1), sẽ revert    # n=11: ceil(10,45) = 11 → phần tử lớn nhất (code cũ lấy phần tử thứ 10)
+    (list(range(1, 12)), 95, 11),    # n=11: ceil(10,45) = 11 → phần tử lớn nhất (code cũ lấy phần tử thứ 10)
     (list(range(1, 21)), 95, 19),
     (list(range(1, 101)), 95, 95),
     ([3125, 6198], 95, 6198),        # ví dụ review S2: code cũ báo 3125
