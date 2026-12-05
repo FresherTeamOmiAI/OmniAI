@@ -91,6 +91,8 @@ class ProductRow:
     description: str = ""
     active: bool = True
     embedding: tuple[float, ...] | None = None
+    # INCI theo thứ tự bao bì, cách nhau ", " (V35, T-27.2). Rỗng khi DB cũ chưa có cột hoặc sản phẩm chưa khai.
+    ingredients: str = ""
 
     def vector(self) -> tuple[float, ...]:
         return self.embedding if self.embedding is not None else embed(product_text(self))
@@ -398,7 +400,8 @@ def optional_price(value) -> int | None:
 
 
 def _row_from_record(record: tuple) -> ProductRow:
-    sku, brand, name, category, skin_types, concerns, usage_time, web, shopee, tiktok, description, raw_vector = record
+    sku, brand, name, category, skin_types, concerns, usage_time, web, shopee, tiktok, description, raw_vector = record[:12]
+    inci = record[12] if len(record) > 12 else None
     row = ProductRow(
         sku=sku,
         brand=brand,
@@ -412,6 +415,7 @@ def _row_from_record(record: tuple) -> ProductRow:
         price_tiktok=optional_price(tiktok),
         description=description or "",
         embedding=_parse_vector(raw_vector),
+        ingredients=inci or "",
     )
     # Vector có sẵn trong DB thì parse 1 lần lúc nạp; sản phẩm chưa index thì nhúng 1 lần ở đây, không mỗi câu chat.
     return row if row.embedding is not None else replace(row, embedding=embed(product_text(row)))

@@ -93,9 +93,11 @@ class OmniAiApplicationTests {
                 statement.execute("SET ROLE chatbot_reader");
                 try {
                     try (ResultSet rows = statement.executeQuery(
-                            "SELECT description FROM chatbot_catalog_search WHERE sku = 'CERA-CLE-01'")) {
+                            "SELECT description, ingredients_inci FROM chatbot_catalog_search WHERE sku = 'CERA-CLE-01'")) {
                         assertThat(rows.next()).isTrue();
                         assertThat(rows.getString(1)).isNotBlank();
+                        // V35 (T-27.2): INCI theo thứ tự bao bì để ai-brain kiểm xung đột hoạt chất.
+                        assertThat(rows.getString(2)).startsWith("Aqua, ").contains("Niacinamide");
                     }
                     try (ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM chatbot_catalog")) {
                         assertThat(rows.next()).isTrue();

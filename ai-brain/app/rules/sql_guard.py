@@ -19,13 +19,13 @@ PUBLIC_COLUMNS = frozenset(
 )
 ALLOWED_COLUMNS = {
     "chatbot_catalog": PUBLIC_COLUMNS,
-    "chatbot_catalog_search": PUBLIC_COLUMNS | {"sku", "embedding", "description"},
+    "chatbot_catalog_search": PUBLIC_COLUMNS | {"sku", "embedding", "description", "ingredients_inci"},
 }
 MAX_ROWS = 100
 
 SEARCH_SQL = (
     "SELECT sku, brand, name, category, skin_types, skin_concerns, usage_time, "
-    "price_web, price_shopee, price_tiktok, description, CAST(embedding AS TEXT) AS embedding "
+    "price_web, price_shopee, price_tiktok, description, CAST(embedding AS TEXT) AS embedding, ingredients_inci "
     "FROM chatbot_catalog_search ORDER BY sku LIMIT 100"
 )
 # Câu SELECT duy nhất brain chạy (từ T-43.4 không đọc view chatbot_catalog nữa). View có hơn 100 sản phẩm active,

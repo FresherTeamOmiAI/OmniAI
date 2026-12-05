@@ -37,6 +37,7 @@ _ASK_ORDERS = (
 class OrderLine:
     name: str
     quantity: int
+    sku: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,11 @@ def fetch_orders(customer_id: int, limit: int = ORDER_LIMIT, client: httpx.Clien
             channel=str(order.get("channel") or ""),
             created_at=str(order.get("createdAt") or ""),
             lines=tuple(
-                OrderLine(str(item.get("name") or item.get("sku") or ""), int(item.get("quantity") or 0))
+                OrderLine(
+                    str(item.get("name") or item.get("sku") or ""),
+                    int(item.get("quantity") or 0),
+                    str(item.get("sku") or ""),
+                )
                 for item in order.get("items") or []
             ),
         )
