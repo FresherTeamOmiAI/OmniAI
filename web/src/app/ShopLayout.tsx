@@ -29,6 +29,7 @@ export function ShopLayout() {
             <NavLink to="/admin/promotions" className={tabClass}>Admin · Khuyến mãi</NavLink>
             <NavLink to="/admin/orders" className={tabClass}>Admin · Đơn sàn</NavLink>
             <NavLink to="/admin/conversations" className={tabClass}>Admin · Hội thoại</NavLink>
+            <NavLink to="/admin/metrics" className={tabClass}>Admin · Độ trễ & chi phí</NavLink>
             <NavLink to="/admin/policy" className={tabClass}>Admin · Thử luật kênh</NavLink>
           </nav>
         </div>

@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { LinkAccountPage, LoginPage, PersonalDataPage, SkinProfilePage } from '../features/account'
 import { ConversationInboxPage } from '../features/conversation-inbox'
+import { MetricsAdminPage } from '../features/metrics-admin'
 import { ShopeeProductPage, TiktokProductPage } from '../features/marketplace'
 import { PolicyPlaygroundPage } from '../features/policy-playground'
 import { ProductAdminPage } from '../features/product-admin'
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="admin/promotions" element={<PromotionAdminPage />} />
           <Route path="admin/orders" element={<OrderAdminPage />} />
           <Route path="admin/conversations" element={<ConversationInboxPage />} />
+          <Route path="admin/metrics" element={<MetricsAdminPage />} />
           <Route path="admin/policy" element={<PolicyPlaygroundPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
