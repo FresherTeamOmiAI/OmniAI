@@ -68,14 +68,14 @@ Simulator chung `/api/simulator/{channel}/messages` vẫn giữ cho bench và `/
 - Fixture hợp đồng dùng chung cho hub và simulator: `shared/channel-fixtures/tiktok/` (mục Example của docv2; webhook và token ghi chưa đối chiếu).
 
 ## Đồng bộ hub ↔ kênh (trụ E, decisions #23)
-Hub (backend) là nguồn dữ liệu gốc. Bảng endpoint từng sàn viết ở T-48.3. Chiều đi đã có khung (T-49.1), chưa có connector sàn nào.
+Hub (backend) là nguồn dữ liệu gốc. **Bảng loại dữ liệu × sàn × endpoint/webhook: [data-flows.md](data-flows.md)** (T-48.3). Cả 2 sàn đã có connector chiều đi (sản phẩm, giá, tồn, khuyến mãi, trạng thái đơn) và nguồn chiều về (chat, đơn, duyệt sản phẩm, đánh giá).
 
 | Chiều | Dữ liệu | US · Sprint |
 |---|---|---|
 | Đi (hub → sàn) | Sản phẩm (tên, mô tả, ảnh, thành phần) | US-49 S3 (Shopee), US-50 S4 (TikTok Shop) |
 | Đi | Giá theo kênh, tồn kho | US-50 S4 |
 | Đi | Khuyến mãi (voucher, flash sale) | US-52 S6, cần US-33 (S5) |
-| Đi | Trạng thái xử lý đơn (xác nhận, hủy) | US-53 S6: phần hub xong (T-53.1: `/api/admin/orders`, màn `/admin/orders`, huỷ cộng tồn). Cổng `order.OrderStatusPusher` chưa có bean nào: TikTok (TuTM), Shopee (ChienPX) cài thì nút mới hiện |
+| Đi | Trạng thái xử lý đơn (xác nhận, hủy) | US-53 S6: xong cả 2 sàn (T-53.1 hub `/api/admin/orders`, màn `/admin/orders`, huỷ cộng tồn; `order.OrderStatusPusher`: `TiktokOrderStatusPusher` T-53.2, `ShopeeOrderStatusPusher` T-53.3) |
 | Về (sàn → hub) | Hội thoại chăm sóc khách hàng | US-21, US-25 (S2), lưu ở US-11 (S2), xem ở US-14 (S3) |
 | Về | Đơn hàng, kéo theo trừ tồn kho | US-51 S5: xong. Nhận đơn (T-51.3) → `MarketplaceStockListener` → `StockService` trừ tồn / cộng lại khi huỷ → sync đẩy tồn ra mọi sàn (T-51.4) |
 | Về | Trạng thái duyệt/vi phạm sản phẩm | US-54 S7 |
