@@ -1,7 +1,7 @@
 import os
 
 from app.llm.base import LLMProvider
-from app.llm.gemini import GeminiProvider
+from app.llm.gemini import DEFAULT_THINKING_LEVEL, GeminiProvider
 from app.llm.groq import GroqProvider
 
 # Mặc định khi LLM_MODEL để trống. Khớp decisions #14.
@@ -28,5 +28,6 @@ def get_provider() -> LLMProvider:
         raise ValueError(f"LLM_PROVIDER={name} cần LLM_API_KEY")
     model = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODELS[name]
     if name == "gemini":
-        return GeminiProvider(model, api_key)
+        level = os.getenv("LLM_THINKING_LEVEL", "").strip().lower() or DEFAULT_THINKING_LEVEL
+        return GeminiProvider(model, api_key, thinking_level=level)
     return GroqProvider(model, api_key)

@@ -253,8 +253,12 @@ def suggestion_lines(hits: list[ProductRow], channel: str, owned: bool) -> list[
     return lines
 
 
-def catalog_snapshot(rows: list[ProductRow], channel: str, owned: bool) -> CatalogSnapshot:
-    """Dòng sản phẩm cho prompt. Kênh owned thấy giá cả 3 kênh, kênh sàn chỉ thấy giá của sàn đó."""
+def catalog_snapshot(rows: list[ProductRow], channel: str, owned: bool, with_prices: bool = True) -> CatalogSnapshot:
+    """Dòng sản phẩm cho prompt. Kênh owned thấy giá cả 3 kênh, kênh sàn chỉ thấy giá của sàn đó.
+
+    with_prices=False (T-44.1): thẻ gợi ý đã hiện giá nên dòng prompt bỏ giá, LLM không có giá để chép lại.
+    `prices` vẫn là giá của các dòng đó, để câu LLM lỡ nêu đúng giá trên thẻ không bị xoá.
+    """
     lines = []
     prices: set[int] = set()
     for row in rows:
@@ -270,7 +274,8 @@ def catalog_snapshot(rows: list[ProductRow], channel: str, owned: bool) -> Catal
             continue
         prices.update(amount for _, amount in shown)
         detail = ", ".join(part for part in (row.category, row.skin_types, row.usage_time) if part)
-        lines.append(f"{row.brand} — {row.name}" + (f" ({detail})" if detail else "") + f" — {price_text}")
+        line = f"{row.brand} — {row.name}" + (f" ({detail})" if detail else "")
+        lines.append(line + f" — {price_text}" if with_prices else line)
     return CatalogSnapshot(tuple(lines), frozenset(prices))
 
 
