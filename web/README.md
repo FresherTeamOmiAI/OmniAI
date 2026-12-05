@@ -6,7 +6,14 @@ React + Vite + TypeScript + React Router, tổ chức **modular theo feature**. 
 npm install
 npm run dev      # http://localhost:5173   ·   http://localhost:5173/admin/policy
 npm run build
+npm test         # Vitest + Testing Library, chạy cả trong CI (T-16.2)
 ```
+
+## Test
+
+- Test nằm cạnh code, đuôi `.test.ts` / `.test.tsx`; môi trường jsdom (`vite.config.ts`, mục `test`).
+- Hiện có: `shared/lib/http.test.ts` (lỗi ProblemDetail, 204, câu lỗi mặc định), `features/product-admin/auth.test.ts` và `LoginForm.test.tsx` (cổng đăng nhập admin), `features/chat/useChatSocket.test.ts` (WebSocket giả: gửi/nhận, im khi nhân viên đang lo, timeout 35 s, tự nối lại 3 s).
+- Windows: nếu gặp `Vitest failed to find the current suite`, mở terminal ở đường dẫn có **ổ đĩa viết hoa** (`D:\...`, không phải `d:\...`). Vitest nạp 2 bản module khi chữ ổ đĩa khác nhau.
 
 ## Cấu trúc
 
@@ -37,4 +44,4 @@ Mỗi feature thường gồm: `XxxPage.tsx` / component, `api.ts` (gọi API), 
 4. Gọi API qua `shared/lib/http.ts`, không gọi `fetch` rải rác trong component.
 5. Thêm trang mới: tạo `features/<tên>/`, export trong `index.ts`, rồi khai báo route trong `app/App.tsx`.
 
-Feature dự kiến thêm: `identity/` (đăng nhập, liên kết kênh, quyền dữ liệu – LucVT), `admin-inbox/` (TuTM), `catalog-admin/`, `promotion-admin/` (LucVT), `bench-report/` (HungDQ).
+Feature dự kiến thêm: `identity/` (đăng nhập, liên kết kênh, quyền dữ liệu – LucVT), `admin-inbox/` (TuTM), `catalog-admin/`, `promotion-admin/` (LucVT). Trang `bench-report/` đã huỷ (decisions #82).
