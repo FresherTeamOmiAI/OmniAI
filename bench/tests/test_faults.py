@@ -2,10 +2,11 @@
 from bench.faults import Outcome, Profile, Summary, report_md, shopee_replies, tiktok_faults, tiktok_replies
 
 
-def test_tiktok_counts_only_customer_service_messages_per_conversation():
+def test_tiktok_counts_bot_and_staff_messages_per_conversation():
+    # Bot của hub gửi ROBOT (HttpTiktokShopClient), nhân viên gửi CUSTOMER_SERVICE (T-45.3 B-01).
     dump = [
         {"conversation": {"id": "c1"}, "messages": [
-            {"sender": {"role": "BUYER"}}, {"sender": {"role": "CUSTOMER_SERVICE"}}]},
+            {"sender": {"role": "BUYER"}}, {"sender": {"role": "ROBOT"}}]},
         {"conversation": {"id": "c2"}, "messages": [
             {"sender": {"role": "BUYER"}}, {"sender": {"role": "SYSTEM"}},
             {"sender": {"role": "CUSTOMER_SERVICE"}}, {"sender": {"role": "CUSTOMER_SERVICE"}}]},

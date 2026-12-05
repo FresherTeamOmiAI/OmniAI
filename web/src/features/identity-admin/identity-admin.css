@@ -1,0 +1,30 @@
+/* Admin > Danh tính (/admin/identities, US-38). Dùng lại .product-table, .chip, .badge, .cell-sub của admin. */
+.identity-tabs { margin-bottom: var(--space-4); }
+.identity-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.identity-toolbar input[type="search"] { min-width: 280px; }
+.link-button {
+  padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; text-align: left;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.link-button:hover { color: var(--color-primary-hover); }
+.identity-detail-row > td, .table-wrap tbody tr.identity-detail-row:hover td { background: var(--color-surface-2); }
+.identity-compare { display: grid; gap: var(--space-4); }
+.identity-compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
+.identity-compare h3 { margin: 0 0 var(--space-1); font-size: var(--text-base); }
+.identity-compare p.muted { margin: 0 0 var(--space-2); font-size: var(--text-xs); }
+.identity-profile {
+  display: grid; grid-template-columns: 6.5rem 1fr; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-3);
+  padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px);
+  background: var(--color-surface);
+}
+.identity-profile dt { color: var(--color-muted); }
+.identity-profile dd { margin: 0; overflow-wrap: anywhere; }
+.identity-actions, .identity-unlink { display: grid; gap: var(--space-2); max-width: 520px; }
+.identity-unlink { min-width: 260px; }
+.identity-actions .row-actions, .identity-unlink .row-actions { display: flex; gap: var(--space-2); justify-content: flex-start; }
+.identity-results { display: grid; gap: var(--space-2); padding: 0; margin: 0 0 var(--space-4); list-style: none; }
+.identity-customer h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-base); }
+.identity-suggestion-list { display: grid; gap: var(--space-2); padding-left: var(--space-5); font-size: var(--text-sm); }
+@media (max-width: 760px) {
+  .identity-compare-grid { grid-template-columns: 1fr; }
+}

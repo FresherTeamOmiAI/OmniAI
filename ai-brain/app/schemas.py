@@ -29,9 +29,20 @@ class SuggestedProduct(BaseModel):
     category: str
 
 
+class Usage(BaseModel):
+    """Token của lượt gọi LLM trong 1 câu trả lời (US-42, T-42.1). Backend tính chi phí theo bảng giá của model."""
+
+    model: str
+    input_tokens: int = 0
+    # Gồm cả token suy nghĩ (Gemini tính tiền như token ra).
+    output_tokens: int = 0
+
+
 class ChatResponse(BaseModel):
     reply: str
     provider: str
+    # None khi câu trả lời không gọi LLM (luật, tool tất định, hồ sơ da...).
+    usage: Usage | None = None
     warnings: list[str] = []
     handoff: bool = False
     # Sản phẩm có dòng thẻ trong reply, đúng thứ tự xuất hiện. Kênh nào cũng trả; backend chỉ gửi xuống widget WEB.

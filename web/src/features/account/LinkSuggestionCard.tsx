@@ -157,6 +157,7 @@ function SuggestionItem({ suggestion, token, onLinked, onRejected, onGone, onUna
         {suggestion.lastOrderAt && <>, gần nhất ngày {formatDate(suggestion.lastOrderAt)}</>}
         {why && <>, có {why} với các đơn của bạn</>}.
       </p>
+      {suggestion.reviewed && <p className="link-suggestion-reviewed">Nhân viên shop đã kiểm tra gợi ý này.</p>}
       <small className="muted">
         Shop chỉ liên kết khi bạn xác nhận. Không phải bạn thì bấm "Không phải tôi", shop sẽ không hỏi lại.
       </small>
