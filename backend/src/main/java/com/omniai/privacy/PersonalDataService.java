@@ -6,6 +6,7 @@ import com.omniai.customer.ConsentLog;
 import com.omniai.customer.ChannelIdentityRepository;
 import com.omniai.customer.Customer;
 import com.omniai.customer.CustomerRepository;
+import com.omniai.identity.IdentityUnlinker;
 import com.omniai.profile.SkinProfileRepository;
 import com.omniai.profile.SkinProfileView;
 import jakarta.persistence.EntityManager;
@@ -106,12 +107,15 @@ public class PersonalDataService {
     private final SkinProfileRepository profiles;
     private final ConsentLog consents;
     private final JdbcTemplate jdbc;
+    private final IdentityUnlinker unlinker;
     private final Clock clock = Clock.systemUTC();
     @PersistenceContext
     private EntityManager em;
 
     public PersonalDataService(CustomerRepository customers, ChannelIdentityRepository identities,
-                               SkinProfileRepository profiles, ConsentLog consents, JdbcTemplate jdbc) {
+                               SkinProfileRepository profiles, ConsentLog consents, JdbcTemplate jdbc,
+                               IdentityUnlinker unlinker) {
+        this.unlinker = unlinker;
         this.customers = customers;
         this.identities = identities;
         this.profiles = profiles;
@@ -153,14 +157,7 @@ public class PersonalDataService {
             throw new WebIdentityNotUnlinkable();
         }
         // Hội thoại của danh tính này không còn thuộc khách; đơn sàn tự ẩn vì tra lúc đọc (decisions #52).
-        jdbc.update("UPDATE conversation SET customer_id = NULL WHERE customer_id = ? AND channel = ? AND channel_user_id = ?",
-                customerId, identity.getChannel().name(), identity.getExternalId());
-        identity.setCustomer(null);
-        identity.setLinkedBy(null);
-        identity.setConfidence(null);
-        identity.setConsentAt(null);
-        identities.flush();
-        consents.record(customerId, ConsentLog.Type.CHANNEL_LINK, ConsentLog.Action.WITHDRAWN, clock.instant());
+        unlinker.unlink(identity, clock.instant());
         log.info("Khách {} gỡ liên kết danh tính {} ({})", customerId, identityId, identity.getChannel());
     }
 

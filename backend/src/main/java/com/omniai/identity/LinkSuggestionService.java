@@ -71,11 +71,15 @@ public class LinkSuggestionService {
     /**
      * 1 gợi ý cho web.
      *
-     * @param reasons mã bằng chứng làm tăng điểm ({@code NAME_SAME}, {@code PHONE_TAIL_SAME}, {@code DISTRICT_SAME},
-     *                {@code SKU_SHARED}...), để web giải thích vì sao gợi ý
+     * @param reasons  mã bằng chứng làm tăng điểm ({@code NAME_SAME}, {@code PHONE_TAIL_SAME}, {@code DISTRICT_SAME},
+     *                 {@code SKU_SHARED}...), để web giải thích vì sao gợi ý
+     * @param reviewed shop đã kiểm và duyệt gợi ý này (US-38); khách vẫn phải tự xác nhận
      */
     public record SuggestionView(long id, ChannelType channel, int orderCount, Instant lastOrderAt, double score,
-                                 List<String> reasons) {
+                                 List<String> reasons, boolean reviewed) {
+    }
+
+    private record Upserted(long id, boolean reviewed) {
     }
 
     private record Scored(Buyer buyer, IdentitySimilarity.Match match) {
@@ -132,12 +136,12 @@ public class LinkSuggestionService {
                 continue;
             }
             IdentitySimilarity.Match m = best.get().match();
-            Long id = upsertPending(customerId, buyer, m);
-            if (id == null) {
-                continue; // khách đã trả lời gợi ý này giữa chừng
+            Upserted row = upsertPending(customerId, buyer, m);
+            if (row == null) {
+                continue; // khách đã trả lời, hoặc admin đã bác gợi ý này giữa chừng
             }
-            out.add(new SuggestionView(id, buyer.channel(), ((Number) c.get("orders")).intValue(),
-                    toInstant(c.get("last_order_at")), round(m.score()).doubleValue(), reasons(m)));
+            out.add(new SuggestionView(row.id(), buyer.channel(), ((Number) c.get("orders")).intValue(),
+                    toInstant(c.get("last_order_at")), round(m.score()).doubleValue(), reasons(m), row.reviewed()));
         }
         out.sort(Comparator.comparingDouble(SuggestionView::score).reversed()
                 .thenComparing(SuggestionView::lastOrderAt, Comparator.nullsLast(Comparator.reverseOrder())));
@@ -217,7 +221,7 @@ public class LinkSuggestionService {
         return anchors;
     }
 
-    /** Người mua sàn chưa gắn ai, có đơn trùng đuôi SĐT hoặc tên với 1 mốc, khách chưa trả lời. */
+    /** Người mua sàn chưa gắn ai, có đơn trùng đuôi SĐT hoặc tên với 1 mốc, khách chưa trả lời, admin chưa bác. */
     private List<Map<String, Object>> candidates(long customerId, Set<String> phones, Set<String> names) {
         // IN () rỗng không hợp lệ; "" không bao giờ trùng (cột lưu NULL thay cho rỗng).
         MapSqlParameterSource p = new MapSqlParameterSource()
@@ -238,7 +242,8 @@ public class LinkSuggestionService {
                                     AND ci.customer_id IS NOT NULL)
                   AND NOT EXISTS (SELECT 1 FROM link_suggestion s
                                   WHERE s.customer_id = :customer AND s.channel = o.channel_code
-                                    AND s.buyer_external_id = o.buyer_external_id AND s.status <> 'PENDING')
+                                    AND s.buyer_external_id = o.buyer_external_id
+                                    AND (s.status <> 'PENDING' OR s.review = 'REJECTED'))
                 GROUP BY o.channel_code, o.buyer_external_id
                 ORDER BY max(o.created_at) DESC
                 LIMIT :limit""", p);
@@ -254,28 +259,29 @@ public class LinkSuggestionService {
                 .max(Comparator.comparingDouble(s -> s.match().score()));
     }
 
-    /** @return id của gợi ý, null nếu khách đã xác nhận / từ chối người mua này */
-    private Long upsertPending(long customerId, Buyer buyer, IdentitySimilarity.Match m) {
-        List<Long> ids = jdbc.queryForList("""
+    /** @return gợi ý, null nếu khách đã xác nhận / từ chối người mua này hoặc admin đã bác (US-38) */
+    private Upserted upsertPending(long customerId, Buyer buyer, IdentitySimilarity.Match m) {
+        List<Upserted> rows = jdbc.query("""
                 INSERT INTO link_suggestion (customer_id, channel, buyer_external_id, score, reasons, created_at)
                 VALUES (:customer, :channel, :buyer, :score, :reasons, :now)
                 ON CONFLICT (customer_id, channel, buyer_external_id)
                     DO UPDATE SET score = EXCLUDED.score, reasons = EXCLUDED.reasons
-                    WHERE link_suggestion.status = 'PENDING'
-                RETURNING id""", new MapSqlParameterSource()
+                    WHERE link_suggestion.status = 'PENDING' AND link_suggestion.review IS DISTINCT FROM 'REJECTED'
+                RETURNING id, review""", new MapSqlParameterSource()
                 .addValue("customer", customerId)
                 .addValue("channel", buyer.channel().name())
                 .addValue("buyer", buyer.externalId())
                 .addValue("score", round(m.score()))
                 .addValue("reasons", String.join(",", reasons(m)))
-                .addValue("now", OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)), Long.class);
-        return ids.isEmpty() ? null : ids.getFirst();
+                .addValue("now", OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)),
+                (rs, i) -> new Upserted(rs.getLong(1), "APPROVED".equals(rs.getString(2))));
+        return rows.isEmpty() ? null : rows.getFirst();
     }
 
     private Buyer pendingOf(long customerId, long suggestionId) {
         List<Buyer> rows = jdbc.query("""
                 SELECT channel, buyer_external_id FROM link_suggestion
-                WHERE id = :id AND customer_id = :customer AND status = 'PENDING'
+                WHERE id = :id AND customer_id = :customer AND status = 'PENDING' AND review IS DISTINCT FROM 'REJECTED'
                 FOR UPDATE""", new MapSqlParameterSource().addValue("id", suggestionId).addValue("customer", customerId),
                 (rs, i) -> new Buyer(ChannelType.valueOf(rs.getString(1)), rs.getString(2)));
         if (rows.isEmpty()) {

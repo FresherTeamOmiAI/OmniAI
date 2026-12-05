@@ -2,6 +2,7 @@ package com.omniai.conversation;
 
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
+import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.ConversationMessage.DeliveryStatus;
 
 /**
@@ -26,6 +27,11 @@ public interface ConversationRecorder {
 
     /** Lưu câu bot gửi ra (rawText, finalText, luật vi phạm, blocked, handoff). */
     void reply(CanonicalMessage message, BotReply reply);
+
+    /** Như {@link #reply(CanonicalMessage, BotReply)}, kèm độ trễ và token (US-42) khi câu do AI Brain trả lời. */
+    default void reply(CanonicalMessage message, BotReply reply, ReplyMetrics metrics) {
+        reply(message, reply);
+    }
 
     /**
      * Ghi kết quả gửi câu trả lời cho {@code message} ra kênh gửi async (T-25.4). {@code FAILED} thì câu đó thành
