@@ -57,7 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Kiểm: chữ ký, chống replay, trả 200 trước khi gọi Brain, chống trùng, bỏ qua tin của shop, luật TIKTOK, OAuth,
  * gửi lỗi sau khi đã trả 200 thì thử lại / handoff, hàng đợi đầy trả 503 (T-25.4).
  */
-@SpringBootTest(properties = {"omniai.tiktok.app-key=test-app", "omniai.tiktok.app-secret=test-secret",
+// Nhiều tin của cùng một buyer trong 1 phút: tắt rate limit (T-24.4) vì test này đo chống trùng.
+@SpringBootTest(properties = {"omniai.chat.per-minute=0", "omniai.tiktok.app-key=test-app", "omniai.tiktok.app-secret=test-secret",
         "omniai.tiktok.send-attempts=4", "omniai.tiktok.send-retry-backoff=20ms"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)

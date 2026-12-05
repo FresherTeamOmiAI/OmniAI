@@ -124,6 +124,15 @@ omniai:
     poll-interval-ms: 1000
     max-attempts: 4
     retry-backoff: 2s
+  # Cửa chặn trước AI Brain (T-24.4, decisions #84): mỗi người gửi tối đa per-minute tin/phút, per-day tin/ngày; khách WEB
+  # chưa đăng nhập còn bị đếm theo IP; tin dài hơn max-chars ký tự thì trả câu nhắc, không gọi Brain. Giá trị <= 0 là tắt.
+  chat:
+    rate-store: ${CHAT_RATE_STORE:${IDEMPOTENCY_STORE:redis}}
+    per-minute: ${CHAT_RATE_PER_MINUTE:12}
+    per-day: ${CHAT_RATE_PER_DAY:300}
+    ip-per-minute: ${CHAT_RATE_IP_PER_MINUTE:60}
+    max-chars: ${CHAT_MAX_CHARS:1000}
+    retry-after: 30s
   # Chống trùng webhook/tin của kênh (US-29, T-29.1). redis (mặc định): đúng cả khi chạy nhiều instance, Redis lỗi thì
   # tạm dùng bộ nhớ (decisions #66). memory: một instance, test.
   idempotency:

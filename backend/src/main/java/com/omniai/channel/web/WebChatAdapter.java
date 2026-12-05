@@ -15,6 +15,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -36,9 +37,13 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     private static final Logger log = LoggerFactory.getLogger(WebChatAdapter.class);
 
     /** Payload đã kèm session (và customerId nếu đã đăng nhập) để chuyển sang CanonicalMessage. */
-    public record Inbound(String sessionId, WebChatInbound body, Long customerId) {
+    public record Inbound(String sessionId, WebChatInbound body, Long customerId, String clientIp) {
+        public Inbound(String sessionId, WebChatInbound body, Long customerId) {
+            this(sessionId, body, customerId, null);
+        }
+
         public Inbound(String sessionId, WebChatInbound body) {
-            this(sessionId, body, null);
+            this(sessionId, body, null, null);
         }
     }
 
@@ -89,7 +94,8 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
                 conversationId,
                 text,
                 Instant.now(),
-                Map.of());
+                // IP để rate limit khách vãng lai theo IP (T-24.4): khách đổi session là thành người gửi mới.
+                payload.clientIp() == null ? Map.of() : Map.of("clientIp", payload.clientIp()));
     }
 
     /** Id hội thoại của session: đã đăng nhập theo khách, vãng lai theo session. */
@@ -146,8 +152,17 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
         }
 
         Long customerId = session.getAttributes().get(WebChatAuthInterceptor.CUSTOMER_ID) instanceof Long id ? id : null;
-        BotReply reply = router.handle(toCanonical(new Inbound(session.getId(), body, customerId)));
-        send(session, reply);
+        BotReply reply = router.handle(toCanonical(new Inbound(session.getId(), body, customerId, clientIp(session))));
+        send(session, WebReply.of(reply));
+    }
+
+    private static String clientIp(WebSocketSession session) {
+        try {
+            InetSocketAddress remote = session.getRemoteAddress();
+            return remote == null || remote.getAddress() == null ? null : remote.getAddress().getHostAddress();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private void send(WebSocketSession session, Object payload) throws Exception {
