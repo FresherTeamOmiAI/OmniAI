@@ -219,14 +219,16 @@ def sync_project(items):
 
     status = next(f for f in gh("project", "field-list", number, "--owner", OWNER, "--format", "json")["fields"]
                   if f["name"] == "Status")
-    todo_id = next(o["id"] for o in status["options"] if o["name"] == "Todo")
+    option_id = {o["name"]: o["id"] for o in status["options"]}
     in_project = board_items()
     for issue, estimate in items:
         item = in_project.get(issue["html_url"])
         if item is not None and not item.get("status"):
-            print(f"status Todo -> {issue['title']}")
+            # Issue đã đóng mà chưa lên board (vd. task thêm tay rồi làm xong luôn) thì vào thẳng Done, không phải Todo.
+            name = "Done" if issue.get("state") == "closed" else "Todo"
+            print(f"status {name} -> {issue['title']}")
             gh("project", "item-edit", "--id", item["id"], "--project-id", project_id,
-               "--field-id", status["id"], "--single-select-option-id", todo_id, parse=False)
+               "--field-id", status["id"], "--single-select-option-id", option_id[name], parse=False)
         if estimate is not None and item is not None and item.get("estimate (md)") is None:
             print(f"estimate {estimate} -> {issue['title']}")
             gh("project", "item-edit", "--id", item["id"], "--project-id", project_id,
