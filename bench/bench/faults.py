@@ -99,12 +99,16 @@ def tiktok_send(client: httpx.Client, run_id: str, i: int) -> str:
     return r.json()["conversation_id"]
 
 
+SHOP_ROLES = {"ROBOT", "CUSTOMER_SERVICE"}
+
+
 def tiktok_replies(dump: list[dict]) -> dict[str, int]:
-    """conversation_id -> số tin shop trả lời (role CUSTOMER_SERVICE; bỏ tin BUYER, SYSTEM)."""
+    """conversation_id -> số tin shop trả lời: bot của hub gửi ROBOT, nhân viên (US-35) gửi CUSTOMER_SERVICE;
+    bỏ tin BUYER, SYSTEM. T-45.3 B-01: trước chỉ đếm CUSTOMER_SERVICE nên mọi câu bot bị tính là mất."""
     out = {}
     for c in dump:
         conv_id = c["conversation"]["id"]
-        out[conv_id] = sum(1 for m in c["messages"] if (m.get("sender") or {}).get("role") == "CUSTOMER_SERVICE")
+        out[conv_id] = sum(1 for m in c["messages"] if (m.get("sender") or {}).get("role") in SHOP_ROLES)
     return out
 
 
