@@ -15,6 +15,7 @@ _CARD_LINE = re.compile(r"(?m)^\d+\.\s+.+\s—\s+.+\s—\s+\d")
 # Cùng mẫu với PRODUCT_LINE ở web/src/features/chat/suggestionCards.tsx.
 _CARD_PARTS = re.compile(r"^\d+\.\s+(.+?)\s+—\s+(.+?)\s+—\s+\d{1,3}(?:\.\d{3})*đ$")
 MAX_CARD_PRODUCTS = 5
+_AMOUNT = re.compile(r"(\d{1,3}(?:\.\d{3})+)\s*đ")
 ASK_WHICH = "Bạn gửi giúp shop mã hoặc tên sản phẩm để shop lấy đúng ảnh."
 NOT_ON_CHANNEL = "Sản phẩm này hiện chưa bán trên kênh này ạ."
 
@@ -63,8 +64,13 @@ def ensure_product_cards(reply: str, rows: list[ProductRow], channel: str, owned
         return reply
     found: list[ProductRow] = []
     folded = reply.casefold()
+    # T-45.5: catalog có nhiều SKU cùng / gần trùng tên mà khác giá ("Bioderma Sébium Sensitive" 399k và "Sébium
+    # sensitive" 326k; 5 SKU "Nivea Creme"). Câu có nêu giá thì chỉ lấy SKU có giá đó, để thẻ khớp đúng giá trong câu.
+    amounts = {int(raw.replace(".", "")) for raw in _AMOUNT.findall(reply)}
     for row in sorted(rows, key=lambda item: len(item.name), reverse=True):
         if not row.name or len(row.name) < 12 or row.name.casefold() not in folded:
+            continue
+        if amounts and not amounts & {row.price_web, row.price_shopee, row.price_tiktok}:
             continue
         if any(row.name.casefold() in earlier.name.casefold() for earlier in found):
             continue
@@ -83,14 +89,20 @@ def card_products(reply: str, rows: list[ProductRow], channel: str, owned: bool)
     Đọc lại chính dòng thẻ brain vừa viết nên bắt đủ mọi nguồn (gợi ý, ensure_product_cards, ảnh). Dòng không khớp
     hãng + tên của catalog thì bỏ, không đoán.
     """
-    by_identity = {(row.brand.casefold(), row.name.casefold()): row for row in rows}
+    by_identity: dict[tuple[str, str], list[ProductRow]] = {}
+    for row in rows:
+        by_identity.setdefault((row.brand.casefold(), row.name.casefold()), []).append(row)
     found: list[SuggestedProduct] = []
     seen: set[str] = set()
     for raw in reply.splitlines():
         match = _CARD_PARTS.match(raw.strip().replace("**", ""))
         if not match:
             continue
-        row = by_identity.get((match.group(1).strip().casefold(), match.group(2).strip().casefold()))
+        same_name = by_identity.get((match.group(1).strip().casefold(), match.group(2).strip().casefold()), [])
+        # Cùng hãng + tên mà nhiều SKU: lấy SKU có giá kênh này đúng bằng giá trên dòng thẻ (T-45.5).
+        line_price = int(_AMOUNT.search(raw).group(1).replace(".", ""))
+        row = next((r for r in same_name if channel_price(r, channel, owned) == line_price and r.sku not in seen),
+                   None)
         if row is None or row.sku in seen:
             continue
         price = channel_price(row, channel, owned)

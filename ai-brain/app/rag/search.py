@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, replace
 
 import psycopg
@@ -53,12 +54,28 @@ _RANGE = re.compile(r"(?:từ|khoảng|tầm|giá)?\s*" + _AMOUNT + r"\s*(?:đ�
 _AROUND = re.compile(r"(?:tầm|khoảng|cỡ|chừng|tầm giá|khoảng giá)\s*" + _AMOUNT, re.IGNORECASE)
 _MAX = re.compile(r"(?:dưới|không quá|tối đa|đổ lại|trở xuống|<=?)\s*" + _AMOUNT, re.IGNORECASE)
 _MIN = re.compile(r"(?:trên|hơn|từ|tối thiểu|>=?)\s*" + _AMOUNT, re.IGNORECASE)
-_MILLION = {"triệu", "tr", "củ"}
+_MILLION = {"triệu", "tr", "củ", "trieu", "cu"}
+_THOUSAND = {"k", "nghìn", "ngàn", "nghin", "ngan"}
 # "tầm 300k" = 300k ± 20%.
 AROUND_MARGIN = 0.2
 # Hỏi rẻ/đắt nhất thì xếp theo giá của kênh, không theo độ gần câu chữ.
 _CHEAPEST = ("rẻ nhất", "giá thấp nhất")
 _PRICIEST = ("đắt nhất", "mắc nhất", "giá cao nhất")
+
+
+def fold(text: str) -> str:
+    """Bỏ dấu tiếng Việt, viết thường: "Kem chống nắng" → "kem chong nang"."""
+    text = unicodedata.normalize("NFD", text.lower()).replace("đ", "d")
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+
+
+# T-45.5: khách gõ không dấu ("kem chong nang cho da dau duoi 300k"). Chỉ dùng khi bản có dấu không khớp gì,
+# để câu có dấu giữ đúng hành vi cũ.
+SKIN_FOLDED = tuple((fold(phrase), code) for phrase, code in SKIN)
+CATEGORY_FOLDED = tuple((fold(phrase), code) for phrase, code in CATEGORY)
+_RANGE_FOLDED, _AROUND_FOLDED, _MAX_FOLDED, _MIN_FOLDED = (
+    re.compile(fold(pattern.pattern), re.IGNORECASE) for pattern in (_RANGE, _AROUND, _MAX, _MIN)
+)
 
 DEFAULT_CACHE_TTL_S = 120.0
 # Hết TTL vẫn trả bản cũ trong lúc làm mới ngầm, nhưng bản cũ quá STALE_LIMIT_FACTOR × TTL thì không dùng nữa
@@ -143,7 +160,7 @@ def _amount(number: str, unit: str | None, tail: str | None, default_unit: str |
             if tail:
                 value += int(tail) / 10 ** len(tail)
             return round(value * 1_000_000)
-        if unit in {"k", "nghìn", "ngàn"}:
+        if unit in _THOUSAND:
             return round(float(number.replace(",", ".")) * 1_000)
         digits = int(number.replace(".", "").replace(",", ""))
     except ValueError:
@@ -155,21 +172,30 @@ def _amount(number: str, unit: str | None, tail: str | None, default_unit: str |
 
 
 def parse_price(text: str) -> tuple[int | None, int | None]:
-    """(giá tối thiểu, giá tối đa) trong câu hỏi, đồng. Thứ tự ưu tiên: khoảng, "tầm X", "dưới X", "trên X"."""
-    text = text.lower()
-    for match in _RANGE.finditer(text):
-        if not (match.group(2) or match.group(5) or "từ" in match.group(0)):
+    """(giá tối thiểu, giá tối đa) trong câu hỏi, đồng. Thứ tự ưu tiên: khoảng, "tầm X", "dưới X", "trên X".
+
+    Không thấy gì thì đọc lại trên bản bỏ dấu ("duoi 300k", "tu 200 den 400k").
+    """
+    found = _parse_price(text.lower(), _RANGE, _AROUND, _MAX, _MIN)
+    if found == (None, None):
+        found = _parse_price(fold(text), _RANGE_FOLDED, _AROUND_FOLDED, _MAX_FOLDED, _MIN_FOLDED)
+    return found
+
+
+def _parse_price(text: str, range_re, around_re, max_re, min_re) -> tuple[int | None, int | None]:
+    for match in range_re.finditer(text):
+        if not (match.group(2) or match.group(5) or "từ" in match.group(0) or match.group(0).lstrip().startswith("tu ")):
             continue
         # "từ 200 đến 400k": số đầu mượn đơn vị của số sau.
         low = _amount(match.group(1), match.group(2), match.group(3), default_unit=match.group(5))
         high = _amount(match.group(4), match.group(5), match.group(6), default_unit=match.group(2))
         if low is not None and high is not None:
             return min(low, high), max(low, high)
-    for match in _AROUND.finditer(text):
+    for match in around_re.finditer(text):
         value = _amount(*match.groups())
         if value is not None:
             return round(value * (1 - AROUND_MARGIN)), round(value * (1 + AROUND_MARGIN))
-    for pattern, is_max in ((_MAX, True), (_MIN, False)):
+    for pattern, is_max in ((max_re, True), (min_re, False)):
         for match in pattern.finditer(text):
             value = _amount(*match.groups())
             if value is not None:
@@ -179,8 +205,13 @@ def parse_price(text: str) -> tuple[int | None, int | None]:
 
 def parse_constraints(question: str) -> Constraints:
     text = question.lower()
+    folded = fold(question)
     skin = next((code for phrase, code in SKIN if phrase in text), None)
+    if skin is None:
+        skin = next((code for phrase, code in SKIN_FOLDED if phrase in folded), None)
     category = next((code for phrase, code in CATEGORY if phrase in text), None)
+    if category is None:
+        category = next((code for phrase, code in CATEGORY_FOLDED if phrase in folded), None)
     min_price, max_price = parse_price(text)
     return Constraints(skin, category, max_price, min_price)
 
