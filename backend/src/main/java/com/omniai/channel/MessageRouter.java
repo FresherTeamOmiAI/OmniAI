@@ -15,6 +15,7 @@ import com.omniai.conversation.ConversationRecorder;
 import com.omniai.conversation.TurnHistory;
 import com.omniai.policy.PolicyEngine;
 import com.omniai.policy.PolicyResult;
+import com.omniai.policy.SentenceRepair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -237,6 +238,13 @@ public class MessageRouter {
 
         BrainResponse brain = ask(message, earlierTurns(message));
         PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());
+        if (policy.blocked() && !brain.handoff()) {
+            // US-28: viết lại thay vì chặn cả câu. violations vẫn ghi luật đã bắt; blocked = false nghĩa là đã sửa được.
+            PolicyResult blocked = policy;
+            policy = repair(message, brain.reply())
+                    .map(text -> new PolicyResult(text, blocked.violations(), false))
+                    .orElse(blocked);
+        }
         BotReply reply = new BotReply(
                 message.messageId(),
                 message.channel(),
@@ -252,6 +260,32 @@ public class MessageRouter {
             requestHandoff(message, Conversation.HandoffReason.BRAIN_ERROR);
         }
         return reply;
+    }
+
+    /**
+     * Rẻ trước: bỏ câu vi phạm bằng code (0 token); không đủ thì nhờ brain viết lại đúng 1 lần, câu mới phải qua lại
+     * luật kênh. Rỗng thì giữ câu fallback như trước (US-28, T-28.1, decisions #89).
+     */
+    private Optional<String> repair(CanonicalMessage message, String draft) {
+        Optional<String> cheap = SentenceRepair.dropBlockedSentences(policyEngine, message.channel(), draft);
+        if (cheap.isPresent()) {
+            return cheap;
+        }
+        List<String> rules = policyEngine.violations(message.channel(), draft).stream()
+                .map(v -> v.ruleId())
+                .distinct()
+                .map(id -> policyEngine.policyOf(message.channel()).rules().stream()
+                        .filter(r -> r.id().equals(id)).map(r -> r.description()).findFirst().orElse(id))
+                .toList();
+        try {
+            return brainClient.rewrite(message, draft, rules)
+                    .map(text -> policyEngine.apply(message.channel(), text))
+                    .filter(result -> !result.blocked())
+                    .map(PolicyResult::finalText);
+        } catch (RuntimeException e) {
+            log.warn("Viết lại câu {} lỗi: {}", message.messageId(), e.toString());
+            return Optional.empty();
+        }
     }
 
     private BotReply fixedReply(CanonicalMessage message, String text) {
