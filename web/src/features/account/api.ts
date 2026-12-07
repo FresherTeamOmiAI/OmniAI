@@ -1,6 +1,6 @@
 import { ApiError, postJson, requestJson } from '../../shared/lib/http'
 import type {
-  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LinkSuggestion, LoginView, OtpIssued, PersonalDataOverview, SkinProfile, SkinProfileInput,
+  CustomerView, ErasedView, LinkChannel, LinkCodeIssued, LinkedView, LinkRequest, LinkSuggestion, LoginView, OtpIssued, PersonalDataOverview, Reminders, SkinProfile, SkinProfileInput,
 } from './types'
 
 /** Gửi OTP 6 số tới email (US-13). Form bắt buộc tick đồng ý xử lý dữ liệu cá nhân nên luôn gửi consent=true. */
@@ -96,4 +96,19 @@ export function deleteSkinProfile(token: string): Promise<void> {
 /** Bước 2 của xoá tài khoản: gõ lại email. */
 export function erasePersonalData(token: string, confirmEmail: string): Promise<ErasedView> {
   return requestJson('/api/me/data/erase', { method: 'POST', headers: bearer(token), body: { confirmEmail } })
+}
+
+// Nhắc mua lại & hạn dùng (US-39): chỉ hiện trên web, không gửi ra kênh sàn.
+
+export function fetchReminders(token: string): Promise<Reminders> {
+  return requestJson('/api/me/reminders', { headers: bearer(token) })
+}
+
+/** Bật / tắt nhắc (consent REMINDER). Tắt thì shop xoá mọi nhắc đã tính. */
+export function setReminderConsent(token: string, enabled: boolean): Promise<Reminders> {
+  return requestJson('/api/me/reminders/consent', { method: 'PUT', headers: bearer(token), body: { enabled } })
+}
+
+export function dismissReminder(token: string, id: number): Promise<void> {
+  return requestJson(`/api/me/reminders/${id}/dismiss`, { method: 'POST', headers: bearer(token) })
 }

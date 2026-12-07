@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -96,7 +97,12 @@ public class PersonalDataService {
 
     public record Export(Instant exportedAt, CustomerData customer, List<IdentityData> identities,
                          SkinProfileView skinProfile, List<ConversationData> conversations, List<OrderData> orders,
-                         List<LinkSuggestionData> linkSuggestions, List<ConsentLog.Entry> consents) {
+                         List<LinkSuggestionData> linkSuggestions, List<ConsentLog.Entry> consents,
+                         List<ReminderData> reminders) {
+    }
+
+    /** Nhắc mua lại / hạn dùng đã tạo cho khách (US-39), kể cả nhắc đã bỏ qua. */
+    public record ReminderData(String kind, String sku, LocalDate eventOn, LocalDate dueOn, Instant dismissedAt) {
     }
 
     public record Erased(int conversations, int ordersAnonymized, int identities) {
@@ -141,7 +147,17 @@ public class PersonalDataService {
         Customer c = require(customerId);
         SkinProfileView profile = profiles.findById(customerId).map(SkinProfileView::of).orElse(null);
         return new Export(clock.instant(), customerData(c), identityData(customerId), profile,
-                conversations(customerId), orders(customerId), linkSuggestions(customerId), consents.history(customerId));
+                conversations(customerId), orders(customerId), linkSuggestions(customerId), consents.history(customerId),
+                reminders(customerId));
+    }
+
+    private List<ReminderData> reminders(long customerId) {
+        return jdbc.query("SELECT r.kind, p.sku, r.event_on, r.due_on, r.dismissed_at FROM purchase_reminder r "
+                        + "JOIN product p ON p.id = r.product_id WHERE r.customer_id = ? ORDER BY r.event_on, r.id",
+                (rs, i) -> new ReminderData(rs.getString(1), rs.getString(2), rs.getDate(3).toLocalDate(),
+                        rs.getDate(4).toLocalDate(),
+                        rs.getObject(5) == null ? null : rs.getObject(5, OffsetDateTime.class).toInstant()),
+                customerId);
     }
 
     // ---------- tách liên kết ----------
@@ -181,6 +197,10 @@ public class PersonalDataService {
             if (i.getChannel() != ChannelType.WEB && i.getConsentAt() != null) {
                 consents.record(customerId, ConsentLog.Type.CHANNEL_LINK, ConsentLog.Action.WITHDRAWN, now);
             }
+        }
+        if (Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT reminder_consent_at IS NOT NULL FROM customer WHERE id = ?", Boolean.class, customerId))) {
+            consents.record(customerId, ConsentLog.Type.REMINDER, ConsentLog.Action.WITHDRAWN, now);
         }
         if (profiles.existsById(customerId)) {
             consents.record(customerId, ConsentLog.Type.HEALTH_DATA, ConsentLog.Action.WITHDRAWN, now);

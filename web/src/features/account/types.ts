@@ -78,7 +78,7 @@ export interface AuthProblem extends ProblemDetail {
 
 // Dữ liệu cá nhân (US-30, T-30.1): khớp com.omniai.privacy.PersonalDataService, api-contracts.md mục "Dữ liệu cá nhân".
 
-export type ConsentType = 'PERSONAL_DATA' | 'CHANNEL_LINK' | 'HEALTH_DATA'
+export type ConsentType = 'PERSONAL_DATA' | 'CHANNEL_LINK' | 'HEALTH_DATA' | 'REMINDER'
 
 export interface ConsentEntry {
   type: ConsentType
@@ -132,4 +132,27 @@ export interface SkinProfileInput {
   allergies: string[]
   pregnant: boolean
   consent: true
+}
+
+// Nhắc mua lại & hạn dùng (US-39, T-39.2): khớp com.omniai.reminder.ReminderService, api-contracts.md mục "Nhắc mua lại".
+
+export type ReminderKind = 'REPURCHASE' | 'EXPIRY'
+
+/** 1 nhắc đến hạn. `eventOn`: ngày ước tính dùng hết (REPURCHASE) hoặc hết hạn sau mở (EXPIRY). */
+export interface ReminderItem {
+  id: number
+  kind: ReminderKind
+  productId: number
+  sku: string
+  productName: string
+  eventOn: string
+  dueOn: string
+  channel: 'WEB' | 'SHOPEE' | 'TIKTOK'
+  orderId: number
+}
+
+export interface Reminders {
+  enabled: boolean
+  enabledAt: string | null
+  items: ReminderItem[]
 }

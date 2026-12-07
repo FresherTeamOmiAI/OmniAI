@@ -16,7 +16,8 @@ import java.util.UUID;
 @Component
 public class ConsentLog {
 
-    public enum Type { PERSONAL_DATA, CHANNEL_LINK, HEALTH_DATA }
+    /** REMINDER: nhắc mua lại & hạn dùng trên web (US-39, V41). */
+    public enum Type { PERSONAL_DATA, CHANNEL_LINK, HEALTH_DATA, REMINDER }
 
     public enum Action { GRANTED, WITHDRAWN }
 
