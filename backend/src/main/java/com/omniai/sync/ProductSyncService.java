@@ -55,10 +55,12 @@ public class ProductSyncService {
     private final SyncProperties props;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ContentPolicyCheck contentCheck;
 
     public ProductSyncService(ProductSyncRepository states, ProductRepository products, SalesChannelRepository channels,
                               ProductImages images, List<ProductChannelConnector> connectors, SyncProperties props,
-                              PlatformTransactionManager txManager) {
+                              PlatformTransactionManager txManager, ContentPolicyCheck contentCheck) {
+        this.contentCheck = contentCheck;
         this.states = states;
         this.products = products;
         this.channels = channels;
@@ -255,7 +257,11 @@ public class ProductSyncService {
             }
             String externalId = attempt.externalId();
             switch (aspect) {
-                case PRODUCT -> externalId = connector.push(attempt.snapshot(), externalId);
+                case PRODUCT -> {
+                    // T-54.4: nội dung vi phạm luật kênh thì không gửi (FAILED, không thử lại), admin sửa rồi thử lại.
+                    contentCheck.require(key.getChannel(), attempt.snapshot().name(), attempt.snapshot().description());
+                    externalId = connector.push(attempt.snapshot(), externalId);
+                }
                 case PRICE, STOCK -> {
                     if (externalId == null) {
                         throw new SyncException("Sản phẩm chưa có trên " + key.getChannel()

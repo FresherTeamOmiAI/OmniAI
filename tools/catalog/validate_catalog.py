@@ -37,7 +37,10 @@ SKIN_CONCERNS = {"acne", "oil-control", "pores", "hydration", "dullness", "dark-
 USAGE_TIMES = {"am", "pm", "am,pm"}
 SKU_PATTERN = re.compile(r"^[A-Z]{3,4}-[A-Z]{3}-\d{2}$")
 # Cùng ý với luật no-medical-claim trong shared/policies/common.yaml: mô tả sản phẩm không được nói như thuốc.
-MEDICAL_CLAIM = re.compile(r"\b(điều trị|chữa khỏi|chữa|đặc trị|trị (mụn|nám|thâm|sẹo|tàn nhang))\b", re.IGNORECASE)
+# Giống no-medical-claim trong shared/policies/common.yaml (T-20.2): "sửa chữa" không phải tuyên bố chữa bệnh.
+MEDICAL_CLAIM = re.compile(
+    r"(?<!sửa )\b(điều trị|chữa khỏi|chữa|đặc trị|trị dứt điểm|khỏi hẳn|khỏi 100%|trị (mụn|nám|thâm|sẹo|tàn nhang))\b", re.IGNORECASE
+)
 
 
 def load_canonical(path: Path = ALIASES) -> dict[str, list[str]]:

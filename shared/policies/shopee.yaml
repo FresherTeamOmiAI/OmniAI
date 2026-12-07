@@ -1,5 +1,12 @@
-# Kênh sàn: Shopee cấm điều hướng giao dịch ra ngoài sàn (link, SĐT, nhắc kênh khác).
-# BẢN NHÁP - cần đối chiếu quy định người bán Shopee hiện hành trước khi dùng thật.
+# Kênh sàn: Shopee cấm điều hướng giao dịch ra ngoài sàn (link, SĐT, nhắc kênh khác, chuyển khoản riêng).
+# Đối chiếu 05/12/2026 (T-20.1). Shopee không công bố danh sách từ khoá chính thức; nguồn tổng hợp:
+#   - Chia sẻ SĐT / thông tin liên lạc để kêu gọi mua trực tiếp, đặt cọc, giao ngoài bị tính điểm phạt; "ck",
+#     "chuyển khoản", "bank" nằm trong danh sách bị kiểm soát:
+#     https://fptshop.com.vn/tin-tuc/danh-gia/tu-cam-san-pham-bi-cam-ban-tren-shopee-183095
+#   - Các kiểu lách (emoji, "Zép Lào") vẫn bị xử lý: https://vnreview.vn/threads/muon-kieu-lach-luat-giao-dich-ngoai-san-tren-shopee-tu-emoji-tho-ca-den-zep-lao.56811/latest
+#   - Nội dung điều hướng, lôi kéo giao dịch ngoài Shopee là vi phạm:
+#     https://24hmoney.vn/news/nha-ban-hang-tim-cach-keo-khach-khoi-shopee-tiktok-shop-c2a2840719.html
+# Cần đối chiếu lại Seller Centre trước khi chạy thật.
 channel: SHOPEE
 display_name: Shopee
 owned: false
@@ -7,14 +14,24 @@ max_length: 1000
 rules:
   - id: no-external-link
     description: Không gửi link ra ngoài sàn
-    pattern: '(https?://|www\.)\S+'
+    # Cả tên miền trần ("omni-demo.vn/p/1"), không chỉ http/www (T-20.1).
+    pattern: '(https?://|www\.)\S+|\b[a-z0-9-]+\.(com|vn|net|org|io|me|shop|store|link|ly)(\.vn)?(/\S*)?\b'
     action: redact
   - id: no-phone
     description: Không cho/xin số điện thoại
-    pattern: '(\+?84|0)([\s.\-]?\d){8,10}'
+    # (?<!\d) ... (?!\d): không ăn vào mã đơn / mã vạch dài (T-20.2).
+    pattern: '(?<!\d)(\+?84|0)([\s.\-]?\d){8,10}(?!\d)'
     action: redact
   - id: no-other-channel
     description: Không nhắc tới kênh bán/liên hệ khác
-    pattern: '\b(tiktok|lazada|tiki|zalo|facebook|messenger|telegram|website|trang web|web của shop|web shop)\b'
+    pattern: '\b(tiktok|lazada|tiki|zalo|facebook|fanpage|messenger|instagram|insta|telegram|website|trang web|web của shop|web shop|bên web|trên web)\b'
+    action: block
+  - id: no-contact-handle
+    description: Không gợi ý liên hệ ngoài sàn bằng cách viết lách (za.lo, zép lào, fb, ig)
+    pattern: '\b(za\s*[.\-_]\s*lo|zép\s*lào|zép|fb|ig)\b'
+    action: block
+  - id: no-off-platform-payment
+    description: Không hướng dẫn chuyển khoản, đặt cọc hay thanh toán ngoài sàn
+    pattern: '\b(chuyển khoản|ck|số tài khoản|stk|momo|zalopay|đặt cọc|thanh toán ngoài|giao dịch ngoài|mua ngoài sàn)\b'
     action: block
 fallback_message: "Dạ, shop xin phép tư vấn trong phạm vi Shopee ạ. Bạn có thể xem voucher của shop và khung giờ Flash Sale ngay trên trang Shopee của shop nhé!"

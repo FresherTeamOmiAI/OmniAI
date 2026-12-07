@@ -1,7 +1,17 @@
 # Kênh sở hữu: website demo của shop. Được gửi link, so sánh kênh.
+# T-20.1 / T-24.6 (decisions #86): bot không bao giờ cần in email hay SĐT (không có dữ liệu đó trong prompt), nên ẩn
+# nếu có để chặn rò dữ liệu cá nhân. Shop muốn đưa hotline thì thêm ngoại lệ vào pattern no-phone.
 channel: WEB
 display_name: Website
 owned: true
 max_length: 2000
-rules: []
+rules:
+  - id: no-email
+    description: Không in địa chỉ email
+    pattern: '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'
+    action: redact
+  - id: no-phone
+    description: Không in số điện thoại
+    pattern: '(?<!\d)(\+?84|0)([\s.\-]?\d){8,10}(?!\d)'
+    action: redact
 fallback_message: "Dạ, shop xin lỗi, nhân viên sẽ phản hồi bạn ngay ạ."

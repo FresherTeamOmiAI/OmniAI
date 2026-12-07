@@ -71,14 +71,15 @@ class WebhookTest extends SimTestSupport {
     void retriesWhenReceiverFailsOrIsTooSlow() throws Exception {
         // Tạo hội thoại trước để tin sau chỉ còn 1 webhook NEW_MESSAGE
         buyer("b", "hi");
-        await().atMost(Duration.ofSeconds(5)).until(() -> deliveries().size() == 2);
+        // 5 s đôi khi không đủ trên máy CI chung (PR #371): cùng điều kiện, chờ lâu hơn.
+        await().atMost(Duration.ofSeconds(15)).until(() -> deliveries().size() == 2);
         RECEIVED.clear();
 
         REPLIES.add(new Reply(500, 0));     // lần 1: lỗi
         REPLIES.add(new Reply(200, 800));   // lần 2: quá timeout 500 ms
         // lần 3: mặc định 200 ngay
         String notificationId = buyer("b", "còn hàng không").get("tts_notification_id").asString();
-        await().atMost(Duration.ofSeconds(10)).until(() -> deliveries().size() == 3);
+        await().atMost(Duration.ofSeconds(20)).until(() -> deliveries().size() == 3);
 
         JsonNode delivery = deliveries().getFirst();
         assertThat(delivery.get("tts_notification_id").asString()).isEqualTo(notificationId);

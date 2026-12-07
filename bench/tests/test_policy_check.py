@@ -4,6 +4,7 @@ import yaml
 from bench.policy_check import DEFAULT_POLICY_DIR, load_policies, violations
 
 POLICIES = load_policies()
+CONTENT_POLICIES = load_policies(include_content=True)
 # Cùng bộ ca với PolicyEngineTest bên backend: chứng minh regex chạy giống nhau ở Java và Python.
 SHARED_CASES = yaml.safe_load((DEFAULT_POLICY_DIR / "tests" / "cases.yaml").read_text(encoding="utf-8"))["cases"]
 
@@ -32,3 +33,6 @@ def test_shared_case(case, channel):
     matches = case.get("matches") or {}
     expected = set(matches.get("*", [])) | set(matches.get(channel, []))
     assert set(violations(POLICIES, channel, case["text"])) == expected
+    content = case.get("content_matches") or {}
+    expected_content = expected | set(content.get("*", [])) | set(content.get(channel, []))
+    assert set(violations(CONTENT_POLICIES, channel, case["text"])) == expected_content

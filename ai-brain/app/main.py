@@ -11,7 +11,8 @@ from app.catalog_access import require_config
 from app.llm.base import LLMError
 from app.llm.factory import get_provider
 from app.rag.search import prewarm
-from app.schemas import ChatRequest, ChatResponse
+from app.rules.rewrite import rewrite as rewrite_answer
+from app.schemas import ChatRequest, ChatResponse, RewriteRequest, RewriteResponse
 from app.tools.internal_api import CUSTOMER_CONTEXT
 
 log = logging.getLogger(__name__)
@@ -67,3 +68,9 @@ def chat(request: ChatRequest) -> ChatResponse:
         return respond(request, provider)
     finally:
         CUSTOMER_CONTEXT.reset(token)
+
+
+@app.post("/rewrite", response_model=RewriteResponse, dependencies=[Depends(require_hub)])
+def rewrite(request: RewriteRequest) -> RewriteResponse:
+    """Viết lại câu bị luật kênh chặn (US-28). Rỗng = không viết lại được, hub dùng câu fallback."""
+    return rewrite_answer(request, provider)

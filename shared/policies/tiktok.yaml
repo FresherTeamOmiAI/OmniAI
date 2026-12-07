@@ -1,5 +1,10 @@
-# Kênh sàn: TikTok Shop. Tương tự Shopee: không điều hướng ra ngoài sàn.
-# BẢN NHÁP - cần đối chiếu chính sách TikTok Shop hiện hành trước khi dùng thật.
+# Kênh sàn: TikTok Shop. Tương tự Shopee: không điều hướng khách ra ngoài sàn.
+# Đối chiếu 05/12/2026 (T-20.1):
+#   - TikTok Shop cấm người bán / creator điều hướng khách ra ngoài nền tảng, có biện pháp xử lý:
+#     https://www.mha.gov.sg/e-commerce-marketplace-transaction-safety-ratings/tiktok-shop/
+#   - Link bên thứ ba, mã QR, thông tin liên hệ trong tin nhắn với người mua là vi phạm (tóm tắt chính sách EU):
+#     https://chatarmin.com/en/blog/tiktok-shop-seller-rules
+# Cần đối chiếu lại chính sách TikTok Shop Việt Nam trước khi chạy thật.
 channel: TIKTOK
 display_name: TikTok Shop
 owned: false
@@ -7,14 +12,22 @@ max_length: 1000
 rules:
   - id: no-external-link
     description: Không gửi link ra ngoài sàn
-    pattern: '(https?://|www\.)\S+'
+    pattern: '(https?://|www\.)\S+|\b[a-z0-9-]+\.(com|vn|net|org|io|me|shop|store|link|ly)(\.vn)?(/\S*)?\b'
     action: redact
   - id: no-phone
     description: Không cho/xin số điện thoại
-    pattern: '(\+?84|0)([\s.\-]?\d){8,10}'
+    pattern: '(?<!\d)(\+?84|0)([\s.\-]?\d){8,10}(?!\d)'
     action: redact
   - id: no-other-channel
     description: Không nhắc tới kênh bán/liên hệ khác
-    pattern: '\b(shopee|lazada|tiki|zalo|facebook|messenger|telegram|website|trang web|web của shop|web shop)\b'
+    pattern: '\b(shopee|shopeepay|lazada|tiki|zalo|facebook|fanpage|messenger|instagram|insta|telegram|website|trang web|web của shop|web shop|bên web|trên web)\b'
+    action: block
+  - id: no-contact-handle
+    description: Không gợi ý liên hệ ngoài sàn bằng cách viết lách (za.lo, zép lào, fb, ig)
+    pattern: '\b(za\s*[.\-_]\s*lo|zép\s*lào|zép|fb|ig)\b'
+    action: block
+  - id: no-off-platform-payment
+    description: Không hướng dẫn chuyển khoản, đặt cọc hay thanh toán ngoài sàn
+    pattern: '\b(chuyển khoản|ck|số tài khoản|stk|momo|zalopay|đặt cọc|thanh toán ngoài|giao dịch ngoài|mua ngoài sàn)\b'
     action: block
 fallback_message: "Dạ, shop xin phép tư vấn trong phạm vi TikTok Shop ạ. Bạn theo dõi livestream và voucher của shop ngay trên TikTok Shop nhé!"

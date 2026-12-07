@@ -1,13 +1,26 @@
-# Luật áp dụng cho MỌI kênh. Owner: HungDQ.
+# Luật áp dụng cho MỌI kênh. Owner: HungDQ. Đối chiếu 05/12/2026 (T-20.1).
 # action:
 #   block   -> thay toàn bộ câu trả lời bằng fallback_message của kênh
 #   redact  -> thay đoạn khớp bằng "[đã ẩn]"
 #   replace -> thay đoạn khớp bằng `replacement`
-# Regex được biên dịch không phân biệt hoa thường, hỗ trợ Unicode (cả Java và Python bench).
+# scope (tuỳ chọn, mặc định chat): content = chỉ dùng khi kiểm nội dung sản phẩm / khuyến mãi trước khi đẩy ra sàn
+#   (T-54.4, PolicyEngine.contentViolations), KHÔNG áp cho câu chat.
+# Regex được biên dịch không phân biệt hoa thường, hỗ trợ Unicode (cả Java và Python bench, 2 simulator).
+# Nguồn:
+#   - Luật Quảng cáo số 16/2012/QH13, Điều 8 khoản 11 (cấm "nhất", "duy nhất", "tốt nhất", "số một"... khi không có
+#     tài liệu chứng minh): https://thuvienphapluat.vn/van-ban/Thuong-mai/Luat-Quang-cao-2012-142541.aspx
+#   - Quảng cáo mỹ phẩm không được gây hiểu nhầm là thuốc chữa bệnh (Nghị định 342/2025/NĐ-CP hướng dẫn Luật Quảng cáo):
+#     https://lsvn.vn/quang-cao-my-pham-khong-duoc-gay-hieu-nham-nhu-thuoc-chua-benh-a167931.html
 channel: "*"
 rules:
   - id: no-medical-claim
     description: Mỹ phẩm không được quảng cáo như thuốc (không "điều trị", "chữa", "đặc trị", "trị mụn"...)
-    pattern: '\b(điều trị|chữa khỏi|chữa|đặc trị|trị (mụn|nám|thâm|sẹo|tàn nhang))\b'
+    # (?<!sửa ) để "sửa chữa hàng rào da" không bị coi là tuyên bố chữa bệnh (T-20.2).
+    pattern: '(?<!sửa )\b(điều trị|chữa khỏi|chữa|đặc trị|trị dứt điểm|khỏi hẳn|khỏi 100%|trị (mụn|nám|thâm|sẹo|tàn nhang))\b'
     action: replace
     replacement: "hỗ trợ cải thiện"
+  - id: no-absolute-claim
+    description: Nội dung sản phẩm không dùng từ tuyệt đối khi không có chứng minh (Luật Quảng cáo Điều 8.11)
+    pattern: '\b(tốt nhất|số 1|số một|duy nhất|hiệu quả nhất|rẻ nhất thị trường|100% (an toàn|hiệu quả|thiên nhiên|organic))\b'
+    action: block
+    scope: content

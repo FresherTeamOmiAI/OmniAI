@@ -43,3 +43,16 @@ class ChatResponse(BaseModel):
     handoff: bool = False
     # Sản phẩm có dòng thẻ trong reply, đúng thứ tự xuất hiện. Kênh nào cũng trả; backend chỉ gửi xuống widget WEB.
     products: list[SuggestedProduct] = []
+
+
+class RewriteRequest(BaseModel):
+    """Hub nhờ viết lại câu bị luật kênh chặn (US-28, T-28.1). `rules`: mô tả các luật câu đó vi phạm."""
+
+    message_id: str
+    channel: str
+    text: str = Field(max_length=4000)
+    rules: list[str] = Field(default_factory=list, max_length=10)
+
+
+class RewriteResponse(BaseModel):
+    reply: str = ""

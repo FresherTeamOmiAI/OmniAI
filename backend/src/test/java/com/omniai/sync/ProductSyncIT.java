@@ -237,6 +237,22 @@ class ProductSyncIT {
         assertThat(state(p, "SHOPEE")).isNull();
     }
 
+    // ---------- T-54.4: nội dung vi phạm luật kênh không được đẩy ra sàn ----------
+
+    @Test
+    void contentBreakingChannelRulesIsNotPushedAndAdminSeesWhy() throws Exception {
+        tiktok.ready = false;
+        Product p = create("Serum tốt nhất cho da dầu");
+
+        drain(5);
+
+        ProductSyncState st = state(p, "SHOPEE");
+        assertThat(shopee.pushes).isEmpty();
+        assertThat(st.getStatus()).isEqualTo(SyncStatus.FAILED);
+        assertThat(st.getAttempts()).isEqualTo(1); // không thử lại: lỗi nội dung, thử lại cũng vậy
+        assertThat(st.getLastError()).contains("no-absolute-claim").contains("tốt nhất");
+    }
+
     // ---------- tiêu chí T-49.1: lỗi 2 lần rồi thành công ----------
 
     @Test
