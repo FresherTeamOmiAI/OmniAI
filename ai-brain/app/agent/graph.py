@@ -22,7 +22,7 @@ from app.agent.profile_memory import (
 )
 from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_text
 from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
-from app.llm.base import LLMProvider
+from app.llm.base import LLMProvider, reset_usage, usage_of
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
 from app.rules.channel_prompt import marketplace_rules
 from app.rules.grounding import strip_unverified_numbers
@@ -30,7 +30,7 @@ from app.rules.product_names import strip_unknown_products
 from app.rules.ingredients import RuleWarning
 from app.rules.safety import PREGNANCY_NOTE, safe_rows
 from app.rules.scope import scope_block
-from app.schemas import ChatRequest, ChatResponse, HistoryTurn
+from app.schemas import ChatRequest, ChatResponse, HistoryTurn, Usage
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
 from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
@@ -149,6 +149,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     loaded = load_search_rows()
     db_ms = _ms_since(started)
     rank_ms = llm_ms = 0.0
+    usage: Usage | None = None
     rows = loaded or []
     # UC-14: khách nhắc hoạt chất / sản phẩm thì tool check_ingredients chạy luật tất định (T-27.2).
     checked = check_ingredients(request.text, rows, pregnant=pregnant, customer_id=request.customer_id)
@@ -224,6 +225,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned, with_prices=not hits)
             asked_at = time.perf_counter()
+            reset_usage(provider)
             reply = provider.generate(
                 request,
                 system_prompt_for(
@@ -236,6 +238,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                 ),
             )
             llm_ms = _ms_since(asked_at)
+            usage = usage_of(provider)
             # Giá chỉ được giữ khi khớp đúng các dòng vừa đưa cho LLM. Tồn kho và khuyến mãi vẫn bị xóa (T-06.6).
             reply, grounding = strip_unverified_numbers(reply, set(catalog.prices))
             # Không bịa tên: câu nhắc hãng ngoài các dòng vừa đưa cho LLM bị bỏ (T-10.4).
@@ -259,16 +262,19 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
 
     # Để T-43.2 tách phần đọc DB / xếp hạng khỏi thời gian LLM. Không log câu hỏi của khách.
     log.info(
-        "chat %s db_ms=%.0f rank_ms=%.0f llm_ms=%.0f catalog_rows=%d",
+        "chat %s db_ms=%.0f rank_ms=%.0f llm_ms=%.0f catalog_rows=%d tokens_in=%d tokens_out=%d",
         request.message_id,
         db_ms,
         rank_ms,
         llm_ms,
         len(rows),
+        usage.input_tokens if usage else 0,
+        usage.output_tokens if usage else 0,
     )
     return ChatResponse(
         reply=reply,
         provider=provider.name,
+        usage=usage,
         warnings=[w.code for w in warnings] + grounding,
         products=card_products(reply, rows, request.channel, request.channel_owned),
     )

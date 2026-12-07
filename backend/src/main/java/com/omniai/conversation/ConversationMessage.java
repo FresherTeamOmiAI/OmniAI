@@ -89,6 +89,22 @@ public class ConversationMessage {
     @Column(name = "agent_name", length = 100)
     private String agentName;
 
+    /** US-42 (V37): chỉ câu bot do AI Brain trả lời có số đo; câu cố định, câu nhân viên để NULL. */
+    @Column(name = "latency_ms")
+    private Integer latencyMs;
+
+    @Column(name = "llm_provider", length = 30)
+    private String llmProvider;
+
+    @Column(name = "llm_model", length = 100)
+    private String llmModel;
+
+    @Column(name = "input_tokens")
+    private Integer inputTokens;
+
+    @Column(name = "output_tokens")
+    private Integer outputTokens;
+
     @ElementCollection
     @BatchSize(size = 100)
     @CollectionTable(name = "message_violation", joinColumns = @JoinColumn(name = "message_id"))

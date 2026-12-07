@@ -140,6 +140,16 @@ omniai:
     ttl: 24h
     wait-timeout: 35s
     retry-after: 30s
+  # US-42 (T-42.1, decisions #91): chi phí LLM = token × giá USD / 1 triệu token × tỉ giá. Free tier thì chi phí thật 0đ,
+  # API vẫn trả chi phí ước tính nếu trả phí. Giá là THAM KHẢO, cập nhật theo bảng giá hiện hành của nhà cung cấp.
+  # Thêm model: pricing."[tên-model]".input-per-1m / output-per-1m (tên khớp usage.model của ai-brain).
+  metrics:
+    free-tier: ${METRICS_FREE_TIER:true}
+    usd-vnd: ${METRICS_USD_VND:26000}
+    default-price:
+      input-per-1m: 0.30
+      output-per-1m: 2.50
+    pricing: {}
   # Ảnh sản phẩm trên Supabase Storage (decisions #26). Backend chỉ ghép URL public, không cần khoá service.
   # SUPABASE_URL trống thì imageUrl = null (web hiện khung trống).
   images:

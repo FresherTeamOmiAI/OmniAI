@@ -299,3 +299,24 @@ def test_llm_repeating_card_price_is_kept(monkeypatch):
     )
     text = chat("Kem chống nắng cho da dầu")["reply"]
     assert f"Sản phẩm đầu giá {price}." in text and "123.000đ" not in text
+
+
+def test_chat_returns_llm_usage_only_when_llm_was_called(monkeypatch):
+    """US-42 (T-42.1): backend tính chi phí từ `usage`; câu không qua LLM thì `usage` null."""
+    import app.main
+    from app.llm.base import UsageTracker
+    from tests.stubs import StubProvider
+
+    class MeteredStub(StubProvider):
+        def __init__(self) -> None:
+            self.usage = UsageTracker()
+
+        def generate(self, request, system_prompt):
+            self.usage.record("stub-model", 500, 42)
+            return super().generate(request, system_prompt)
+
+    monkeypatch.setattr(app.main, "provider", MeteredStub())
+    body = chat("Kem chống nắng cho da dầu")
+    assert body["usage"] == {"model": "stub-model", "input_tokens": 500, "output_tokens": 42}
+    # Câu bị luật phạm vi chặn: không gọi LLM.
+    assert chat("1 + 1 bằng mấy")["usage"] is None

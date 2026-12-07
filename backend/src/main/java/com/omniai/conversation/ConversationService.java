@@ -2,6 +2,7 @@ package com.omniai.conversation;
 
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
+import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.ConversationMessage.DeliveryStatus;
 import com.omniai.conversation.ConversationMessage.Direction;
 import org.slf4j.Logger;
@@ -53,6 +54,12 @@ public class ConversationService implements ConversationRecorder {
     @Override
     @Transactional
     public void reply(CanonicalMessage message, BotReply reply) {
+        reply(message, reply, null);
+    }
+
+    @Override
+    @Transactional
+    public void reply(CanonicalMessage message, BotReply reply, ReplyMetrics metrics) {
         Instant at = Instant.now();
         ConversationMessage row = newRow(message, Direction.OUT, at);
         row.setText(reply.finalText() == null ? "" : reply.finalText());
@@ -61,6 +68,13 @@ public class ConversationService implements ConversationRecorder {
         row.setHandoff(reply.handoff());
         if (reply.violations() != null) {
             reply.violations().forEach(v -> row.getViolations().add(StoredViolation.of(v)));
+        }
+        if (metrics != null) {
+            row.setLatencyMs(metrics.latencyMs());
+            row.setLlmProvider(truncate(metrics.provider(), 30));
+            row.setLlmModel(truncate(metrics.model(), 100));
+            row.setInputTokens(metrics.inputTokens());
+            row.setOutputTokens(metrics.outputTokens());
         }
         save(conversationIdOf(message, at), row);
     }
@@ -121,7 +135,11 @@ public class ConversationService implements ConversationRecorder {
     }
 
     private static String truncate(String error) {
-        return error.length() <= MAX_ERROR_LENGTH ? error : error.substring(0, MAX_ERROR_LENGTH);
+        return truncate(error, MAX_ERROR_LENGTH);
+    }
+
+    private static String truncate(String s, int max) {
+        return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
     private Long conversationIdOf(CanonicalMessage message, Instant at) {

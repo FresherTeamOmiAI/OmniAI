@@ -226,3 +226,59 @@ def test_prompt_does_not_name_internal_tools():
     from app.agent.graph import system_prompt_for
 
     assert "get_" not in system_prompt_for(_request(), ["A — B — 100.000đ"])
+
+
+# ---------- US-42 (T-42.1): token của mỗi lần gọi LLM ----------
+
+
+def test_gemini_records_usage_with_thought_tokens_as_output():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Dạ được ạ."}]}}],
+                "usageMetadata": {"promptTokenCount": 812, "candidatesTokenCount": 40, "thoughtsTokenCount": 25},
+            },
+        )
+
+    from app.llm.base import usage_of
+
+    provider = GeminiProvider("gemini-3.6-flash", "test-key", transport=httpx.MockTransport(handler))
+    assert usage_of(provider) is None
+    provider.generate(_request(), "prompt")
+    usage = usage_of(provider)
+    assert usage is not None
+    assert (usage.model, usage.input_tokens, usage.output_tokens) == ("gemini-3.6-flash", 812, 65)
+
+
+def test_groq_records_usage_and_missing_usage_counts_zero():
+    bodies = [
+        {"choices": [{"message": {"content": "Dạ."}}], "usage": {"prompt_tokens": 300, "completion_tokens": 20}},
+        {"choices": [{"message": {"content": "Dạ."}}]},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=bodies.pop(0))
+
+    from app.llm.base import usage_of
+
+    provider = GroqProvider("qwen/qwen3.8-27b", "test-key", transport=httpx.MockTransport(handler))
+    provider.generate(_request(), "prompt")
+    assert usage_of(provider).input_tokens == 300
+    provider.generate(_request(), "prompt")
+    assert (usage_of(provider).input_tokens, usage_of(provider).output_tokens) == (0, 0)
+
+
+def test_usage_is_per_thread():
+    import threading
+
+    from app.llm.base import UsageTracker
+
+    tracker = UsageTracker()
+    tracker.record("m", 1, 2)
+    seen = {}
+    thread = threading.Thread(target=lambda: seen.setdefault("other", tracker.last_usage()))
+    thread.start()
+    thread.join()
+    assert seen["other"] is None
+    assert tracker.last_usage().input_tokens == 1

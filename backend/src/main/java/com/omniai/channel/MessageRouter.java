@@ -4,11 +4,13 @@ import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainProduct;
 import com.omniai.brain.BrainResponse;
 import com.omniai.brain.BrainTurn;
+import com.omniai.brain.BrainUsage;
 import com.omniai.catalog.ProductCard;
 import com.omniai.catalog.ProductSuggestions;
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
 import com.omniai.common.ChannelType;
+import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.Conversation;
 import com.omniai.conversation.ConversationHandoff;
 import com.omniai.conversation.ConversationRecorder;
@@ -198,6 +200,7 @@ public class MessageRouter {
     }
 
     private BotReply process(CanonicalMessage incoming, String key) {
+        long started = System.nanoTime(); // US-42: độ trễ tính từ lúc hub bắt đầu xử lý tin (sau chống trùng)
         // Cửa chặn rẻ (T-24.4): tin quá dài hoặc nhắn quá nhanh thì không gọi AI Brain, không ghi DB (chống phình khi spam).
         ChatGuard.Verdict verdict = guard.check(incoming);
         if (verdict != ChatGuard.Verdict.OK) {
@@ -255,7 +258,11 @@ public class MessageRouter {
                 brain.handoff(),
                 productCards(message, brain, policy));
 
-        record("câu trả lời", key, () -> recorder.reply(message, reply));
+        ReplyMetrics metrics = metrics(brain, started);
+        log.info("Trả lời {}:{} sau {} ms (provider={}, model={}, token vào={}, ra={})", message.channel(),
+                message.messageId(), metrics.latencyMs(), metrics.provider(), metrics.model(), metrics.inputTokens(),
+                metrics.outputTokens());
+        record("câu trả lời", key, () -> recorder.reply(message, reply, metrics));
         if (brain.handoff()) {
             requestHandoff(message, Conversation.HandoffReason.BRAIN_ERROR);
         }
@@ -318,6 +325,14 @@ public class MessageRouter {
             log.error("Không đọc được lịch sử của {}: {}", message.messageId(), e.toString());
             return List.of();
         }
+    }
+
+    private static ReplyMetrics metrics(BrainResponse brain, long startedNanos) {
+        long ms = Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000);
+        BrainUsage usage = brain.usage();
+        return new ReplyMetrics((int) Math.min(Integer.MAX_VALUE, ms), brain.provider(),
+                usage == null ? null : usage.model(), usage == null ? null : usage.inputTokens(),
+                usage == null ? null : usage.outputTokens());
     }
 
     private BrainResponse ask(CanonicalMessage message, List<BrainTurn> turns) {
