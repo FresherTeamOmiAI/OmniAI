@@ -32,6 +32,8 @@ class MarketplaceOrderStockFlowTest {
     MarketplaceOrderService orders;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    CustomerOrderRepository orderRepo;
     @MockitoBean
     BrainClient brainClient;
 
@@ -50,6 +52,10 @@ class MarketplaceOrderStockFlowTest {
 
     private static MarketplaceOrder.Line line(String sku, int qty) {
         return new MarketplaceOrder.Line(sku, "Sữa rửa mặt", 250_000, qty);
+    }
+
+    private String statusOf(String channel) {
+        return orderRepo.findByChannelCodeAndExternalOrderId(channel, orderSn).orElseThrow().getStatus();
     }
 
     private int stock() {
@@ -90,5 +96,26 @@ class MarketplaceOrderStockFlowTest {
         assertThat(stock()).isEqualTo(19);
         orders.save(order("TIKTOK", "AWAITING_SHIPMENT", 200, line(SKU, 1)));
         assertThat(stock()).isEqualTo(19);
+    }
+
+    @Test
+    void unknownStatusIsStillSavedAndTriggersNoStockRule() {
+        // T-57.5: sàn thêm trạng thái mới thì đơn vẫn về hub (V38 đã bỏ CHECK), không trừ / cộng tồn sai.
+        orders.save(order("TIKTOK", "AWAITING_SHIPMENT", 100, line(SKU, 1)));
+        assertThat(stock()).isEqualTo(19);
+
+        MarketplaceOrderService.Saved saved = orders.save(order("TIKTOK", " partially_delivered_new_step ", 200, line(SKU, 1)));
+        assertThat(saved.outcome()).isEqualTo(MarketplaceOrderService.Outcome.UPDATED);
+        assertThat(statusOf("TIKTOK")).isEqualTo("PARTIALLY_DELIVERED_NEW_STEP");
+        assertThat(stock()).isEqualTo(19);
+
+        // Trạng thái dài hơn cột thì cắt ở 40, không lỗi
+        orders.save(order("TIKTOK", "X".repeat(60), 300, line(SKU, 1)));
+        assertThat(statusOf("TIKTOK")).hasSize(MarketplaceOrderStatuses.MAX_LENGTH);
+
+        // Đơn mới về đã ở trạng thái lạ: vẫn lưu
+        orderSn = "FLOW-NEW-" + UUID.randomUUID().toString().substring(0, 8);
+        orders.save(order("SHOPEE", "AWAITING_PICKUP", 100, line(SKU, 1)));
+        assertThat(statusOf("SHOPEE")).isEqualTo("AWAITING_PICKUP");
     }
 }

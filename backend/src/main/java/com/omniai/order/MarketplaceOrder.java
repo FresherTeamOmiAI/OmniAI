@@ -122,4 +122,10 @@ public record MarketplaceOrder(String channel, String externalOrderId, String bu
                             long totalAmount, Instant createdAt, Instant updatedAt, List<Line> lines) {
         this(channel, externalOrderId, buyerExternalId, status, totalAmount, createdAt, updatedAt, lines, null);
     }
+
+    /** Bản sao với trạng thái khác (đã chuẩn hoá, T-57.5). */
+    public MarketplaceOrder withStatus(String newStatus) {
+        return new MarketplaceOrder(channel, externalOrderId, buyerExternalId, newStatus, totalAmount, createdAt,
+                updatedAt, lines, recipient);
+    }
 }
