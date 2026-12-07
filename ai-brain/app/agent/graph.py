@@ -14,6 +14,7 @@ from app.agent.profile_memory import (
     SAVE_FAILED,
     SAVED,
     SAVED_MARKETPLACE,
+    append_within,
     ask_to_save,
     asked_to_save,
     consent_answer,
@@ -24,7 +25,7 @@ from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_tex
 from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
 from app.llm.base import LLMProvider, reset_usage, usage_of
 from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
-from app.rules.channel_prompt import marketplace_rules
+from app.rules.channel_prompt import marketplace_rules, max_length
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.product_names import strip_unknown_products
 from app.rules.ingredients import RuleWarning
@@ -258,7 +259,8 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     # T-19.1: khách vừa khai điều mới về da thì hỏi lại để lưu; chỉ khi biết khách là ai (customer_id).
     draft = extract_profile(request.text)
     if request.customer_id is not None and draft is not None and draft.adds_to(stored):
-        reply += "\n" + ask_to_save(profile)
+        # Chừa chỗ cho câu hỏi lưu: hub cắt câu quá `max_length` của kênh ở cuối (sàn 1000 ký tự).
+        reply = append_within(reply, ask_to_save(profile), max_length(request.channel))
 
     # Để T-43.2 tách phần đọc DB / xếp hạng khỏi thời gian LLM. Không log câu hỏi của khách.
     log.info(

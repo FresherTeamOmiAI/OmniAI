@@ -134,6 +134,22 @@ def consent_answer(text: str) -> bool | None:
     return None
 
 
+def append_within(reply: str, tail: str, limit: int) -> str:
+    """Nối `tail` vào cuối `reply` mà tổng không quá `limit` ký tự: thiếu chỗ thì cắt bớt phần trước (ở xuống dòng
+    hoặc dấu cách gần nhất, thêm "…"). Hub cắt câu dài ở cuối (policy `max_length`), nên câu hỏi lưu hồ sơ đặt cuối
+    sẽ mất trên kênh sàn (1000 ký tự) nếu không chừa chỗ trước."""
+    if len(reply) + 1 + len(tail) <= limit:
+        return reply + "\n" + tail
+    budget = limit - len(tail) - 2  # "…" + xuống dòng
+    if budget <= 0:
+        return tail[:limit]
+    head = reply[:budget]
+    cut = max(head.rfind("\n"), head.rfind(" "))
+    if cut >= budget // 2:
+        head = head[:cut]
+    return head.rstrip() + "…\n" + tail
+
+
 def ask_to_save(profile: SkinProfile) -> str:
     return f"Shop ghi nhận hồ sơ da của bạn: {profile.summary()}. {ASK_SAVE}"
 

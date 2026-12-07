@@ -9,7 +9,15 @@ from fastapi.testclient import TestClient
 
 import app.agent.graph as graph
 from app.agent.loop import route_tool
-from app.agent.profile_memory import ASK_SAVE, asked_to_save, consent_answer, extract_profile, session_profile
+from app.agent.profile_memory import (
+    ASK_SAVE,
+    append_within,
+    asked_to_save,
+    consent_answer,
+    extract_profile,
+    session_profile,
+)
+from app.rules.channel_prompt import max_length
 from app.main import app
 from app.rag.search import search_product
 from app.schemas import HistoryTurn
@@ -166,6 +174,33 @@ def test_marketplace_saved_reply_has_no_web_link(backend):
     body = chat("đồng ý", owned=False, history=history)
     assert "profile:saved" in body["warnings"]
     assert "web" not in body["reply"].lower()
+
+
+def test_append_within_keeps_the_tail_inside_the_limit():
+    assert append_within("ngắn", "hỏi?", 100) == "ngắn\nhỏi?"
+    long = "câu dài " * 200
+    out = append_within(long, ASK_SAVE, 1000)
+    assert len(out) <= 1000
+    assert out.endswith("…\n" + ASK_SAVE)
+    assert out.startswith("câu dài câu dài")
+
+
+def test_long_marketplace_reply_still_ends_with_the_save_question(backend, monkeypatch):
+    # T-32.2 bench: câu sàn dài (lưu ý mang thai + thẻ + lời LLM) bị hub cắt ở 1000 ký tự, mất câu hỏi lưu ở cuối.
+    import app.main
+
+    class Wordy:
+        name = "stub"
+
+        def generate(self, request, system_prompt):
+            return "Dạ shop tư vấn kỹ cho bạn. " * 60
+
+    monkeypatch.setattr(app.main, "provider", Wordy())
+    body = chat("mình đang mang thai", owned=False)
+    assert body["reply"].endswith(ASK_SAVE)
+    assert len(body["reply"]) <= max_length("SHOPEE") == 1000
+    web = chat("mình đang mang thai")  # web 2000 ký tự: cũng không vượt
+    assert web["reply"].endswith(ASK_SAVE) and len(web["reply"]) <= max_length("WEB")
 
 
 def test_other_question_after_ask_is_answered_normally(backend):
