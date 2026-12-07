@@ -38,9 +38,39 @@ def resolve_sku(question: str, rows: list[ProductRow]) -> str | None:
     folded = question.casefold()
     named = [row for row in rows if row.name and row.name.casefold() in folded]
     if not named:
-        return None
+        return _closest_name(folded, rows)
     named.sort(key=lambda row: len(row.name), reverse=True)
     return named[0].sku
+
+
+_WORD = re.compile(r"[^\W_]+")
+MIN_WORDS = 3
+MIN_COVERAGE = 0.75
+
+
+def _closest_name(folded: str, rows: list[ProductRow]) -> str | None:
+    """Khách gõ thiếu đuôi tên ("SKIN1004 Madagascar Centella Air-Fit Suncream" thiếu "SPF50+", E2E 07/12).
+
+    Chọn sản phẩm mà câu hỏi chứa >= 75% từ trong tên và ít nhất 3 từ. Hai sản phẩm ngang điểm thì không đoán
+    (trả None để hỏi lại khách), vì đoán sai là báo giá của món khác.
+    """
+    asked = set(_WORD.findall(folded))
+    best: list[tuple[float, int, ProductRow]] = []
+    for row in rows:
+        words = set(_WORD.findall(row.name.casefold())) if row.name else set()
+        hit = len(words & asked)
+        if not words or hit < MIN_WORDS:
+            continue
+        coverage = hit / len(words)
+        if coverage >= MIN_COVERAGE:
+            best.append((coverage, hit, row))
+    if not best:
+        return None
+    best.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    top = best[0]
+    if len(best) > 1 and (best[1][0], best[1][1]) == (top[0], top[1]) and best[1][2].sku != top[2].sku:
+        return None
+    return top[2].sku
 
 
 def fetch_price_stock(sku: str, client: httpx.Client | None = None) -> PriceStock | None:
