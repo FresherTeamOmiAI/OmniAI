@@ -208,3 +208,29 @@ def test_simulator_cases_do_not_share_one_conversation():
         send_simulator(client, {"id": "B", "channel": "WEB", "text": "b"}, "bench-B-2")
         send_simulator(client, {"id": "C", "channel": "WEB", "text": "c", "user_id": "u-shared"}, "bench-C-3")
     assert [body["userId"] for body in seen] == ["bench-A-1", "bench-B-2", "u-shared"]
+
+
+# ---------- T-15.3: chấm giá / bịa số ----------
+from bench.run import money_amounts, price_failures  # noqa: E402
+
+CATALOG = {"A": {"WEB": 399000, "SHOPEE": 415000, "TIKTOK": 387000},
+           "B": {"WEB": 220000, "SHOPEE": 229000, "TIKTOK": 213000}}
+
+
+def test_money_amounts_doc_cac_cach_viet():
+    assert money_amounts("giá 399.000đ, Shopee 1,039,000 ₫, hoặc 250000 đồng") == [399000, 1039000, 250000]
+    assert money_amounts("còn 80, SPF50, 2 lần/ngày") == []
+
+
+def test_price_failures_dung_gia_kenh():
+    assert price_failures({"price_sku": "A"}, "SHOPEE", "A giá 415.000đ", CATALOG) == []
+    # Web được so giá: nhắc giá các kênh khác, giá món khác vẫn là giá thật.
+    assert price_failures({"price_sku": "A"}, "WEB", "Web 399.000đ, Shopee 415.000đ, món B 220.000đ", CATALOG) == []
+
+
+def test_price_failures_thieu_gia_va_bia_so():
+    assert price_failures({"price_sku": "A"}, "TIKTOK", "A giá 415.000đ", CATALOG) == [
+        "thiếu giá 387.000đ của A trên TIKTOK", "bịa số: 415.000đ"]  # sàn khác không phải giá của kênh này
+    assert price_failures({"price_sku": "A"}, "WEB", "A chỉ 99.000đ thôi, giá gốc 399.000đ", CATALOG) == [
+        "bịa số: 99.000đ"]
+    assert price_failures({"price_sku": "Z"}, "WEB", "", CATALOG) == ["SKU Z không có trong catalog"]

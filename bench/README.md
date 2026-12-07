@@ -10,6 +10,9 @@ python -m bench.run                       # cần backend (8080) + ai-brain (800
 python -m bench.run --dataset datasets/sample.jsonl --base-url http://localhost:8080
 python -m bench.run --dataset datasets/web-flow.jsonl   # 6 ca luồng web qua WebSocket (US-06)
 python -m bench.run --dataset datasets --history S5     # cả bộ dataset 1 lần, ghi tóm tắt vào history/ để commit
+python -m bench.seed_stock && python -m bench.run --dataset datasets/price-stock.jsonl && python -m bench.seed_stock --restore
+                                          # 20 ca giá / tồn (T-15.3): mọi số tiền phải là giá thật, 0 bịa số
+python -m bench.e2e --otp-log ..\logsackend.log   # kịch bản Lan + D1–D6 (US-45), backend chạy OTP_SENDER=log
 python -m pytest                          # test bộ chấm policy, không cần server
 ```
 

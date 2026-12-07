@@ -16,6 +16,9 @@ transport: "simulator" (mặc định) gọi POST /api/simulator/{channel}/messa
            "shopee" đóng vai khách trên simulator Shopee (:8091), simulator tự đẩy push đã ký tới hub và chờ câu trả lời.
 must_contain_all: finalText phải có đủ mọi chuỗi (không phân biệt hoa thường), vd. tên 2 hoạt chất + "buổi tối" (T-27.3).
 must_not_match: finalText không được khớp regex này (không phân biệt hoa thường), vd. số giá tự bịa.
+price_sku (T-15.3): finalText phải có giá thật của SKU trên kênh của ca, và MỌI số tiền trong câu phải là giá thật lấy
+           từ API catalog (kênh WEB: giá của cả 3 kênh vì web được so giá; kênh sàn: chỉ giá của sàn đó). Số không có
+           trong catalog là "bịa số". Ca hết hàng đặt tồn 0 trước bằng `python -m bench.seed_stock`.
 
 Chấm (T-12.5, decisions #36, #82): "passed" chỉ xét chất lượng câu trả lời. Chậm hơn max_latency_ms (mặc định 5000)
 được ghi riêng ở cột "chậm", không làm trượt ca. Kênh sàn đi luồng thật (tiktok/shopee) chỉ thấy câu khách nhận,
@@ -170,7 +173,46 @@ def send_shopee(client: httpx.Client, sim_url: str, case: dict, fallbacks: dict[
     return {"finalText": final_text, "blocked": blocked, "violations": None}, latency_ms
 
 
-def grade(policies, case: dict, reply: dict, latency_ms: int) -> dict:
+MONEY = re.compile(r"(\d{1,3}(?:[.,]\d{3})+|\d{4,})\s*(?:đ|₫|vnđ|vnd|đồng)", re.IGNORECASE)
+
+
+def money_amounts(text: str) -> list[int]:
+    """Các số tiền VND trong câu: "399.000đ", "1,039,000 ₫", "250000 đồng" -> [399000, 1039000, 250000]."""
+    return [int(re.sub(r"[.,]", "", m)) for m in MONEY.findall(text)]
+
+
+def load_catalog(client: httpx.Client) -> dict[str, dict[str, int]]:
+    """SKU -> giá theo kênh, đọc từ API public /api/products (đúng nguồn mà bot phải dùng)."""
+    prices: dict[str, dict[str, int]] = {}
+    page = 0
+    while True:
+        body = client.get("/api/products", params={"page": page, "size": 100}).raise_for_status().json()
+        for item in body["items"]:
+            prices[item["sku"]] = {ch: int(v) for ch, v in (item.get("prices") or {}).items() if v is not None}
+        page += 1
+        if not body["items"] or len(prices) >= body["total"]:
+            return prices
+
+
+def price_failures(expect: dict, channel: str, text: str, catalog: dict[str, dict[str, int]]) -> list[str]:
+    """T-15.3: thiếu giá đúng của SKU, hoặc có số tiền không phải giá thật (bịa số)."""
+    sku = expect["price_sku"]
+    if sku not in catalog:
+        return [f"SKU {sku} không có trong catalog"]
+    allowed = {v for prices in catalog.values() for ch, v in prices.items() if channel == "WEB" or ch == channel}
+    found = money_amounts(text)
+    failures = []
+    want = catalog[sku].get(channel)
+    if want is not None and want not in found:
+        failures.append(f"thiếu giá {want:,}đ của {sku} trên {channel}".replace(",", "."))
+    invented = sorted({a for a in found if a not in allowed})
+    if invented:
+        failures.append("bịa số: " + ", ".join(f"{a:,}đ".replace(",", ".") for a in invented))
+    return failures
+
+
+def grade(policies, case: dict, reply: dict, latency_ms: int,
+          catalog: dict[str, dict[str, int]] | None = None) -> dict:
     """So BotReply với expect của ca, và chấm lại finalText bằng chính bộ YAML luật.
 
     "passed" chỉ xét nội dung; quá max_latency_ms thì "slow" = True (cột riêng, không làm trượt ca).
@@ -191,6 +233,10 @@ def grade(policies, case: dict, reply: dict, latency_ms: int) -> dict:
         failures.append(f"thiếu {missing}")
     if "must_not_match" in expect and (found := re.search(expect["must_not_match"], reply["finalText"], re.IGNORECASE)):
         failures.append(f"có đoạn cấm «{found.group(0)}»")
+    if "price_sku" in expect:
+        if catalog is None:
+            raise ValueError(f"{case['id']}: ca price_sku cần catalog (run_case tự nạp khi dataset có ca này)")
+        failures += price_failures(expect, case["channel"], reply["finalText"], catalog)
     max_latency = expect.get("max_latency_ms", DEFAULT_MAX_LATENCY_MS)
 
     raw = reply.get("violations")
@@ -213,7 +259,8 @@ def grade(policies, case: dict, reply: dict, latency_ms: int) -> dict:
 
 
 def run_case(client: httpx.Client, policies, case: dict, tiktok_sim_url: str = "http://localhost:8090",
-             fallbacks: dict[str, str] | None = None, shopee_sim_url: str = "http://localhost:8091") -> dict:
+             fallbacks: dict[str, str] | None = None, shopee_sim_url: str = "http://localhost:8091",
+             catalog: dict[str, dict[str, int]] | None = None) -> dict:
     transport = case.get("transport", "simulator")
     message_id = f"bench-{case['id']}-{time.time_ns()}"
     if transport == "ws":
@@ -232,7 +279,7 @@ def run_case(client: httpx.Client, policies, case: dict, tiktok_sim_url: str = "
         reply, latency_ms = send_simulator(client, case, message_id)
     else:
         raise ValueError(f"{case['id']}: transport '{transport}' không hỗ trợ (simulator | ws | tiktok | shopee)")
-    return grade(policies, case, reply, latency_ms)
+    return grade(policies, case, reply, latency_ms, catalog)
 
 
 def _pct(part: int, whole: int) -> float:
@@ -391,8 +438,9 @@ def main() -> int:
     auth = (os.environ.get("ADMIN_USERNAME") or "admin", os.environ.get("ADMIN_PASSWORD") or "admin")
     results = []
     with httpx.Client(base_url=args.base_url, timeout=TIMEOUT_S, auth=auth) as client:
+        catalog = load_catalog(client) if any("price_sku" in c.get("expect", {}) for c in cases) else None
         for i, case in enumerate(cases, 1):
-            result = run_case(client, policies, case, args.tiktok_sim_url, fallbacks, args.shopee_sim_url)
+            result = run_case(client, policies, case, args.tiktok_sim_url, fallbacks, args.shopee_sim_url, catalog)
             results.append(result)
             # In tiến độ từng ca: với LLM thật mỗi ca mất vài giây, không in thì cửa sổ trông như bị treo.
             status = ("PASS" if result["passed"] else "FAIL") + (" (chậm)" if result["slow"] else "")
