@@ -117,7 +117,7 @@ Embedding của tin khách được tính một lần và dùng chung cho lọc 
 ## 6. Chất lượng và kiểm thử
 | Phần | Test tự động | Ghi chú |
 |---|---|---|
-| backend | 512 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
+| backend | 577 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
 | 2 simulator | pass | Đọc cùng YAML luật với hub |
 | ai-brain | 279 | Stub LLM / embedding, không gọi mạng |
 | bench | 172 | Chấm điểm, p95, luật nội dung, chấm giá (T-15.3), hàm của `bench.e2e` và `bench.memory` |
