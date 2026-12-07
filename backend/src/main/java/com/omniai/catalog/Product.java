@@ -47,7 +47,10 @@ import java.util.stream.Collectors;
  * ({@code brand}, {@code skinTypes} "oily,dry", {@code usageTime} "am,pm", {@code ingredientsInci}, {@code imageKey}...)
  * qua các getter {@code @JsonProperty}, nên web, Postman, ai-brain không phải đổi.
  *
- * <p>Mọi collection EAGER (open-in-view tắt, API trả thẳng entity) nhưng nạp bằng câu SELECT riêng theo lô 50
+ * <p>Từ T-57.3 controller trả {@link ProductView}, không trả entity; các annotation JSON ở đây giữ lại làm mốc so sánh
+ * trong {@code ProductViewTest} (JSON của view phải trùng JSON cũ của entity).
+ *
+ * <p>Mọi collection EAGER (open-in-view tắt, view được dựng ngoài transaction) nhưng nạp bằng câu SELECT riêng theo lô 50
  * ({@code FetchMode.SELECT} + {@code BatchSize}) để không nhân bản dòng và không 1 query / sản phẩm.
  */
 @Entity
