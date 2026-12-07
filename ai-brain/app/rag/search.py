@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 import psycopg
 
 from app.catalog_access import run_select
+from app.llm.embeddings import EmbeddingError, dot
+from app.rag import semantic
 from app.rag.embed import cosine, embed
 from app.rules.sql_guard import SEARCH_PAGE_SIZE, SEARCH_SQL, SqlRejected
 
@@ -239,7 +241,13 @@ def search_product(
     `default_skin` (loại da trong hồ sơ khách) lọc khi câu hỏi không nêu loại da.
     """
     constraints = parse_constraints(question)
-    query_vector = embed(question)
+    score = _semantic_score(question, products)
+    if score is None:
+        # Không có embedder (Groq, thiếu key, test) hoặc gọi lỗi: xếp bằng hash từ vựng như trước T-57.6.
+        query_vector = embed(question)
+
+        def score(row: ProductRow) -> float:
+            return cosine(query_vector, row.vector())
     matched = []
     for row in products:
         price = channel_price(row, channel, owned)
@@ -258,11 +266,30 @@ def search_product(
     if not matched and default_skin and not constraints.skin:
         # Loại da trong hồ sơ (T-19.2) chỉ là ưu tiên: không còn món nào thì tìm như khách chưa có hồ sơ.
         return search_product(question, products, channel=channel, owned=owned, limit=limit)
-    matched.sort(key=lambda row: (-cosine(query_vector, row.vector()), row.name))
+    matched.sort(key=lambda row: (-score(row), row.name))
     order = _price_order(question)
     if order:
         matched.sort(key=lambda row: order * channel_price(row, channel, owned))
     return matched[:limit]
+
+
+def _semantic_score(question: str, products: list[ProductRow]):
+    """Hàm chấm độ gần theo embedding ngữ nghĩa (T-57.6), hoặc None để dùng hash."""
+    from app.rules import scope  # import trễ: scope không phụ thuộc rag
+
+    embedder = scope.current_embedder()
+    if embedder is None or not products:
+        return None
+    vectors = semantic.catalog_vectors(embedder, {row.sku: product_text(row) for row in products})
+    if vectors is None:
+        return None
+    query = scope.last_query_vector()
+    if query is None:
+        try:
+            query = embedder.embed_one(scope.normalize(question), task="classification")
+        except EmbeddingError:
+            return None
+    return lambda row: dot(query, vectors[row.sku]) if row.sku in vectors else -1.0
 
 
 def _price_order(question: str) -> int:

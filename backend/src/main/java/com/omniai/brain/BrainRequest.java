@@ -12,5 +12,7 @@ public record BrainRequest(
         @JsonProperty("user_id") String userId,
         @JsonProperty("customer_id") Long customerId,
         String text,
-        List<BrainTurn> history) {
+        List<BrainTurn> history,
+        // Token ngữ cảnh khách do hub ký (T-24.6): brain gửi lại ở X-Customer-Context khi gọi /api/internal/customers/{id}/**.
+        @JsonProperty("customer_context") String customerContext) {
 }

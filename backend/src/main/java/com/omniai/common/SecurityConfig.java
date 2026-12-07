@@ -29,12 +29,15 @@ import java.util.Map;
  * 3 chuỗi filter:
  * <ul>
  *   <li>{@code /api/internal/**}: service-to-service (ai-brain đọc/ghi hồ sơ da, US-19), header {@code X-Internal-Token}
- *   = INTERNAL_API_TOKEN (InternalTokenFilter, decisions #48). Basic admin hay JWT khách đều không vào được.</li>
+ *   = INTERNAL_API_TOKEN (InternalTokenFilter, decisions #48). Basic admin hay JWT khách đều không vào được.
+ *   {@code /api/internal/customers/{id}/**} còn cần token ngữ cảnh {@code X-Customer-Context} đúng khách đó
+ *   (InternalCustomerScopeFilter, T-24.6, decisions #86).</li>
  *   <li>{@code /api/me/**}, {@code /api/orders/**}: người mua, {@code Authorization: Bearer <JWT>} cấp sau khi đăng nhập
  *   OTP (US-13, decisions #39). Đặt thử cần đăng nhập, đơn gắn khách (SRS G-04, decisions #40).</li>
  *   <li>Còn lại: khóa /api/admin/** và /api/conversations/** bằng HTTP Basic với 1 tài khoản admin từ biến môi trường
- *   (SRS Q-01, admin giữ Basic, không thuộc US-13). Mọi đường khác (store /api/products, /api/auth, simulator, /ws/chat, actuator,
- *   webhook kênh) vẫn mở.</li>
+ *   (SRS Q-01, admin giữ Basic, không thuộc US-13). API simulator {@code /api/simulator/**} cũng cần ADMIN (T-24.3,
+ *   decisions #85: trước đây ai cũng đóng vai được người mua sàn). Mọi đường khác (store /api/products, /api/auth,
+ *   /ws/chat, actuator, webhook kênh có kiểm chữ ký) vẫn mở.</li>
  * </ul>
  */
 @Slf4j
@@ -47,7 +50,8 @@ public class SecurityConfig {
 
     @Bean
     @Order(0)
-    SecurityFilterChain internalFilterChain(HttpSecurity http, @Value("${omniai.internal.token:}") String token) throws Exception {
+    SecurityFilterChain internalFilterChain(HttpSecurity http, @Value("${omniai.internal.token:}") String token,
+                                            CustomerContextTokens contextTokens) throws Exception {
         InternalTokenFilter filter = new InternalTokenFilter(token);
         if (!filter.configured()) {
             log.warn("INTERNAL_API_TOKEN trống: mọi request /api/internal/** (ai-brain đọc hồ sơ da) sẽ bị 401.");
@@ -58,6 +62,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().hasRole(InternalTokenFilter.ROLE))
                 .addFilterBefore(filter, BasicAuthenticationFilter.class)
+                .addFilterAfter(new InternalCustomerScopeFilter(contextTokens), BasicAuthenticationFilter.class)
                 // Không có httpBasic/formLogin thì mặc định trả 403; thiếu/sai token phải là 401.
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -92,6 +97,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // Hội thoại là dữ liệu cá nhân của khách (US-11, decisions #31).
                         .requestMatchers("/api/conversations", "/api/conversations/**").hasRole("ADMIN")
+                        // Simulator nhận userId tuỳ ý nên chỉ admin/bench được gọi (T-24.3, decisions #85).
+                        .requestMatchers("/api/simulator/**").hasRole("ADMIN")
                         .anyRequest().permitAll())
                 .httpBasic(Customizer.withDefaults())
                 .formLogin(AbstractHttpConfigurer::disable)

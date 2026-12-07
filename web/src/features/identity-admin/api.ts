@@ -2,7 +2,7 @@ import { requestJson, type RequestOptions } from '../../shared/lib/http'
 import type { Page } from '../../shared/types'
 
 // Admin duyệt gộp / tách danh tính (US-38, T-38.1): khớp com.omniai.identity.admin.AdminIdentityController,
-// api-contracts.md mục "Admin danh tính". Admin không gắn liên kết thay khách (decisions #82).
+// api-contracts.md mục "Admin danh tính". Admin không gắn liên kết thay khách (decisions #90).
 const BASE = '/api/admin/identities'
 export const PAGE_SIZE = 20
 

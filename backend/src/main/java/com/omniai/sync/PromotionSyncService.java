@@ -52,12 +52,14 @@ public class PromotionSyncService {
     private final Map<String, PromotionChannelConnector> connectors;
     private final SyncProperties props;
     private final TransactionTemplate tx;
+    private final ContentPolicyCheck contentCheck;
     private final Clock clock;
 
     public PromotionSyncService(PromotionSyncRepository states, PromotionRepository promotions, ProductRepository products,
                                 ProductSyncRepository productStates, SalesChannelRepository channels,
                                 List<PromotionChannelConnector> connectors, SyncProperties props,
-                                PlatformTransactionManager txManager, Clock clock) {
+                                PlatformTransactionManager txManager, Clock clock, ContentPolicyCheck contentCheck) {
+        this.contentCheck = contentCheck;
         this.states = states;
         this.promotions = promotions;
         this.products = products;
@@ -218,6 +220,10 @@ public class PromotionSyncService {
             }
             if (!connector.ready()) {
                 throw new SyncException("Kênh " + channel + " chưa sẵn sàng (chưa ủy quyền)", true);
+            }
+            if (attempt.snapshot().live()) {
+                // T-54.4: chỉ kiểm khi bật / sửa khuyến mãi; tắt khuyến mãi thì luôn cho đi.
+                contentCheck.require(channel, attempt.snapshot().name(), attempt.snapshot().voucherCode());
             }
             PromotionChannelConnector.Pushed pushed = connector.push(attempt.snapshot(), attempt.externalId(),
                     attempt.pushedSkus());

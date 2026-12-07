@@ -1,6 +1,6 @@
 # Design system web
 
-> Cập nhật: 2026-11-18 · US-56 (T-56.1, T-56.2) · Owner: HungDQ
+> Cập nhật: 2026-12-05 · T-56.2 màu mô phỏng sàn thành token `--sp-*`, `--tt-*`, thêm `--color-on-danger`; không còn mã màu thô ngoài `tokens.css`; 2026-11-18 · US-56 (T-56.1, T-56.2) · Owner: HungDQ
 > Nguồn: `web/src/shared/ui/tokens.css`, `web/src/shared/ui/global.css`, `web/src/features/*/*.css`, `tools/web/check_contrast.py`
 
 ## Trách nhiệm
@@ -22,7 +22,8 @@ Một bộ token và quy tắc chung cho mọi trang web (store, chi tiết, cha
 | Hành động | `--color-primary` `#A3245A`, `-hover`, `-soft` (chip/tab đang chọn), `--color-on-primary`, `--color-focus` | Nút chính, link, giá, focus |
 | AI | `--color-accent` `#6D28D9`, `--color-accent-soft` | Bong bóng bot, avatar trợ lý |
 | Trạng thái | `--color-success*` (xanh), `--color-warning*` (vàng, banner thử nghiệm), `--color-danger*` (đỏ, chỉ 1 màu đỏ) | Luôn kèm chữ, không chỉ dùng màu |
-| Khác | `--color-dot-*` (chấm trạng thái chat), `--tone-0..5` (hộp minh hoạ khi thiếu ảnh), `--color-backdrop` | |
+| Khác | `--color-dot-*` (chấm trạng thái chat), `--tone-0..5` (hộp minh hoạ khi thiếu ảnh), `--color-backdrop`, `--color-on-danger` (chữ trên nút xoá) | |
+| Mô phỏng sàn | `--sp-*` (Shopee: cam `#EE4D2D`, nền, chữ, viền), `--tt-*` (TikTok Shop: hồng `#FE2C55`, cyan, mực) | **Chỉ** trang mô phỏng sàn (`features/marketplace`) và dòng giá sàn trong chat (`.mkt-*`), để giống giao diện sàn thật. Không dùng cho giao diện của shop; không kiểm trong `check_contrast.py` |
 | Chữ | `--font-sans`, `--font-serif`, `--font-mono`; cỡ `--text-xs` 12 → `--text-3xl` 30 px; `--leading-body` 1,6 | Thân bài 16 px, ô nhập 16 px (iOS không phóng to) |
 | Khoảng cách | `--space-1` 4 px … `--space-12` 48 px (bước 4 px); `--gutter` 24 px, 16 px trên màn ≤ 640 px; `--container` 1120 px | |
 | Hình khối | `--radius-sm` 8 (ô nhập), `-md` 12, `-lg` 16 (thẻ, dialog, chat), `-pill` (nút, chip, badge); `--shadow-sm/md/lg` ngả hồng | |

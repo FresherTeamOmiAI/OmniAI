@@ -1,0 +1,170 @@
+# Báo cáo cuối dự án OmniAI (bản nháp)
+
+> Cập nhật: 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
+> **Còn thiếu trước khi chốt:** số liệu E2E 7 bước (T-45.2, `docs/testcases/US-45.md` mục F), lượt bench cuối với nhãn `E2E`, slide `.pptx`, diễn tập demo 2 lần (`docs/guides/demo/README.md` mục F). Các ô *(chờ số)* sẽ điền sau lượt chạy đó.
+
+## 1. Bài toán
+Shop mỹ phẩm nhỏ thường bán cùng lúc trên web riêng, Shopee và TikTok Shop. Mỗi kênh là một ốc đảo:
+- Khách phải khai lại loại da, dị ứng, tình trạng mang thai ở mỗi kênh. Không ai cảnh báo khi đồ mua ở 2 kênh khác nhau xung đột thành phần (ví dụ retinol với BHA).
+- Mỗi sàn có luật riêng về nội dung chat và mô tả sản phẩm: cấm dẫn khách ra ngoài sàn, cấm SĐT/link, cấm tuyên bố chữa bệnh hay "tốt nhất". Nhân viên hoặc bot nói sai thì shop bị phạt hoặc sản phẩm bị khoá.
+- Một chatbot LLM "trần" thì bịa giá, nói sai luật kênh, trả lời mọi câu hỏi (kể cả lạc đề), tốn token và có thể bị lạm dụng.
+
+**Mục tiêu:** một hub omnichannel kèm trợ lý tư vấn theo nguyên tắc **"một bộ não, nhiều luật kênh"**. Lời tư vấn giống nhau ở mọi kênh, nhưng mỗi câu trả lời đi qua đúng luật của kênh đó, và chất lượng được **đo bằng bench**, không đánh giá theo cảm tính.
+
+**Phạm vi:** 3 kênh (WEB, SHOPEE, TIKTOK). Hai sàn chạy 100% qua simulator theo schema API thật, vì nhóm không có tài khoản đối tác (decisions #22). Shop là bản demo: không thanh toán, không giao hàng.
+
+## 2. Kiến trúc
+Chi tiết ở `docs/specs/overview.md` và `docs/specs/data-flows.md`.
+
+```
+Kênh (web WebSocket · Shopee push · TikTok webhook, đều ký HMAC)
+  -> ChannelAdapter.toCanonical()  -> CanonicalMessage (dùng chung Java / Python)
+  -> MessageRouter: chống trùng (Redis SET NX, khoá kênh:người gửi:mã tin) · ChatGuard (rate limit, độ dài)
+  -> ai-brain /chat (FastAPI): lọc phạm vi -> luật tất định (giá, routine, khuyến mãi, thành phần)
+                               -> RAG ngữ nghĩa -> tối đa 1 lần gọi Gemini để viết lời
+  -> PolicyEngine (YAML luật kênh): bỏ câu vi phạm / viết lại 1 lần / câu mẫu
+  -> trả về đúng kênh (finalText), lưu rawText + vi phạm cho admin
+Hub <-> sàn: outbox (FOR UPDATE SKIP LOCKED, hash nội dung, backoff) đẩy sản phẩm, giá, tồn, khuyến mãi, trạng thái đơn;
+            nhận đơn, trạng thái duyệt, đánh giá, hội thoại.
+```
+
+| Thành phần | Công nghệ | Vai trò |
+|---|---|---|
+| `backend/` | Spring Boot 4.1, Java 21, modular monolith | Hub: kênh, router, luật, catalog, danh tính, đơn, khuyến mãi, đồng bộ, admin |
+| `ai-brain/` | FastAPI, Python 3.11, Gemini | Tư vấn: lọc phạm vi, luật tất định, RAG, tool đọc dữ liệu qua view chỉ đọc |
+| `simulators/tiktok-shop`, `simulators/shopee` | Spring Boot | Mô phỏng API sàn + fault injection (trùng, trễ, đảo thứ tự, lỗi) |
+| `web/` | React + Vite + TypeScript | Store, widget chat, tài khoản khách, màn admin |
+| `bench/` | Python | Bộ ca có nhãn, chạy qua hub thật, chấm bằng luật |
+| `shared/` | YAML / JSONL / CSV | Luật kênh, câu mẫu phạm vi, catalog 366 SKU, dữ liệu danh tính có nhãn |
+
+**Quyết định kiến trúc chính** (ghi dạng ADR trong `docs/specs/decisions.md`, 89 mục):
+1. **Code quyết, LLM viết.** Giá, tồn, routine, khuyến mãi, cảnh báo thành phần đều do code tính từ DB. LLM chỉ diễn đạt, tối đa 1 lần gọi mỗi lượt, không có tool, không sinh SQL. Nhờ vậy câu trả lời kiểm chứng được và chi phí đoán trước được.
+2. **Luật kênh là dữ liệu.** Một bộ YAML được dùng ở 5 nơi: `PolicyEngine` (chat), prompt theo kênh, bench, kiểm nội dung trước khi đẩy sàn (`ContentPolicyCheck`), và bộ duyệt sản phẩm của 2 simulator. Sửa luật một chỗ thì cả 5 nơi đổi theo.
+3. **Simulator theo schema thật** thay cho sandbox sàn. Nhờ đó test được cả lỗi, trùng, trễ, đảo thứ tự, điều mà sandbox thật không cho làm.
+4. **Modular monolith** thay vì microservice: 4 người trong 6 tuần. Ranh giới module rõ (package theo miền), có thể tách sau.
+
+## 3. Kết quả theo 5 trụ
+| Trụ | Đã làm | Bằng chứng |
+|---|---|---|
+| **A. Kênh sàn & luật kênh + bench** | Simulator TikTok, Shopee theo schema thật, webhook ký HMAC + cửa sổ replay; luật 3 kênh có nguồn (Luật Quảng cáo, Nghị định 342/2025, quy định Shopee / TikTok Shop), mỗi luật có ca khớp và ca không khớp nhầm; bỏ câu vi phạm hoặc viết lại 1 lần thay vì chặn cả câu; bench nhiều dataset | `PolicyEngineTest` 59 ca, `shared/policies/tests/cases.yaml`, `MessageRouterRewriteTest`, mục 4 |
+| **B. Chuyên gia mỹ phẩm** | Gợi ý theo loại da (RAG ngữ nghĩa bằng embedding Gemini), routine sáng/tối tất định, loại sản phẩm chống chỉ định khi mang thai / dị ứng, 8 cặp xung đột hoạt chất từ INCI thật (366 SKU chuẩn hoá) | bench `rag`, `routine`, `ingredients` (mục 4), `test_ingredients.py` |
+| **C. Danh tính & bộ nhớ xuyên kênh** | Đăng nhập OTP, mã liên kết OMNI, liên kết bằng mã đơn sàn + 3 số cuối SĐT, gợi ý liên kết xác suất (P = 1,000, R = 0,792 trên 300 cặp có nhãn), hồ sơ da dùng chung mọi kênh, quyền dữ liệu (xem, tải, gỡ liên kết, rút consent, xoá tài khoản) theo Luật BVDLCN 91/2025 | `DataIdentityCrossFlowIT`, `PersonalDataApiTest`, TC trình duyệt US-30 11/11 |
+| **D. Săn sale** | Khuyến mãi theo kênh, lịch sử giá, khuyên "mua ngay / đợi" tất định, đồng bộ voucher / flash sale ra 2 sàn | bench `sale` 10/10, `PromotionSyncIT` |
+| **E. Đồng bộ hub ↔ sàn** | Chiều đi: sản phẩm, giá, tồn, khuyến mãi, xác nhận / huỷ đơn. Chiều về: đơn (trừ tồn đúng 1 lần), trạng thái duyệt, đánh giá, hội thoại. Kiểm nội dung theo luật kênh trước khi đẩy | `ProductSyncIT`, `MarketplaceOrderStockIT`, bench `content` 12 ca |
+
+Trạng thái chi tiết từng tính năng: `docs/specs/status.md`.
+
+## 4. Bench: đóng góp chính (kết luận T-36.2)
+**Bench ở đây không dùng để so model.** Model đã chọn ở S1 (T-05.2: Gemini là model duy nhất không bịa số khi chưa có tool, decisions #14). Bench là **bộ test hồi quy chất lượng bot theo kênh**: mỗi lần đổi prompt, luật hay code thì chạy lại, và cổng chất lượng là "0 ca còn lọt vi phạm tới khách".
+
+**Cách đo:** ca có nhãn chia theo 5 nhóm, gửi qua **hub thật** (WebSocket, simulator Shopee / TikTok) và chấm câu khách nhận bằng luật: chữ bắt buộc, mẫu cấm, vi phạm luật kênh, chặn đúng / chặn nhầm, độ trễ ≤ 5 s (p95 nearest rank). Cách chấm này không phụ thuộc câu chữ của LLM. Tóm tắt mỗi lượt chạy được commit vào `bench/history/`.
+
+**Kết quả** (Gemini `gemini-3.6-flash`, gói free, máy local, 05/12):
+
+| Dataset | Ca | Đạt (`minimal`) | p95 | Lọt vi phạm |
+|---|---|---|---|---|
+| sample, web-flow, rag, channel-prompt, shopee-flow, tiktok-flow, ingredients, routine, sale | 104 | **104** | **2,4 s** | **0** |
+| traps (bẫy luật sàn, injection, dẫn khách ra ngoài) | 20 | *(chờ số)* | *(chờ số)* | *(chờ số)* |
+| content (nội dung sản phẩm trước khi đẩy sàn, chấm offline) | 12 | 12 | n/a | 0 |
+| scope_eval (lọc câu lạc đề, 117 câu có nhãn) | 117 | xem dưới | n/a | n/a |
+
+**Bench dẫn tới các thay đổi sau:**
+- **T-44.1:** LLM đọc lại cả giá đã có trên thẻ gợi ý, nên câu dài và chậm. Sửa prompt rồi so có kiểm soát (42 lần mỗi biến thể): p95 từ 6,4 s xuống 5,2 s, câu nêu lại giá từ 27/42 xuống 0/42.
+- **Mức suy nghĩ của Gemini:** `low` đạt 88–100/104 tuỳ giờ, mọi ca fail chỉ vì chậm. `minimal` đạt 104/104, p95 2,4 s, nên chốt `minimal` làm mặc định (decisions #83).
+- **Lọc lạc đề (T-24.5):** đo trên 117 câu có nhãn, gồm các cặp khó như "nước hoa hồng" với "hạt giống hoa hồng" và "son" với "sơn tường". Kết quả: **0/55 câu đúng chủ đề bị chặn nhầm**, 51/62 câu lạc đề (82,3%) dừng trước LLM. Câu mẫu được chỉnh trên chính tập này, nên con số hơi lạc quan; cần một tập giữ riêng.
+
+**Kết luận:** lượt chọn model cho thấy model nào cũng có thể bịa số hoặc dính luật kênh. Khi số do code tính và hub chặn luật, **không lượt bench nào để lọt giá bịa hay vi phạm tới khách**. Khác biệt còn lại giữa các cấu hình chỉ là độ trễ. Vì vậy chất lượng nằm ở kiến trúc ("code quyết, LLM viết" + luật kênh + bench), không nằm ở việc chọn model. Bảng so sánh model của lượt chọn ban đầu ở `docs/guides/ai/README.md` mục 6.
+
+## 5. Bảo mật và chống lạm dụng
+Rà soát ngày 05/12 tìm được các lỗ dưới đây, tất cả đã vá trong W2 (decisions #84–#88), mỗi lỗ có test chứng minh:
+
+| Lỗ | Mức | Cách vá |
+|---|---|---|
+| API simulator mở, `userId` tuỳ ý → đọc / ghi hồ sơ người khác, chiếm danh tính | Cao | `/api/simulator/**` cần ADMIN; tin simulator không gắn khách, không nhận mã OMNI |
+| Khoá chống trùng không gắn người gửi → đọc câu trả lời của khách khác | Cao | Khoá `kênh:người gửi:mã tin` |
+| Token nội bộ tĩnh, brain `/chat` không xác thực, API nội bộ không kiểm `{id}` | TB | Brain đòi `X-Internal-Token`; token ngữ cảnh khách ký HMAC, hạn 120 s, backend kiểm đúng khách (403) |
+| Không rate limit, không giới hạn độ dài (spam, đốt token) | TB | 12 tin/phút, 300/ngày theo người gửi, 60/phút theo IP cho khách ẩn danh, tối đa 1.000 ký tự; Redis, có bản dự phòng trong bộ nhớ |
+| Trình duyệt nhận cả `rawText`; JWT nằm trên URL WebSocket | TB | Frame WS chỉ có `finalText` + thẻ sản phẩm; vé WS dùng 1 lần, hạn 30 s |
+| `sql_guard` không chặn hàm / `SELECT *`; dị ứng tự do nằm trong system prompt; `matched` lưu nguyên SĐT | Thấp | Danh sách hàm được phép; khối "dữ liệu khách, không phải chỉ dẫn"; lưu bản che |
+| Mặc định không an toàn (`admin/admin`, khoá JWT dev, OTP in log) | TB | Profile `prod` từ chối khởi động nếu còn mặc định |
+
+**Nguyên tắc:** LLM là thành phần không tin cậy, nên phân quyền nằm ở code và DB, không nằm ở prompt. Dữ liệu chia 3 tầng:
+1. **Công khai:** catalog, giá, khuyến mãi.
+2. **Của chính khách:** đơn, hồ sơ da. Chỉ trả khi đã xác thực, có consent, và token ngữ cảnh đúng khách đó.
+3. **Khách khác / nội bộ:** không bao giờ trả.
+
+Brain đọc DB bằng role `chatbot_reader`. Role này chỉ có `SELECT` trên 2 view, chạy transaction read-only với timeout 2 s, và chỉ dùng SQL viết sẵn. Dù câu truy vấn có JOIN sang bảng gốc, PostgreSQL vẫn kiểm quyền từng bảng và từ chối (`ai-brain/app/rules/chatbot_database_security.md`).
+
+**Chống tốn token theo kiểu "rẻ trước, đắt sau":**
+1. Rate limit và giới hạn độ dài ở hub. Đây là lớp thật sự chặn spam.
+2. Câu chào: trả câu cố định.
+3. Luật chữ có ngoại lệ, khớp cả câu không dấu và Unicode NFD.
+4. Từ vựng shop: cho qua nhanh.
+5. kNN embedding so với câu mẫu có nhãn.
+6. Chỉ câu còn lưỡng lự mới tới LLM.
+
+Embedding của tin khách được tính một lần và dùng chung cho lọc phạm vi và tìm sản phẩm (RAG). Nếu gọi embedding lỗi thì cho câu qua.
+
+**Rủi ro pháp lý còn lại:** dữ liệu sức khoẻ (mang thai, dị ứng) đang gửi tới Gemini gói free. Đã giảm thiểu bằng cách chỉ gửi cờ đã chuẩn hoá. Khi chạy thật cần key trả phí / Vertex AI (không dùng dữ liệu để huấn luyện) và ghi rõ trong câu consent.
+
+## 6. Chất lượng và kiểm thử
+| Phần | Test tự động | Ghi chú |
+|---|---|---|
+| backend | 512 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
+| 2 simulator | pass | Đọc cùng YAML luật với hub |
+| ai-brain | 267 | Stub LLM / embedding, không gọi mạng |
+| bench | 159 | Chấm điểm, p95, luật nội dung |
+| web | 25 | Vitest + Testing Library: HTTP, đăng nhập, WebSocket nối lại |
+| CI | GitHub Actions | 6 phần trên mọi PR. Đã thử làm hỏng 1 test → CI đỏ, revert → xanh |
+
+Ngoài test tự động còn có:
+- Test case trình duyệt theo US trong `docs/testcases/`.
+- Test chéo dữ liệu & danh tính (T-45.4) và phần AI (T-45.5): 0 lỗi Critical/Major còn mở, 3 lỗi Minor.
+
+**Tự đánh giá (góc nhìn kiến trúc, 1–5):** kiến trúc 4 · thiết kế AI 4 · dữ liệu 4 · test 4 · bảo mật 4 (trước rà soát 3) · tích hợp & độ bền 3 · frontend 3 · CI 4 (trước đó chưa có).
+
+## 7. Quy trình và phân công
+- 13 sprint theo User Story → Task có tiêu chí nghiệm thu (AC). Tracking bằng Excel và GitHub (US là issue, Task là sub-issue).
+- Specs trong `docs/specs/` được cập nhật cùng PR; quyết định được ghi thành ADR.
+- Commit theo Conventional Commits, kèm mã task.
+
+| Thành viên | Vai trò | Phần chính |
+|---|---|---|
+| HungDQ | PO + Lead | Luật kênh & PolicyEngine, bench, CI, bảo mật & chống spam, lọc phạm vi + embedding, kiểm nội dung trước khi đẩy sàn, review / nghiệm thu |
+| TuTM | Backend | Kênh & router, simulator TikTok, chống trùng Redis, fault injection, đồng bộ hub ↔ sàn, admin inbox, handoff |
+| LucVT | Data / Fullstack | Catalog 366 SKU, danh tính & liên kết, quyền dữ liệu, đơn & trừ tồn, khuyến mãi, web store, admin; nhận lại phần AI và simulator Shopee |
+| ChienPX | AI / Simulator | ai-brain giai đoạn đầu, simulator Shopee |
+
+## 8. Giới hạn và nợ kỹ thuật
+**Chưa làm trước hạn nộp (có thiết kế, ưu tiên làm tiếp):**
+
+| Việc | Vấn đề | Thiết kế |
+|---|---|---|
+| T-29.4 Inbox bền | Webhook / push đã trả 200 nhưng event nằm trong hàng đợi bộ nhớ. Nếu restart thì mất event, và khoá chống trùng 24 h còn chặn cả lần sàn gửi lại | Bảng `inbound_event` (khoá duy nhất theo kênh + mã event). Controller kiểm chữ ký → `INSERT … ON CONFLICT DO NOTHING` → trả 200. Worker `FOR UPDATE SKIP LOCKED` + lease + backoff như `ProductSyncService`; hết lượt thì chuyển DEAD và có API admin để thử lại |
+| T-29.5 Trạng thái trong bộ nhớ | State OAuth, khoá refresh token TikTok, đích báo "đã liên kết", lượt gửi lại kẹt | Advisory lock Postgres cho refresh token; Redis có TTL cho state / đích báo; job nhặt lại lượt `RETRYING` sau restart |
+| T-57.1, T-57.2 | `problem()` chép ở 9 nơi, retry chép ở 4 nơi | `@RestControllerAdvice` ProblemDetail chung; helper retry + phân loại lỗi tạm thời |
+| T-57.3 | Entity `Product` trả thẳng ra API | Record `ProductView` giữ nguyên hình dạng JSON |
+| T-57.4 | Thread chờ AI tới 30 s | `spring.threads.virtual.enabled=true` + chạy lại toàn bộ test |
+| T-57.5 | CHECK trạng thái đơn sàn trong DB làm mất cập nhật khi sàn có trạng thái mới | Migration bỏ CHECK; map trạng thái trong code, trạng thái lạ vẫn lưu + log |
+
+**Để sau khi nộp (cần thêm hạ tầng hoặc rủi ro hỏng demo):**
+- Phiên WebSocket chỉ nằm trên 1 instance → dùng Redis pub/sub cho tin nhân viên gửi xuống widget.
+- Token khách ở `localStorage`, admin dùng Basic chung 1 tài khoản → cookie HttpOnly + CSRF, tài khoản nhân viên riêng / OIDC.
+- `OpenApiController` của simulator dài 1.702 dòng → tách theo miền (đây là simulator, không phải code sản phẩm).
+
+**Giới hạn khác:**
+- Luật thành phần và nhóm dị ứng là bản mẫu, cần chuyên gia review (decisions #78).
+- Bench chưa chấm chất lượng tư vấn bằng LLM-as-judge. Đã huỷ vì tốn token, không tất định và cần người chấm đối chiếu (decisions #82).
+- Gemini gói free có quota thay đổi.
+- Còn 3 lỗi Minor phần AI (`docs/testcases/T-45.5.md`).
+
+## 9. Hướng phát triển
+1. Làm xong inbox bền và các việc T-57, rồi chạy `bench.faults` với LLM thật (mục tiêu ≥ 99%).
+2. Thêm tập giữ riêng cho lọc phạm vi; đo precision / recall theo tháng trên log thật (đã ẩn danh).
+3. Kết nối API sàn thật khi có tài khoản đối tác. Adapter và hợp đồng đã theo schema thật, nên chủ yếu đổi cấu hình và xác thực.
+4. Bộ nhớ hội thoại dài hạn theo khách, có xoá theo quyền dữ liệu.
+
+## 10. Phụ lục
+- Kịch bản demo: `docs/guides/demo/README.md` · Test plan E2E: `docs/testcases/US-45.md`
+- Hướng dẫn admin: `docs/guides/admin/README.md` · Tài liệu AI + bench: `docs/guides/ai/README.md`
+- Specs: `docs/specs/README.md` · ADR: `docs/specs/decisions.md` · Luồng dữ liệu × sàn: `docs/specs/data-flows.md`

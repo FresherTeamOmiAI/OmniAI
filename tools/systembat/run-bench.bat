@@ -1,6 +1,7 @@
 @echo off
 rem Chay bench qua API simulator. Can backend + AI Brain dang chay (run-all.bat).
 rem Truyen them tham so cho bench.run, vd: run-bench.bat --dataset datasets\x.jsonl
+rem Ca bo dataset 1 lan + luu tom tat de commit: run-bench.bat --dataset datasets --history S5
 setlocal
 call "%~dp0_env.bat"
 cd /d "%ROOT%\bench"

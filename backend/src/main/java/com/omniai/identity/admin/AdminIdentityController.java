@@ -26,7 +26,7 @@ import java.util.Locale;
 
 /**
  * Admin duyệt gộp / tách danh tính (US-38, T-38.2). Basic ADMIN như mọi {@code /api/admin/**} (SecurityConfig); người
- * thao tác ghi vào nhật ký là tên đăng nhập admin. Admin không gắn liên kết thay khách (decisions #82).
+ * thao tác ghi vào nhật ký là tên đăng nhập admin. Admin không gắn liên kết thay khách (decisions #90).
  */
 @RestController
 @RequestMapping("/api/admin/identities")

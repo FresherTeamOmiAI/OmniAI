@@ -14,10 +14,10 @@ from app.schemas import ChatRequest
 GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 TEMPERATURE = 0.2
 MAX_OUTPUT_TOKENS = 2048
-# T-44.1: LLM_THINKING_LEVEL. "minimal" nhanh hơn nhiều (A/B p95 5,4 s → 2,1 s) nhưng chất lượng câu giảm nhẹ;
-# mặc định vẫn "low" cho tới khi PO chốt (docs/testcases/US-44.md).
+# T-44.1: LLM_THINKING_LEVEL. "minimal" nhanh hơn nhiều (A/B p95 5,4 s → 2,1 s; bench 104/104, p95 2,4 s);
+# PO chốt mặc định "minimal" ngày 05/12 (decisions #83). Đặt "low" nếu cần câu suy nghĩ kỹ hơn.
 THINKING_LEVELS = ("minimal", "low", "medium", "high")
-DEFAULT_THINKING_LEVEL = "low"
+DEFAULT_THINKING_LEVEL = "minimal"
 TIMEOUT_SECONDS = 9.0
 
 

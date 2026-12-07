@@ -12,7 +12,7 @@ import {
 } from './api'
 
 // Admin > Danh tính (US-38, T-38.1, SRS UC-23): duyệt / bác gợi ý gộp danh tính, tách liên kết sai, xem nhật ký.
-// Admin không gắn liên kết thay khách (C-01, decisions #82): "Duyệt" chỉ báo khách là shop đã kiểm, khách vẫn tự
+// Admin không gắn liên kết thay khách (C-01, decisions #90): "Duyệt" chỉ báo khách là shop đã kiểm, khách vẫn tự
 // xác nhận trên /account/link. Owner: TuTM.
 
 type Tab = 'suggestions' | 'customers' | 'audit'

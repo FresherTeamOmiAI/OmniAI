@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.util.Map;
 
 /**
- * Cấu hình tính chi phí LLM (US-42, T-42.1, decisions #83). {@code omniai.metrics.*} trong application.yml.
+ * Cấu hình tính chi phí LLM (US-42, T-42.1, decisions #91). {@code omniai.metrics.*} trong application.yml.
  *
  * @param freeTier     true: đang dùng free tier nên chi phí thật là 0đ; vẫn trả chi phí ước tính theo bảng giá để
  *                     biết nếu trả phí thì tốn bao nhiêu

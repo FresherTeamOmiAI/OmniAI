@@ -88,12 +88,16 @@ class AdminProductApiTest {
     }
 
     @Test
-    void storeSimulatorAndActuatorStayOpenWithoutAuth() throws Exception {
+    void storeAndActuatorStayOpenButSimulatorNeedsAdmin() throws Exception {
         when(brainClient.ask(any(), any())).thenReturn(new BrainResponse("Chào bạn", "stub", List.of(), false));
 
         mvc.perform(get("/api/products")).andExpect(status().isOk());
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        // T-24.3 (decisions #85): simulator nhận userId tuỳ ý nên chỉ admin/bench gọi được.
         mvc.perform(post("/api/simulator/web/messages").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"u1\",\"text\":\"xin chào\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/simulator/web/messages").contentType(MediaType.APPLICATION_JSON).with(ADMIN)
                         .content("{\"userId\":\"u1\",\"text\":\"xin chào\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.finalText").value("Chào bạn"));

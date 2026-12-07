@@ -125,11 +125,21 @@ class PolicyEngineTest {
                     .isEqualTo(blocked.contains(channel.name()));
             assertThat(matchingRuleIds(channel, result.finalText())).as("finalText còn vi phạm: %s trên %s", id, channel)
                     .isEmpty();
+            // T-20.1: luật scope: content chỉ tính khi kiểm nội dung đẩy ra sàn (T-54.4).
+            Map<String, List<String>> contentMatches =
+                    (Map<String, List<String>>) testCase.getOrDefault("content_matches", Map.of());
+            Set<String> expectedContent = new HashSet<>(expected);
+            expectedContent.addAll(contentMatches.getOrDefault("*", List.of()));
+            expectedContent.addAll(contentMatches.getOrDefault(channel.name(), List.of()));
+            assertThat(engine.contentViolations(channel, text).stream().map(PolicyViolation::ruleId).toList())
+                    .as("luật nội dung khớp: %s trên %s", id, channel)
+                    .containsExactlyInAnyOrderElementsOf(expectedContent);
         }
     }
 
     private static List<String> matchingRuleIds(ChannelType channel, String text) {
         return engine.policyOf(channel).rules().stream()
+                .filter(rule -> !rule.contentOnly())
                 .filter(rule -> rule.pattern().matcher(text).find())
                 .map(PolicyRule::id)
                 .toList();

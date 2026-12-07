@@ -36,7 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Admin duyệt gộp / tách danh tính (US-38, SRS UC-23, decisions #82). Admin <b>không gắn liên kết thay khách</b>
+ * Admin duyệt gộp / tách danh tính (US-38, SRS UC-23, decisions #90). Admin <b>không gắn liên kết thay khách</b>
  * (C-01, NFR-07):
  * <ul>
  *   <li><b>Duyệt</b> gợi ý: đánh dấu shop đã kiểm ({@code review = APPROVED}); khách vẫn phải tự xác nhận trên thẻ gợi ý

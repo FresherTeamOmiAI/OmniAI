@@ -118,7 +118,7 @@ def test_gemini_generate_sends_prompt_and_skips_thoughts():
     assert "gemini-3.6-flash:generateContent" in seen["url"]
     assert seen["body"]["systemInstruction"]["parts"][0]["text"] == "Bạn là trợ lý của shop."
     assert seen["body"]["contents"][0]["parts"][0]["text"] == "Da dầu dùng kem chống nắng nào?"
-    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}  # mặc định, decisions #83
     assert "test-key" not in answer
 
 
@@ -200,14 +200,14 @@ def test_provider_error_does_not_include_api_key():
 
 
 def test_gemini_thinking_level_from_env(monkeypatch):
-    # T-44.1: mặc định "low"; LLM_THINKING_LEVEL đổi được, giá trị lạ thì app không khởi động.
+    # T-44.1: mặc định "minimal" (PO chốt, decisions #83); LLM_THINKING_LEVEL đổi được, giá trị lạ thì app không khởi động.
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.delenv("LLM_THINKING_LEVEL", raising=False)
-    assert get_provider().thinking_level == "low"
-    monkeypatch.setenv("LLM_THINKING_LEVEL", " Minimal ")
+    assert get_provider().thinking_level == "minimal"
+    monkeypatch.setenv("LLM_THINKING_LEVEL", " Low ")
     provider = get_provider()
-    assert provider.thinking_level == "minimal"
+    assert provider.thinking_level == "low"
     seen = {}
 
     def handler(request):
