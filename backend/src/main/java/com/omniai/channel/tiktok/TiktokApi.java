@@ -1,5 +1,6 @@
 package com.omniai.channel.tiktok;
 
+import com.omniai.common.Retry;
 import com.omniai.channel.tiktok.TiktokModels.TokenData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,25 +86,24 @@ public class TiktokApi {
     public <T> T call(HttpMethod method, String path, Map<String, String> params, Object body,
                       String accessToken, String shopCipher, Class<T> dataType) {
         String bodyJson = body == null ? null : TiktokModels.JSON.writeValueAsString(body);
-        for (int attempt = 1; ; attempt++) {
-            Map<String, String> query = new LinkedHashMap<>(params);
-            query.put("app_key", props.appKey());
-            query.put("timestamp", Long.toString(clock.instant().getEpochSecond()));
-            if (shopCipher != null) {
-                query.put("shop_cipher", shopCipher);
-            }
-            query.put("sign", TiktokSigner.signRequest(path, query, bodyJson, props.appSecret()));
-            try {
-                JsonNode data = unwrap(send(method, uri(path, query), bodyJson, accessToken));
-                return dataType == Void.class ? null : TiktokModels.JSON.treeToValue(data, dataType);
-            } catch (TiktokApiException e) {
-                if (!e.isRateLimited() || attempt >= props.maxRetries()) {
-                    throw e;
-                }
-                log.info("TikTok rate limit ở {} (lần {}), chờ rồi thử lại", path, attempt);
-                sleep(props.retryBackoff().toMillis() * attempt);
-            }
+        // Ký lại mỗi lần (timestamp mới).
+        return Retry.call(props.maxRetries(), e -> e instanceof TiktokApiException t && t.isRateLimited(),
+                Retry.linear(props.retryBackoff()),
+                (attempt, e) -> log.info("TikTok rate limit ở {} (lần {}), chờ rồi thử lại", path, attempt),
+                () -> callOnce(method, path, params, bodyJson, accessToken, shopCipher, dataType));
+    }
+
+    private <T> T callOnce(HttpMethod method, String path, Map<String, String> params, String bodyJson,
+                       String accessToken, String shopCipher, Class<T> dataType) {
+        Map<String, String> query = new LinkedHashMap<>(params);
+        query.put("app_key", props.appKey());
+        query.put("timestamp", Long.toString(clock.instant().getEpochSecond()));
+        if (shopCipher != null) {
+            query.put("shop_cipher", shopCipher);
         }
+        query.put("sign", TiktokSigner.signRequest(path, query, bodyJson, props.appSecret()));
+        JsonNode data = unwrap(send(method, uri(path, query), bodyJson, accessToken));
+        return dataType == Void.class ? null : TiktokModels.JSON.treeToValue(data, dataType);
     }
 
     /**
@@ -180,13 +180,5 @@ public class TiktokApi {
         UriComponentsBuilder b = UriComponentsBuilder.fromUriString(props.baseUrl()).path(path);
         query.forEach(b::queryParam);
         return b.encode().build().toUri();
-    }
-
-    private static void sleep(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

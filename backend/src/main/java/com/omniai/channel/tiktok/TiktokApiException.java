@@ -44,4 +44,12 @@ public class TiktokApiException extends RuntimeException {
     public boolean isRateLimited() {
         return httpStatus == 429 || is(TiktokErrorCode.TOO_MANY_REQUESTS);
     }
+
+    /**
+     * Lỗi có thể tự hết khi gọi lại: rate limit, lỗi nội bộ 36009003, HTTP 5xx (T-57.2: trước chép ở 3 nơi). Bên gọi
+     * cộng thêm điều kiện riêng (mã lỗi khuyến mãi, lỗi mạng -1, bỏ các lỗi phải chuyển nhân viên).
+     */
+    public boolean isTransient() {
+        return isRateLimited() || is(TiktokErrorCode.INTERNAL_ERROR) || httpStatus >= 500;
+    }
 }

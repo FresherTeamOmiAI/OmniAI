@@ -1,5 +1,6 @@
 package com.omniai.channel.tiktok;
 
+import com.omniai.common.Retry;
 import com.omniai.channel.MessageRouter;
 import com.omniai.channel.IdempotencyConfig.IdempotencyProperties;
 import com.omniai.channel.IdempotencyStore;
@@ -152,7 +153,7 @@ public class TiktokWebhookProcessor implements DisposableBean {
         } catch (RuntimeException e) {
             boolean retry = isTransient(e) && attempt < maxAttempts;
             if (retry) {
-                long delay = backoff.toMillis() << (attempt - 1);
+                long delay = Retry.exponential(backoff).apply(attempt).toMillis();
                 log.warn("TikTok: gửi tin trả lời {} lỗi lần {}/{}, thử lại sau {} ms: {}", out.message().messageId(),
                         attempt, maxAttempts, delay, e.getMessage());
                 recordDelivery(out, DeliveryStatus.RETRYING, attempt, e.getMessage(), null);
@@ -191,7 +192,7 @@ public class TiktokWebhookProcessor implements DisposableBean {
             if (api.error().map(HANDOFF_ERRORS::contains).orElse(false)) {
                 return false;
             }
-            return api.isRateLimited() || api.is(TiktokErrorCode.INTERNAL_ERROR) || api.httpStatus() >= 500;
+            return api.isTransient();
         }
         return true;
     }
