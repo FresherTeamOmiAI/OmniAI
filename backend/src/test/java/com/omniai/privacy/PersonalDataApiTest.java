@@ -134,6 +134,16 @@ class PersonalDataApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"confirmEmail\":\"" + email + "\"}"));
     }
 
+    @Test
+    void malformedEraseBodyKeepsPrivacyMessageBeforeGlobalHandler() throws Exception {
+        // T-57.1: PrivacyExceptionHandler có @Order cao hơn ApiExceptionHandler nên vẫn trả câu riêng của API này.
+        mvc.perform(post("/api/me/data/erase").header("Authorization", lanBearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{khong phai json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Yêu cầu không hợp lệ"))
+                .andExpect(jsonPath("$.detail").value("Cần gõ lại email tài khoản để xác nhận"));
+    }
+
     // ---------- xem, tải về ----------
 
     @Test
