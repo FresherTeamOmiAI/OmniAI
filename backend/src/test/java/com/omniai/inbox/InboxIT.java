@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,9 +38,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(TestcontainersConfig.class)
 class InboxIT {
 
-    /** Đồng hồ chỉnh được: thử lại / lease phụ thuộc thời gian. */
+    /**
+     * Đồng hồ chỉnh được: thử lại / lease phụ thuộc thời gian. Bắt đầu từ giờ thật (không cố định ngày), vì API admin
+     * (bean thật) ghi {@code next_attempt_at} theo đồng hồ thật: mốc cố định trong quá khứ làm dòng vừa thử lại chưa
+     * tới hạn với worker của test.
+     */
     static final class TestClock extends Clock {
-        private Instant now = Instant.parse("2026-12-07T08:00:00Z");
+        private Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
         void advance(Duration d) {
             now = now.plus(d);
