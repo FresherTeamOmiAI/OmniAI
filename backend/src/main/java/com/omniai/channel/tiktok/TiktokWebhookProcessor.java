@@ -89,26 +89,31 @@ public class TiktokWebhookProcessor implements DisposableBean {
         });
     }
 
+    /** Xử lý, lỗi thì chỉ log (không còn ai thử lại). Inbox dùng {@link #handle} để lỗi được thử lại. */
     public void process(WebhookEnvelope envelope) {
         try {
-            switch (envelope.type()) {
-                case TiktokWebhookType.NEW_MESSAGE -> onNewMessage(envelope);
-                case TiktokWebhookType.ORDER_STATUS_CHANGE -> orders.onStatusChange(envelope);
-                case TiktokWebhookType.PRODUCT_AUDIT_STATUS_CHANGE -> reviews.onAuditChange(envelope);
-                case TiktokWebhookType.NEW_CONVERSATION ->
-                        log.info("TikTok: hội thoại mới ở shop {}: {}", envelope.shopId(), envelope.data());
-                case TiktokWebhookType.SELLER_DEAUTHORIZATION -> {
-                    log.warn("TikTok: seller gỡ ủy quyền shop {}", envelope.shopId());
-                    tokens.markStatus(envelope.shopId(), ChannelCredential.Status.REVOKED);
-                }
-                case TiktokWebhookType.UPCOMING_AUTHORIZATION_EXPIRATION ->
-                        log.warn("TikTok: ủy quyền của shop {} sắp hết hạn, nhắc seller ủy quyền lại", envelope.shopId());
-                default -> log.debug("TikTok: bỏ qua webhook type {}", envelope.type());
-            }
+            handle(envelope);
         } catch (RuntimeException e) {
-            // Đã trả 200 cho sàn nên sàn không gửi lại; log đủ để tra (S7 thêm dead-letter, US-29).
             log.error("TikTok: xử lý webhook {} (type {}) lỗi: {}", envelope.ttsNotificationId(), envelope.type(),
                     e.getMessage(), e);
+        }
+    }
+
+    /** Xử lý 1 webhook, lỗi ném ra cho bên gọi (inbox, T-29.4: thử lại có backoff, hết lượt thì DEAD). */
+    public void handle(WebhookEnvelope envelope) {
+        switch (envelope.type()) {
+            case TiktokWebhookType.NEW_MESSAGE -> onNewMessage(envelope);
+            case TiktokWebhookType.ORDER_STATUS_CHANGE -> orders.onStatusChange(envelope);
+            case TiktokWebhookType.PRODUCT_AUDIT_STATUS_CHANGE -> reviews.onAuditChange(envelope);
+            case TiktokWebhookType.NEW_CONVERSATION ->
+                    log.info("TikTok: hội thoại mới ở shop {}: {}", envelope.shopId(), envelope.data());
+            case TiktokWebhookType.SELLER_DEAUTHORIZATION -> {
+                log.warn("TikTok: seller gỡ ủy quyền shop {}", envelope.shopId());
+                tokens.markStatus(envelope.shopId(), ChannelCredential.Status.REVOKED);
+            }
+            case TiktokWebhookType.UPCOMING_AUTHORIZATION_EXPIRATION ->
+                    log.warn("TikTok: ủy quyền của shop {} sắp hết hạn, nhắc seller ủy quyền lại", envelope.shopId());
+            default -> log.debug("TikTok: bỏ qua webhook type {}", envelope.type());
         }
     }
 

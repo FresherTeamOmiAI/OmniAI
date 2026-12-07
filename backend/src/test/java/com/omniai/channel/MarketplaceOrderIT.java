@@ -1,5 +1,6 @@
 package com.omniai.channel;
 
+import com.omniai.inbox.InboxWorker;
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
 import com.omniai.channel.shopee.ShopeeApiClient;
@@ -99,6 +100,8 @@ class MarketplaceOrderIT {
     ShopeeOrderConnector shopee;
     @Autowired
     OrderEventLog events;
+    @Autowired
+    InboxWorker inbox;
 
     @MockitoBean
     TiktokShopClient tiktok;
@@ -113,6 +116,7 @@ class MarketplaceOrderIT {
     @BeforeEach
     void setUp() {
         reset(tiktok, shopeeApi);
+        jdbc.update("DELETE FROM inbound_event"); // event dở của lớp test khác không được xử lý bằng mock ở đây
         orderId = Long.toString(Math.abs(UUID.randomUUID().getMostSignificantBits()));
     }
 
@@ -142,6 +146,7 @@ class MarketplaceOrderIT {
                         .header("Authorization", TiktokSigner.signWebhook("test-app", body, "test-secret"))
                         .content(body))
                 .andExpect(status().isOk());
+        inbox.drain(); // worker nền tắt trong test (T-29.4)
     }
 
     private Map<String, Object> order(String channel) {

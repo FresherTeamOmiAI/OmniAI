@@ -124,6 +124,16 @@ omniai:
     page-size: 50
     max-pages: 20
   # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
+  # Inbox bền cho webhook / push của sàn (T-29.4, V39): controller INSERT rồi trả 200, worker xử lý + thử lại.
+  inbox:
+    enabled: ${INBOX_ENABLED:true}
+    poll-interval-ms: 250
+    lease: 2m
+    max-attempts: 5
+    retry-backoff: 2s
+    concurrency: 8
+    done-retention: 7d
+    dead-retention: 30d
   sync:
     enabled: ${SYNC_ENABLED:true}
     poll-interval-ms: 1000

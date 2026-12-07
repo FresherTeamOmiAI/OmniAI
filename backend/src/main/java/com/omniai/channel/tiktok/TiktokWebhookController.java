@@ -1,7 +1,6 @@
 package com.omniai.channel.tiktok;
 
-import com.omniai.channel.IdempotencyConfig.IdempotencyProperties;
-import com.omniai.channel.IdempotencyStore;
+import com.omniai.inbox.Inbox;
 import com.omniai.channel.tiktok.TiktokModels.WebhookEnvelope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,8 +20,8 @@ import java.util.Map;
  * POST /api/channels/tiktok/webhook: nhận webhook TikTok Shop (S2: từ simulator). Owner: TuTM.
  * <p>
  * Sàn chỉ chờ khoảng 3 s, nên ở đây chỉ làm việc nhanh: kiểm chữ ký trên body thô → kiểm timestamp → chống trùng
- * theo tts_notification_id ({@link IdempotencyStore}, Redis nên đúng cả khi chạy nhiều instance) → đưa vào hàng đợi
- * → trả 200. Gọi AI Brain và gửi tin chạy ở {@link TiktokWebhookProcessor}.
+ * theo tts_notification_id bằng khoá duy nhất của inbox (bảng {@code inbound_event}, T-29.4: đúng cả khi chạy nhiều
+ * instance, restart không mất event) → trả 200. Gọi AI Brain và gửi tin chạy ở {@link TiktokInboxHandler}.
  */
 @RestController
 @RequestMapping("/api/channels/tiktok")
@@ -32,19 +31,12 @@ public class TiktokWebhookController {
     private static final Map<String, Object> ACK = Map.of("code", 0, "message", "success");
 
     private final TiktokProperties props;
-    private final TiktokWebhookProcessor processor;
-    private final TiktokWebhookQueue queue;
+    private final Inbox inbox;
     private final Clock clock;
-    private final IdempotencyStore seen;
-    private final IdempotencyProperties idem;
 
-    public TiktokWebhookController(TiktokProperties props, TiktokWebhookProcessor processor, TiktokWebhookQueue queue,
-                                   IdempotencyStore seen, IdempotencyProperties idem) {
+    public TiktokWebhookController(TiktokProperties props, Inbox inbox) {
         this.props = props;
-        this.processor = processor;
-        this.queue = queue;
-        this.seen = seen;
-        this.idem = idem;
+        this.inbox = inbox;
         this.clock = Clock.systemUTC();
     }
 
@@ -76,15 +68,8 @@ public class TiktokWebhookController {
             return error(HttpStatus.UNAUTHORIZED, "stale_timestamp");
         }
 
-        String key = "tiktok:notification:" + envelope.ttsNotificationId();
-        if (!seen.claim(key, idem.ttl())) {
+        if (!inbox.accept("TIKTOK", envelope.ttsNotificationId(), rawBody)) {
             log.info("TikTok webhook {} trùng, bỏ qua", envelope.ttsNotificationId());
-            return ResponseEntity.ok(ACK);
-        }
-        if (!queue.offer(() -> processor.process(envelope))) {
-            seen.release(key);
-            log.warn("Hàng đợi webhook TikTok đầy, trả 503 để sàn gửi lại {}", envelope.ttsNotificationId());
-            return error(HttpStatus.SERVICE_UNAVAILABLE, "busy");
         }
         return ResponseEntity.ok(ACK);
     }

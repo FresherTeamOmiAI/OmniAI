@@ -4,6 +4,7 @@ import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainResponse;
 import com.omniai.channel.MessageRouter;
 import com.omniai.conversation.ConversationRecorder;
+import com.omniai.inbox.Inbox;
 import com.omniai.policy.PolicyEngine;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,8 +20,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -46,6 +50,30 @@ class ShopeePushTest {
     private final ShopeeChatClient chat = mock(ShopeeChatClient.class);
     private final Clock clock = Clock.fixed(Instant.ofEpochSecond(1_700_000_000), ZoneOffset.UTC);
     private MockMvc mvc;
+    /** Lỗi mà inbox ghi lại (như cột last_error), theo thứ tự. */
+    private final List<RuntimeException> inboxErrors = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Inbox giả cho test đơn vị (T-29.4): nhớ khoá như khoá duy nhất của bảng {@code inbound_event}, chạy handler trên
+     * {@code executor} như worker. Lỗi thì ghi lại, không ném ra controller (controller đã trả 200).
+     */
+    private Inbox inbox(ShopeePushProcessor processor, Executor executor) {
+        Set<String> keys = ConcurrentHashMap.newKeySet();
+        ShopeeInboxHandler handler = new ShopeeInboxHandler(processor);
+        return (channel, key, payload) -> {
+            if (!keys.add(channel + ":" + key)) {
+                return false;
+            }
+            executor.execute(() -> {
+                try {
+                    handler.handle(payload);
+                } catch (RuntimeException e) {
+                    inboxErrors.add(e);
+                }
+            });
+            return true;
+        };
+    }
 
     @BeforeEach
     void setUp() {
@@ -55,8 +83,9 @@ class ShopeePushTest {
         ShopeeChannelProperties properties = new ShopeeChannelProperties();
         properties.setPartnerKey(KEY);
         properties.setPushCallbackUrl(CALLBACK);
+        ShopeePushProcessor processor = new ShopeePushProcessor(router, chat);
         ShopeePushController controller = new ShopeePushController(
-                properties, new ShopeePushProcessor(router, chat), new ShopeePushQueue(Runnable::run), clock);
+                properties, processor, inbox(processor, Runnable::run), clock);
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
@@ -100,9 +129,9 @@ class ShopeePushTest {
             }
             return new BrainResponse("Dạ còn hàng ạ", "test", List.of(), false);
         };
-        ShopeePushQueue queue = new ShopeePushQueue();
+        ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
-            MockMvc async = mvcWith(slow, queue);
+            MockMvc async = mvcWith(slow, worker);
             String body = buyerPush("m-slow", "Còn hàng không?");
 
             long started = System.nanoTime();
@@ -114,7 +143,7 @@ class ShopeePushTest {
 
             verify(chat, timeout(10_000)).sendText(eq(165105353L), eq("Dạ còn hàng ạ"));
         } finally {
-            queue.destroy();
+            worker.shutdownNow();
         }
     }
 
@@ -134,7 +163,7 @@ class ShopeePushTest {
     }
 
     @Test
-    void permanentSendErrorIsNotRetriedAndPushCanBeRedelivered() throws Exception {
+    void permanentSendErrorGoesDeadAndRedeliveryIsDuplicate() throws Exception {
         String body = buyerPush("m-perm", "Còn hàng không?");
         String sign = ShopeeSign.push(CALLBACK, body, KEY);
         when(chat.sendText(anyLong(), anyString()))
@@ -144,31 +173,9 @@ class ShopeePushTest {
         mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
         verify(chat, times(1)).sendText(anyLong(), anyString());
-        // Lỗi đã nhả khoá chống trùng: push gửi lại được xử lý.
+        // T-29.4: lỗi vĩnh viễn thì inbox chuyển DEAD (admin thử lại ở /api/admin/inbox); push gửi lại là trùng khoá.
+        assertThat(inboxErrors).singleElement().isInstanceOf(com.omniai.inbox.InboxHandler.Permanent.class);
         mvc.perform(post("/api/channels/shopee/push").header("Authorization", sign)
-                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
-        verify(chat, times(2)).sendText(anyLong(), anyString());
-    }
-
-    @Test
-    void fullQueueAnswers503SoSimulatorRetries() throws Exception {
-        AtomicInteger offers = new AtomicInteger();
-        MockMvc busy = mvcWith((message, history) -> new BrainResponse("x", "test", List.of(), false),
-                new ShopeePushQueue(task -> {
-                    if (offers.getAndIncrement() == 0) {
-                        throw new RejectedExecutionException("đầy");
-                    }
-                    task.run();
-                }));
-        String body = buyerPush("m-busy", "Còn hàng không?");
-        String sign = ShopeeSign.push(CALLBACK, body, KEY);
-
-        busy.perform(post("/api/channels/shopee/push").header("Authorization", sign)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error").value("busy"));
-        // Khoá chống trùng được nhả: lần gửi lại vào được hàng đợi.
-        busy.perform(post("/api/channels/shopee/push").header("Authorization", sign)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
         verify(chat, times(1)).sendText(anyLong(), anyString());
     }
@@ -226,17 +233,17 @@ class ShopeePushTest {
     }
 
     private MockMvc mvcWithBrain(String reply) {
-        return mvcWith((message, history) -> new BrainResponse(reply, "test", List.of(), false),
-                new ShopeePushQueue(Runnable::run));
+        return mvcWith((message, history) -> new BrainResponse(reply, "test", List.of(), false), Runnable::run);
     }
 
-    private MockMvc mvcWith(BrainClient brain, ShopeePushQueue queue) {
+    private MockMvc mvcWith(BrainClient brain, Executor executor) {
         MessageRouter router = new MessageRouter(brain, new PolicyEngine("../shared/policies"), ConversationRecorder.NOOP);
         ShopeeChannelProperties properties = new ShopeeChannelProperties();
         properties.setPartnerKey(KEY);
         properties.setPushCallbackUrl(CALLBACK);
+        ShopeePushProcessor processor = new ShopeePushProcessor(router, chat);
         return MockMvcBuilders.standaloneSetup(new ShopeePushController(
-                properties, new ShopeePushProcessor(router, chat), queue, clock)).build();
+                properties, processor, inbox(processor, executor), clock)).build();
     }
 
     private String buyerPush(String messageId, String text) {
