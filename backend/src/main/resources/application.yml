@@ -1,6 +1,11 @@
 spring:
   application:
     name: omniai-backend
+  # Virtual thread cho request Tomcat, @Async, @Scheduled (T-57.4): mỗi câu chat chờ brain 1–5 s, virtual thread không
+  # giữ 1 thread hệ điều hành trong lúc chờ. Code không dùng synchronized quanh I/O (Java 21 sẽ ghim carrier thread).
+  threads:
+    virtual:
+      enabled: true
   # Mặc định: Postgres Docker local. Dùng Postgres trên Supabase: SPRING_PROFILES_ACTIVE=supabase
   # (application-supabase.yml đọc SUPABASE_DB_*, decisions #33).
   datasource:
