@@ -7,7 +7,7 @@ bỏ (trả rỗng → hub dùng câu fallback), để bước sửa luật khô
 
 import re
 
-from app.llm.base import LLMError
+from app.llm.base import LLMError, reset_usage, usage_of
 from app.rules.channel_prompt import marketplace_rules
 from app.schemas import ChatRequest, RewriteRequest, RewriteResponse
 
@@ -31,10 +31,12 @@ def system_prompt(request: RewriteRequest) -> str:
 def rewrite(request: RewriteRequest, provider) -> RewriteResponse:
     chat_like = ChatRequest(message_id=request.message_id, channel=request.channel, channel_owned=False,
                             user_id="rewrite", text=request.text)
+    reset_usage(provider)
     try:
         answer = provider.generate(chat_like, system_prompt(request)).strip()
     except LLMError:
-        return RewriteResponse(reply="")
+        return RewriteResponse(reply="", usage=usage_of(provider))
+    usage = usage_of(provider)  # đã tốn token dù câu viết lại có bị bỏ hay không
     if not answer or not numbers(answer) <= numbers(request.text):
-        return RewriteResponse(reply="")
-    return RewriteResponse(reply=answer)
+        return RewriteResponse(reply="", usage=usage)
+    return RewriteResponse(reply=answer, usage=usage)

@@ -2,12 +2,15 @@ package com.omniai.channel;
 
 import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainResponse;
+import com.omniai.brain.BrainRewrite;
+import com.omniai.brain.BrainUsage;
 import com.omniai.brain.BrainTurn;
 import com.omniai.channel.simulator.SimulatorAdapter;
 import com.omniai.channel.simulator.SimulatorRequest;
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
 import com.omniai.common.ChannelType;
+import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.ConversationRecorder;
 import com.omniai.policy.PolicyEngine;
 import org.junit.jupiter.api.Test;
@@ -39,19 +42,44 @@ class MessageRouterRewriteTest {
 
         @Override
         public BrainResponse ask(CanonicalMessage message, List<BrainTurn> history) {
-            return new BrainResponse(answer, "test", List.of(), false);
+            return new BrainResponse(answer, "test", List.of(), false, List.of(), CHAT_USAGE);
         }
 
         @Override
-        public Optional<String> rewrite(CanonicalMessage message, String draft, List<String> rules) {
+        public BrainRewrite rewrite(CanonicalMessage message, String draft, List<String> rules) {
             rewrites.incrementAndGet();
             rulesSeen.add(rules);
-            return rewritten;
+            return new BrainRewrite(rewritten.orElse(""), REWRITE_USAGE);
+        }
+    }
+
+    private static final BrainUsage CHAT_USAGE = new BrainUsage("gemini-test", 1000, 50);
+    private static final BrainUsage REWRITE_USAGE = new BrainUsage("gemini-test", 300, 20);
+
+    /** Ghi lại số đo của câu trả lời cuối. */
+    private static final class MetricsRecorder implements ConversationRecorder {
+        ReplyMetrics last;
+
+        @Override
+        public void inbound(CanonicalMessage message) {
+        }
+
+        @Override
+        public void reply(CanonicalMessage message, BotReply reply) {
+        }
+
+        @Override
+        public void reply(CanonicalMessage message, BotReply reply, ReplyMetrics metrics) {
+            last = metrics;
         }
     }
 
     private static BotReply ask(FakeBrain brain, String messageId) {
-        MessageRouter router = new MessageRouter(brain, POLICY, ConversationRecorder.NOOP);
+        return ask(brain, messageId, ConversationRecorder.NOOP);
+    }
+
+    private static BotReply ask(FakeBrain brain, String messageId, ConversationRecorder recorder) {
+        MessageRouter router = new MessageRouter(brain, POLICY, recorder);
         return router.handle(new SimulatorAdapter(ChannelType.SHOPEE)
                 .toCanonical(new SimulatorRequest(messageId, "buyer", "kem nào cho da dầu?")));
     }
@@ -101,6 +129,24 @@ class MessageRouterRewriteTest {
 
         assertThat(reply.blocked()).isTrue();
         assertThat(reply.finalText()).isEqualTo(SHOPEE_FALLBACK);
+    }
+
+    @Test
+    void rewriteTokensAreAddedToTheReplyCost() {
+        MetricsRecorder recorder = new MetricsRecorder();
+        ask(new FakeBrain("Bạn mua trên website nhé!", "Dạ bạn đặt ngay trên Shopee của shop nhé!"), "r6", recorder);
+        assertThat(recorder.last.model()).isEqualTo("gemini-test");
+        assertThat(recorder.last.inputTokens()).isEqualTo(1300);
+        assertThat(recorder.last.outputTokens()).isEqualTo(70);
+
+        // Brain bỏ câu viết lại (vd. bịa số) thì token vẫn đã tốn, vẫn cộng.
+        ask(new FakeBrain("Bạn mua trên website nhé!", null), "r7", recorder);
+        assertThat(recorder.last.inputTokens()).isEqualTo(1300);
+
+        // Không cần viết lại: chỉ token của /chat.
+        ask(new FakeBrain("Dạ serum BHA 2% hợp da dầu ạ.", "không dùng"), "r8", recorder);
+        assertThat(recorder.last.inputTokens()).isEqualTo(1000);
+        assertThat(recorder.last.outputTokens()).isEqualTo(50);
     }
 
     @Test

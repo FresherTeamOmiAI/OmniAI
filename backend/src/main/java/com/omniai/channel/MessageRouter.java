@@ -4,6 +4,7 @@ import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainProduct;
 import com.omniai.brain.BrainResponse;
 import com.omniai.brain.BrainTurn;
+import com.omniai.brain.BrainRewrite;
 import com.omniai.brain.BrainUsage;
 import com.omniai.catalog.ProductCard;
 import com.omniai.catalog.ProductSuggestions;
@@ -241,10 +242,13 @@ public class MessageRouter {
 
         BrainResponse brain = ask(message, earlierTurns(message));
         PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());
+        BrainUsage rewriteUsage = null;
         if (policy.blocked() && !brain.handoff()) {
             // US-28: viết lại thay vì chặn cả câu. violations vẫn ghi luật đã bắt; blocked = false nghĩa là đã sửa được.
             PolicyResult blocked = policy;
-            policy = repair(message, brain.reply())
+            Repair repaired = repair(message, brain.reply());
+            rewriteUsage = repaired.usage();
+            policy = repaired.text()
                     .map(text -> new PolicyResult(text, blocked.violations(), false))
                     .orElse(blocked);
         }
@@ -258,7 +262,7 @@ public class MessageRouter {
                 brain.handoff(),
                 productCards(message, brain, policy));
 
-        ReplyMetrics metrics = metrics(brain, started);
+        ReplyMetrics metrics = metrics(brain, rewriteUsage, started);
         log.info("Trả lời {}:{} sau {} ms (provider={}, model={}, token vào={}, ra={})", message.channel(),
                 message.messageId(), metrics.latencyMs(), metrics.provider(), metrics.model(), metrics.inputTokens(),
                 metrics.outputTokens());
@@ -273,10 +277,10 @@ public class MessageRouter {
      * Rẻ trước: bỏ câu vi phạm bằng code (0 token); không đủ thì nhờ brain viết lại đúng 1 lần, câu mới phải qua lại
      * luật kênh. Rỗng thì giữ câu fallback như trước (US-28, T-28.1, decisions #89).
      */
-    private Optional<String> repair(CanonicalMessage message, String draft) {
+    private Repair repair(CanonicalMessage message, String draft) {
         Optional<String> cheap = SentenceRepair.dropBlockedSentences(policyEngine, message.channel(), draft);
         if (cheap.isPresent()) {
-            return cheap;
+            return new Repair(cheap, null);
         }
         List<String> rules = policyEngine.violations(message.channel(), draft).stream()
                 .map(v -> v.ruleId())
@@ -285,14 +289,22 @@ public class MessageRouter {
                         .filter(r -> r.id().equals(id)).map(r -> r.description()).findFirst().orElse(id))
                 .toList();
         try {
-            return brainClient.rewrite(message, draft, rules)
+            BrainRewrite rewritten = brainClient.rewrite(message, draft, rules);
+            if (rewritten == null) {
+                return new Repair(Optional.empty(), null);
+            }
+            return new Repair(rewritten.text()
                     .map(text -> policyEngine.apply(message.channel(), text))
                     .filter(result -> !result.blocked())
-                    .map(PolicyResult::finalText);
+                    .map(PolicyResult::finalText), rewritten.usage());
         } catch (RuntimeException e) {
             log.warn("Viết lại câu {} lỗi: {}", message.messageId(), e.toString());
-            return Optional.empty();
+            return new Repair(Optional.empty(), null);
         }
+    }
+
+    /** Câu đã sửa (rỗng = không sửa được) + token của lượt brain viết lại (null nếu không gọi). */
+    private record Repair(Optional<String> text, BrainUsage usage) {
     }
 
     private BotReply fixedReply(CanonicalMessage message, String text) {
@@ -327,12 +339,24 @@ public class MessageRouter {
         }
     }
 
-    private static ReplyMetrics metrics(BrainResponse brain, long startedNanos) {
+    /**
+     * Số đo của câu trả lời. Token = lượt /chat + lượt /rewrite nếu có (T-42.1 bổ sung): chi phí 1 câu gồm cả lần sửa
+     * luật. Model lấy của lượt /chat, câu /chat không gọi LLM thì lấy của lượt viết lại.
+     */
+    static ReplyMetrics metrics(BrainResponse brain, BrainUsage rewrite, long startedNanos) {
         long ms = Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000);
         BrainUsage usage = brain.usage();
-        return new ReplyMetrics((int) Math.min(Integer.MAX_VALUE, ms), brain.provider(),
-                usage == null ? null : usage.model(), usage == null ? null : usage.inputTokens(),
-                usage == null ? null : usage.outputTokens());
+        String model = usage != null ? usage.model() : rewrite != null ? rewrite.model() : null;
+        Integer in = sum(usage == null ? null : usage.inputTokens(), rewrite == null ? null : rewrite.inputTokens());
+        Integer out = sum(usage == null ? null : usage.outputTokens(), rewrite == null ? null : rewrite.outputTokens());
+        return new ReplyMetrics((int) Math.min(Integer.MAX_VALUE, ms), brain.provider(), model, in, out);
+    }
+
+    private static Integer sum(Integer a, Integer b) {
+        if (a == null) {
+            return b;
+        }
+        return b == null ? a : a + b;
     }
 
     private BrainResponse ask(CanonicalMessage message, List<BrainTurn> turns) {
