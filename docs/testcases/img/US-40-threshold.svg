@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-labelledby="t d">
+<title id="t">Precision, recall và F1 theo ngưỡng điểm tương đồng danh tính</title>
+<desc id="d">300 cặp có nhãn, ngưỡng 0.50 đến 0.95. Số liệu đầy đủ ở bảng trong docs/testcases/US-40.md.</desc>
+<style>text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#666666}.title{font-size:15px;font-weight:600;fill:#191919}.grid{stroke:#e7e7e7;stroke-width:1}.axis{stroke:#c2c2c2;stroke-width:1}.mark{stroke:#666666;stroke-width:1;stroke-dasharray:4 4}.bg{fill:#ffffff}.val{fill:#191919;font-weight:600}.s0{stroke:#257de0} .d0{fill:#257de0}.s1{stroke:#f47230} .d1{fill:#f47230}.s2{stroke:#00b894} .d2{fill:#00b894} @media (prefers-color-scheme: dark){text{fill:#9c9c9c}.title,.val{fill:#efefef}.grid{stroke:#303030}.axis{stroke:#474747}.mark{stroke:#9c9c9c}.bg{fill:#191919}.s0{stroke:#338ced} .d0{fill:#338ced}.s1{stroke:#e76624} .d1{fill:#e76624}.s2{stroke:#00a888} .d2{fill:#00a888}}</style>
+<rect class="bg" width="720" height="420"/>
+<text class="title" x="64" y="24">Precision / recall / F1 theo ngưỡng (US-40, 300 cặp)</text>
+<line class="axis" x1="64" x2="600" y1="364.0" y2="364.0"/>
+<text x="56" y="368.0" text-anchor="end">0.00</text>
+<line class="grid" x1="64" x2="600" y1="287.0" y2="287.0"/>
+<text x="56" y="291.0" text-anchor="end">0.25</text>
+<line class="grid" x1="64" x2="600" y1="210.0" y2="210.0"/>
+<text x="56" y="214.0" text-anchor="end">0.50</text>
+<line class="grid" x1="64" x2="600" y1="133.0" y2="133.0"/>
+<text x="56" y="137.0" text-anchor="end">0.75</text>
+<line class="grid" x1="64" x2="600" y1="56.0" y2="56.0"/>
+<text x="56" y="60.0" text-anchor="end">1.00</text>
+<text x="64.0" y="382" text-anchor="middle">0.50</text>
+<text x="123.6" y="382" text-anchor="middle">0.55</text>
+<text x="183.1" y="382" text-anchor="middle">0.60</text>
+<text x="242.7" y="382" text-anchor="middle">0.65</text>
+<text x="302.2" y="382" text-anchor="middle">0.70</text>
+<text x="361.8" y="382" text-anchor="middle">0.75</text>
+<text x="421.3" y="382" text-anchor="middle">0.80</text>
+<text x="480.9" y="382" text-anchor="middle">0.85</text>
+<text x="540.4" y="382" text-anchor="middle">0.90</text>
+<text x="600.0" y="382" text-anchor="middle">0.95</text>
+<text x="332" y="406" text-anchor="middle">Ngưỡng điểm (gợi ý khi điểm ≥ ngưỡng)</text>
+<line class="mark" x1="421.3" x2="421.3" y1="56" y2="364"/>
+<text x="427.3" y="356">mặc định 0.80</text>
+<polyline class="s0" fill="none" stroke-width="2" stroke-linejoin="round" points="64.0,65.1 123.6,65.1 183.1,56.0 242.7,56.0 302.2,56.0 361.8,56.0 421.3,56.0 480.9,56.0 540.4,56.0 600.0,56.0"/>
+<circle class="d0" cx="64.0" cy="65.1" r="4"><title>Precision ở ngưỡng 0.50: 0.970</title></circle>
+<circle class="d0" cx="123.6" cy="65.1" r="4"><title>Precision ở ngưỡng 0.55: 0.970</title></circle>
+<circle class="d0" cx="183.1" cy="56.0" r="4"><title>Precision ở ngưỡng 0.60: 1.000</title></circle>
+<circle class="d0" cx="242.7" cy="56.0" r="4"><title>Precision ở ngưỡng 0.65: 1.000</title></circle>
+<circle class="d0" cx="302.2" cy="56.0" r="4"><title>Precision ở ngưỡng 0.70: 1.000</title></circle>
+<circle class="d0" cx="361.8" cy="56.0" r="4"><title>Precision ở ngưỡng 0.75: 1.000</title></circle>
+<circle class="d0" cx="421.3" cy="56.0" r="4"><title>Precision ở ngưỡng 0.80: 1.000</title></circle>
+<circle class="d0" cx="480.9" cy="56.0" r="4"><title>Precision ở ngưỡng 0.85: 1.000</title></circle>
+<circle class="d0" cx="540.4" cy="56.0" r="4"><title>Precision ở ngưỡng 0.90: 1.000</title></circle>
+<circle class="d0" cx="600.0" cy="56.0" r="4"><title>Precision ở ngưỡng 0.95: 1.000</title></circle>
+<text x="608" y="60.0">Precision 1.00</text>
+<polyline class="s1" fill="none" stroke-width="2" stroke-linejoin="round" points="64.0,112.5 123.6,112.5 183.1,112.5 242.7,112.5 302.2,117.6 361.8,120.2 421.3,120.2 480.9,133.0 540.4,133.0 600.0,163.8"/>
+<circle class="d1" cx="64.0" cy="112.5" r="4"><title>Recall ở ngưỡng 0.50: 0.817</title></circle>
+<circle class="d1" cx="123.6" cy="112.5" r="4"><title>Recall ở ngưỡng 0.55: 0.817</title></circle>
+<circle class="d1" cx="183.1" cy="112.5" r="4"><title>Recall ở ngưỡng 0.60: 0.817</title></circle>
+<circle class="d1" cx="242.7" cy="112.5" r="4"><title>Recall ở ngưỡng 0.65: 0.817</title></circle>
+<circle class="d1" cx="302.2" cy="117.6" r="4"><title>Recall ở ngưỡng 0.70: 0.800</title></circle>
+<circle class="d1" cx="361.8" cy="120.2" r="4"><title>Recall ở ngưỡng 0.75: 0.792</title></circle>
+<circle class="d1" cx="421.3" cy="120.2" r="4"><title>Recall ở ngưỡng 0.80: 0.792</title></circle>
+<circle class="d1" cx="480.9" cy="133.0" r="4"><title>Recall ở ngưỡng 0.85: 0.750</title></circle>
+<circle class="d1" cx="540.4" cy="133.0" r="4"><title>Recall ở ngưỡng 0.90: 0.750</title></circle>
+<circle class="d1" cx="600.0" cy="163.8" r="4"><title>Recall ở ngưỡng 0.95: 0.650</title></circle>
+<text x="608" y="167.8">Recall 0.65</text>
+<polyline class="s2" fill="none" stroke-width="2" stroke-linejoin="round" points="64.0,90.8 123.6,90.8 183.1,87.1 242.7,87.1 302.2,90.2 361.8,91.8 421.3,91.8 480.9,100.0 540.4,100.0 600.0,121.3"/>
+<circle class="d2" cx="64.0" cy="90.8" r="4"><title>F1 ở ngưỡng 0.50: 0.887</title></circle>
+<circle class="d2" cx="123.6" cy="90.8" r="4"><title>F1 ở ngưỡng 0.55: 0.887</title></circle>
+<circle class="d2" cx="183.1" cy="87.1" r="4"><title>F1 ở ngưỡng 0.60: 0.899</title></circle>
+<circle class="d2" cx="242.7" cy="87.1" r="4"><title>F1 ở ngưỡng 0.65: 0.899</title></circle>
+<circle class="d2" cx="302.2" cy="90.2" r="4"><title>F1 ở ngưỡng 0.70: 0.889</title></circle>
+<circle class="d2" cx="361.8" cy="91.8" r="4"><title>F1 ở ngưỡng 0.75: 0.884</title></circle>
+<circle class="d2" cx="421.3" cy="91.8" r="4"><title>F1 ở ngưỡng 0.80: 0.884</title></circle>
+<circle class="d2" cx="480.9" cy="100.0" r="4"><title>F1 ở ngưỡng 0.85: 0.857</title></circle>
+<circle class="d2" cx="540.4" cy="100.0" r="4"><title>F1 ở ngưỡng 0.90: 0.857</title></circle>
+<circle class="d2" cx="600.0" cy="121.3" r="4"><title>F1 ở ngưỡng 0.95: 0.788</title></circle>
+<text x="608" y="125.3">F1 0.79</text>
+<line class="s0" x1="64" x2="82" y1="40" y2="40" stroke-width="2"/>
+<text x="88" y="44">Precision</text>
+<line class="s1" x1="174" x2="192" y1="40" y2="40" stroke-width="2"/>
+<text x="198" y="44">Recall</text>
+<line class="s2" x1="284" x2="302" y1="40" y2="40" stroke-width="2"/>
+<text x="308" y="44">F1</text>
+<text class="val" x="608" y="225.4">F1 cao nhất</text>
+<text x="608" y="241.4">0.899 ở 0.65</text>
+</svg>
