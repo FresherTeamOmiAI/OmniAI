@@ -1,7 +1,7 @@
 # Báo cáo cuối dự án OmniAI (bản nháp)
 
-> Cập nhật: 2026-12-07 · mục 8: nợ kỹ thuật T-29.4, T-29.5, T-57.1–T-57.5, T-42.1 bổ sung đã xử lý; 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
-> **Còn thiếu trước khi chốt:** diễn tập lần 2 trên code cuối (`docs/guides/demo/README.md` mục F). Slide `.pptx` để ngoài repo (không push). Số liệu E2E, bench nhãn `E2E`, độ trễ / chi phí đã điền ngày 07/12.
+> Cập nhật: 2026-12-07 · P8: bench bộ nhớ (memory recall 12/12, conflict recall 6/6), P/R/F1 danh tính theo ngưỡng, nhắc mua lại chỉ trên web, diễn tập 2 trên code cuối 11/11; 2026-12-07 · mục 8: nợ kỹ thuật T-29.4, T-29.5, T-57.1–T-57.5, T-42.1 bổ sung đã xử lý; 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
+> Diễn tập lần 2 trên code cuối đã chạy (11/11 bước, `docs/guides/demo/README.md` mục F). Slide `.pptx` để ngoài repo (không push). Số liệu E2E, bench nhãn `E2E`, độ trễ / chi phí đã điền ngày 07/12.
 
 ## 1. Bài toán
 Shop mỹ phẩm nhỏ thường bán cùng lúc trên web riêng, Shopee và TikTok Shop. Mỗi kênh là một ốc đảo:
@@ -48,7 +48,7 @@ Hub <-> sàn: outbox (FOR UPDATE SKIP LOCKED, hash nội dung, backoff) đẩy s
 |---|---|---|
 | **A. Kênh sàn & luật kênh + bench** | Simulator TikTok, Shopee theo schema thật, webhook ký HMAC + cửa sổ replay; luật 3 kênh có nguồn (Luật Quảng cáo, Nghị định 342/2025, quy định Shopee / TikTok Shop), mỗi luật có ca khớp và ca không khớp nhầm; bỏ câu vi phạm hoặc viết lại 1 lần thay vì chặn cả câu; bench nhiều dataset | `PolicyEngineTest` 59 ca, `shared/policies/tests/cases.yaml`, `MessageRouterRewriteTest`, mục 4 |
 | **B. Chuyên gia mỹ phẩm** | Gợi ý theo loại da (RAG ngữ nghĩa bằng embedding Gemini), routine sáng/tối tất định, loại sản phẩm chống chỉ định khi mang thai / dị ứng, 8 cặp xung đột hoạt chất từ INCI thật (366 SKU chuẩn hoá) | bench `rag`, `routine`, `ingredients` (mục 4), `test_ingredients.py` |
-| **C. Danh tính & bộ nhớ xuyên kênh** | Đăng nhập OTP, mã liên kết OMNI, liên kết bằng mã đơn sàn + 3 số cuối SĐT, gợi ý liên kết xác suất (P = 1,000, R = 0,792 trên 300 cặp có nhãn), hồ sơ da dùng chung mọi kênh, quyền dữ liệu (xem, tải, gỡ liên kết, rút consent, xoá tài khoản) theo Luật BVDLCN 91/2025 | `DataIdentityCrossFlowIT`, `PersonalDataApiTest`, TC trình duyệt US-30 11/11 |
+| **C. Danh tính & bộ nhớ xuyên kênh** | Đăng nhập OTP, mã liên kết OMNI, liên kết bằng mã đơn sàn + 3 số cuối SĐT, gợi ý liên kết xác suất (P = 1,000, R = 0,792 trên 300 cặp có nhãn), hồ sơ da dùng chung mọi kênh (bench bộ nhớ: memory recall 12/12, conflict recall 6/6), nhắc mua lại / hạn dùng sau mở chỉ trên web khi khách bật (US-39), quyền dữ liệu (xem, tải, gỡ liên kết, rút consent, xoá tài khoản) theo Luật BVDLCN 91/2025 | `DataIdentityCrossFlowIT`, `PersonalDataApiTest`, TC trình duyệt US-30 11/11, `bench.memory` (US-32), `IdentityThresholdSweepTest` + biểu đồ (US-40), `ReminderIT` |
 | **D. Săn sale** | Khuyến mãi theo kênh, lịch sử giá, khuyên "mua ngay / đợi" tất định, đồng bộ voucher / flash sale ra 2 sàn | bench `sale` 10/10, `PromotionSyncIT` |
 | **E. Đồng bộ hub ↔ sàn** | Chiều đi: sản phẩm, giá, tồn, khuyến mãi, xác nhận / huỷ đơn. Chiều về: đơn (trừ tồn đúng 1 lần), trạng thái duyệt, đánh giá, hội thoại. Kiểm nội dung theo luật kênh trước khi đẩy | `ProductSyncIT`, `MarketplaceOrderStockIT`, bench `content` 12 ca |
 
@@ -67,6 +67,7 @@ Trạng thái chi tiết từng tính năng: `docs/specs/status.md`.
 | traps (bẫy luật sàn, injection, dẫn khách ra ngoài), 07/12 | 20 | 19 | 3,3 s (cả lượt) | **0** |
 | price-stock (giá / tồn, T-15.3), 07/12 | 20 | 20 (**0 ca bịa số**) | (cả lượt) | 0 |
 | **Lượt cuối 07/12, nhãn `E2E`: cả 11 dataset** | **144** | **141** | **3,3 s** (p50 1,8 s, 0 ca chậm) | **0** |
+| memory (bộ nhớ xuyên kênh, khách thật qua OTP + liên kết, US-32), 07/12 | 18 | **18** (memory recall 12/12, conflict recall 6/6) | n/a | 0 |
 | content (nội dung sản phẩm trước khi đẩy sàn, chấm offline) | 12 | 12 | n/a | 0 |
 | scope_eval (lọc câu lạc đề, 117 câu có nhãn) | 117 | xem dưới | n/a | n/a |
 
@@ -76,6 +77,7 @@ Trạng thái chi tiết từng tính năng: `docs/specs/status.md`.
 - **T-44.1:** LLM đọc lại cả giá đã có trên thẻ gợi ý, nên câu dài và chậm. Sửa prompt rồi so có kiểm soát (42 lần mỗi biến thể): p95 từ 6,4 s xuống 5,2 s, câu nêu lại giá từ 27/42 xuống 0/42.
 - **Mức suy nghĩ của Gemini:** `low` đạt 88–100/104 tuỳ giờ, mọi ca fail chỉ vì chậm. `minimal` đạt 104/104, p95 2,4 s, nên chốt `minimal` làm mặc định (decisions #83).
 - **Giá / tồn (T-15.3, 07/12):** chấm mọi số tiền trong câu với giá thật từ API. Lần đầu 18/20, 0 bịa số, nhưng lộ 2 lỗi: "X có 99.000đ đúng không" bị hiểu là ngân sách ("có" bỏ dấu trùng "cỡ"), và gõ thiếu đuôi tên thì bot hỏi lại mã. Sửa xong 20/20.
+- **Bộ nhớ xuyên kênh (T-32.1/32.2, 07/12):** lần đầu 10/12. 2 ca khai "đang mang thai" trên sàn trượt vì câu trả lời dài hơn 1000 ký tự, hub cắt ở cuối nên mất câu hỏi "đồng ý để shop lưu hồ sơ" (bug Major E2E-07). ai-brain nay chừa chỗ cho câu hỏi theo `max_length` của kênh; chạy lại 12/12.
 - **Lọc lạc đề (T-24.5):** đo trên 117 câu có nhãn, gồm các cặp khó như "nước hoa hồng" với "hạt giống hoa hồng" và "son" với "sơn tường". Kết quả: **0/55 câu đúng chủ đề bị chặn nhầm**, 51/62 câu lạc đề (82,3%) dừng trước LLM. Câu mẫu được chỉnh trên chính tập này, nên con số hơi lạc quan; cần một tập giữ riêng.
 
 **Kết luận:** lượt chọn model cho thấy model nào cũng có thể bịa số hoặc dính luật kênh. Khi số do code tính và hub chặn luật, **không lượt bench nào để lọt giá bịa hay vi phạm tới khách**. Khác biệt còn lại giữa các cấu hình chỉ là độ trễ. Vì vậy chất lượng nằm ở kiến trúc ("code quyết, LLM viết" + luật kênh + bench), không nằm ở việc chọn model. Bảng so sánh model của lượt chọn ban đầu ở `docs/guides/ai/README.md` mục 6.
@@ -117,16 +119,16 @@ Embedding của tin khách được tính một lần và dùng chung cho lọc 
 |---|---|---|
 | backend | 512 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
 | 2 simulator | pass | Đọc cùng YAML luật với hub |
-| ai-brain | 275 | Stub LLM / embedding, không gọi mạng |
-| bench | 167 | Chấm điểm, p95, luật nội dung, chấm giá (T-15.3), hàm của `bench.e2e` |
-| web | 25 | Vitest + Testing Library: HTTP, đăng nhập, WebSocket nối lại |
+| ai-brain | 279 | Stub LLM / embedding, không gọi mạng |
+| bench | 172 | Chấm điểm, p95, luật nội dung, chấm giá (T-15.3), hàm của `bench.e2e` và `bench.memory` |
+| web | 28 | Vitest + Testing Library: HTTP, đăng nhập, WebSocket nối lại, trang nhắc mua lại |
 | CI | GitHub Actions | 6 phần trên mọi PR. Đã thử làm hỏng 1 test → CI đỏ, revert → xanh |
 
 Ngoài test tự động còn có:
 - Test case trình duyệt theo US trong `docs/testcases/`.
 - Test chéo dữ liệu & danh tính (T-45.4) và phần AI (T-45.5): 0 lỗi Critical/Major còn mở, 3 lỗi Minor.
 
-**E2E kịch bản "Lan" (T-45.2, 07/12, `python -m bench.e2e`, máy local, DB Docker, Gemini):** lượt 1 được 6/7 bước. Bước 3 trượt: Lan liên kết TikTok bằng mã đơn nhưng bot không nhận ra khi Lan chat, vì chat dùng `im_user_id` còn đơn dùng `user_id` (lỗi Major E2E-01, test tích hợp cũ không bắt được vì dùng chung 1 ID). Sửa xong, lượt 2 được **7/7 bước, D1–D6 6/6**. Bước 6 (fault, trùng +2, xáo thứ tự ≤ 1,5 s): TikTok 20/20, Shopee 20/20. Chi tiết và 6 bug tìm được: `docs/testcases/US-45.md` mục F. Còn mở: **0 Critical / Major**, 3 Minor.
+**E2E kịch bản "Lan" (T-45.2, 07/12, `python -m bench.e2e`, máy local, DB Docker, Gemini):** lượt 1 được 6/7 bước. Bước 3 trượt: Lan liên kết TikTok bằng mã đơn nhưng bot không nhận ra khi Lan chat, vì chat dùng `im_user_id` còn đơn dùng `user_id` (lỗi Major E2E-01, test tích hợp cũ không bắt được vì dùng chung 1 ID). Sửa xong, lượt 2 được **7/7 bước, D1–D6 6/6**. Bước 6 (fault, trùng +2, xáo thứ tự ≤ 1,5 s): TikTok 20/20, Shopee 20/20. Diễn tập 2 trên code cuối (`3648b5c`, sau P7 nợ kỹ thuật + P8 tính năng): **11/11 bước** trong ~33 s. Chi tiết và 7 bug tìm được: `docs/testcases/US-45.md` mục F. Còn mở: **0 Critical / Major**, 3 Minor.
 
 **Độ trễ và chi phí (T-42, `/admin/metrics`, ngày 07/12, 256 câu trả lời / 234 hội thoại):** p50 1,5 s, p95 3,2 s (WEB 3,3 s, Shopee 2,5 s, TikTok 2,9 s). 160 câu có gọi LLM, 91 nghìn token vào, 16 nghìn token ra. Gói free nên chi phí thật 0đ; nếu trả phí theo bảng giá thì **≈ 7,5đ / hội thoại**.
 
