@@ -49,7 +49,7 @@ CATEGORY = (
 _NUMBER = r"(\d++(?:[.,]\d++)*+)"
 _UNIT = r"(k|nghìn|ngàn|triệu|tr|củ)?"
 # Số đi kèm đơn vị khác không phải giá: "từ 2 đến 3 lần", "dưới 25 tuổi", "trên 50ml".
-_NOT_MONEY = r"(?!\s*(?:lần|ngày|đêm|tuổi|ml|g|gr|gam|%|giờ|phút|tuần|tháng|năm|bước|giọt|spf|pa|buổi|tiếng|sản phẩm|sp|món))"
+_NOT_MONEY = r"(?!\s*(?:lần|ngày|đêm|tuổi|ml|g\b|gr|gam|%|giờ|phút|tuần|tháng|năm|bước|giọt|spf|pa\b|buổi|tiếng|sản phẩm|sp\b|món))"
 # Phần lẻ ("1tr5", "1 triệu 2") chỉ đứng ngay sau tr / triệu / củ.
 _AMOUNT = _NUMBER + r"\s*" + _UNIT + r"(?:(?<=[rủu])\s*(\d{1,3})(?![\d.,]))?" + _NOT_MONEY
 _RANGE = re.compile(r"(?:từ|khoảng|tầm|giá)?\s*" + _AMOUNT + r"\s*(?:đến|tới|-|–)\s*" + _AMOUNT, re.IGNORECASE)
@@ -75,9 +75,13 @@ def fold(text: str) -> str:
 # để câu có dấu giữ đúng hành vi cũ.
 SKIN_FOLDED = tuple((fold(phrase), code) for phrase, code in SKIN)
 CATEGORY_FOLDED = tuple((fold(phrase), code) for phrase, code in CATEGORY)
-_RANGE_FOLDED, _AROUND_FOLDED, _MAX_FOLDED, _MIN_FOLDED = (
-    re.compile(fold(pattern.pattern), re.IGNORECASE) for pattern in (_RANGE, _AROUND, _MAX, _MIN)
+# Bản bỏ dấu của "tầm X" không có "cỡ": bỏ dấu thành "co", trùng "có" ("Aveeno có 99.000đ đúng không" bị đọc thành
+# tầm 99k và lọc mất chính sản phẩm khách hỏi; lỗi bench price-stock 07/12, T-15.3).
+_AROUND_WORDS_FOLDED = r"(?:tam|khoang|chung|tam gia|khoang gia)\s*"
+_RANGE_FOLDED, _MAX_FOLDED, _MIN_FOLDED = (
+    re.compile(fold(pattern.pattern), re.IGNORECASE) for pattern in (_RANGE, _MAX, _MIN)
 )
+_AROUND_FOLDED = re.compile(_AROUND_WORDS_FOLDED + fold(_AMOUNT), re.IGNORECASE)
 
 DEFAULT_CACHE_TTL_S = 120.0
 # Hết TTL vẫn trả bản cũ trong lúc làm mới ngầm, nhưng bản cũ quá STALE_LIMIT_FACTOR × TTL thì không dùng nữa

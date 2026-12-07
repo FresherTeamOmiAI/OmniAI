@@ -100,7 +100,7 @@ jobs:
         run: python -m pytest -q
       - name: Test tools (catalog, identity)
         working-directory: tools
-        run: python -m pytest -q catalog/test_normalize_inci.py identity/test_gen_pairs.py
+        run: python -m pytest -q catalog/test_normalize_inci.py catalog/test_local_images.py identity/test_gen_pairs.py
 
   web:
     name: web (lint, test, build)

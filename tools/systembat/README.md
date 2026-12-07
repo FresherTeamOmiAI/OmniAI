@@ -6,7 +6,8 @@ Các script tự tìm thư mục gốc repo, nên chạy được từ bất k�
 
 1. Cài **JDK 21**, **Maven 3.9+**, **Python 3.11+**, **Node.js 20.19+**, **Docker Desktop** (nhớ bật Docker).
 2. `setup.bat`: kiểm tra công cụ, tạo `.env` từ `.env.example`, tạo venv + cài thư viện cho `ai-brain` và `bench`, chạy `npm install` cho `web`.
-3. `run-all.bat`: bật Docker, mở 5 cửa sổ Brain / Backend / TikTok Sim / Shopee Sim / Web, đợi backend sẵn sàng rồi mở http://localhost:5173.
+3. Tải ảnh sản phẩm 1 lần: `python tools\catalog\local_images.py fetch` (~7 phút, cần `pip install -r tools/catalog/requirements.txt`).
+4. `run-all.bat`: bật Docker, mở 6 cửa sổ Ảnh / Brain / Backend / TikTok Sim / Shopee Sim / Web, đợi backend sẵn sàng rồi mở http://localhost:5173.
 
 ## Các script
 
@@ -14,13 +15,14 @@ Các script tự tìm thư mục gốc repo, nên chạy được từ bất k�
 |---|---|
 | `setup.bat` | Cài đặt lần đầu. Chạy lại nhiều lần vẫn an toàn (không ghi đè `.env`). |
 | `run-all.bat` | Chạy toàn bộ hệ thống. |
-| `stop-all.bat` | Tắt Brain/Backend/TikTok Sim/Shopee Sim/Web (theo cổng 8000/8080/8090/8091/5173), sau đó hỏi có tắt Docker không. |
+| `stop-all.bat` | Tắt Brain/Backend/TikTok Sim/Shopee Sim/Ảnh/Web (theo cổng 8000/8080/8090/8091/8093/5173), sau đó hỏi có tắt Docker không. |
 | `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis, RabbitMQ và đợi tới khi healthy. |
 | `infra-down.bat` | Tắt Docker. `infra-down.bat --reset` xóa luôn dữ liệu Postgres (volume `pgdata`). |
 | `run-brain.bat` | Chỉ chạy AI Brain ở :8000 (tự reload khi sửa code). |
 | `run-backend.bat` | Chỉ chạy backend ở :8080 (cần `infra-up.bat` trước). |
 | `run-tiktok-sim.bat` | Chỉ chạy simulator TikTok Shop ở :8090 (không cần Docker). Ủy quyền shop: xem `docs/specs/overview.md` mục Chạy. |
 | `run-shopee-sim.bat` | Chỉ chạy simulator Shopee ở :8091, trang kiểm tra `/ui` (cần Postgres của `infra-up.bat`, tự tạo database `shopee`). |
+| `run-images.bat` | Phục vụ ảnh sản phẩm ở :8093 theo đường dẫn của Supabase Storage (`/storage/v1/object/public/<bucket>/<SKU>.webp`), thay project Supabase cũ đã ngừng. `.env` đặt `SUPABASE_URL=http://localhost:8093`. |
 | `run-web.bat` | Chỉ chạy web ở :5173 (tự `npm install` nếu chưa có `node_modules`). |
 | `run-bench.bat` | Chạy bench (cần backend + brain đang chạy). Tham số truyền thẳng cho `bench.run`, ví dụ `run-bench.bat --dataset datasets\x.jsonl`. |
 | `test-all.bat` | Chạy test backend, simulator TikTok, simulator Shopee, ai-brain, bench và build web, cuối cùng in bảng PASS/FAIL. |

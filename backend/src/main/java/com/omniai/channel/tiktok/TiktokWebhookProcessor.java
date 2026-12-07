@@ -61,12 +61,14 @@ public class TiktokWebhookProcessor implements DisposableBean {
      */
     private final IdempotencyStore answered;
     private final IdempotencyProperties idem;
+    private final TiktokBuyerIds buyerIds;
 
     public TiktokWebhookProcessor(TiktokChatAdapter adapter, MessageRouter router, TiktokShopClient client,
                                   TiktokTokenManager tokens, PolicyEngine policyEngine, ConversationRecorder recorder,
                                   TiktokProperties props, TiktokOrderConnector orders,
                                   TiktokReviewConnector reviews, IdempotencyStore answered,
-                                  IdempotencyProperties idem) {
+                                  IdempotencyProperties idem, TiktokBuyerIds buyerIds) {
+        this.buyerIds = buyerIds;
         this.orders = orders;
         this.reviews = reviews;
         this.answered = answered;
@@ -122,7 +124,8 @@ public class TiktokWebhookProcessor implements DisposableBean {
             return;
         }
         CanonicalMessage message = adapter.toCanonical(
-                new TiktokChatAdapter.Inbound(envelope.shopId(), envelope.ttsNotificationId(), event));
+                new TiktokChatAdapter.Inbound(envelope.shopId(), envelope.ttsNotificationId(), event,
+                        buyerIds.buyerId(envelope.shopId(), event.sender().imUserId())));
         BotReply reply;
         try {
             reply = router.handle(message);

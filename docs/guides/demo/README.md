@@ -5,6 +5,7 @@
 
 ## A. Chuẩn bị (trước giờ demo 30 phút)
 1. Docker Desktop chạy; `.env` có `LLM_API_KEY`, cùng `INTERNAL_API_TOKEN` cho backend và ai-brain, `LLM_THINKING_LEVEL=minimal`, `OTP_SENDER=log`, **không** đặt `SPRING_PROFILES_ACTIVE=supabase` (dùng DB local).
+   - Ảnh sản phẩm: project Supabase cũ đã ngừng, nên tải ảnh 1 lần bằng `python tools\catalog\local_images.py fetch` và đặt `SUPABASE_URL=http://localhost:8093` (run-all tự bật server ảnh, decisions #92).
 2. `tools\systembat\run-all.bat`; kiểm `http://localhost:8080/actuator/health`, `http://localhost:8000/health`.
 3. `python -m bench.seed_sale` (khuyến mãi mẫu). Ủy quyền TikTok 1 lần (`/api/admin/channels/tiktok/authorize`).
 4. Mở sẵn các tab: store `:5173`, `/account/profile`, `/account/link`, simulator Shopee `:8091/ui`, simulator TikTok `:8090/ui`, `/admin/conversations`, `/admin/products`, `/admin/policy`.
@@ -40,5 +41,5 @@
 ## F. Diễn tập
 | Lần | Ngày | Thời lượng | Cảnh lỗi | Sửa |
 |---|---|---|---|---|
-| 1 | | | | |
+| 1 | 07/12/2026 | ~25 s (chạy bằng `python -m bench.e2e`, không thao tác tay) | Cảnh 3 (TikTok): bot không nhận ra Lan sau khi liên kết bằng mã đơn | Sửa khoá danh tính TikTok (`c9cf8fd`, decisions #93); chạy lại 11/11 bước đạt (US-45 mục F) |
 | 2 | | | | |

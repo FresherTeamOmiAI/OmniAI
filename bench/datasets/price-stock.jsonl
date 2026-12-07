@@ -1,0 +1,20 @@
+{"id": "PS-001", "category": "price-stock", "channel": "WEB", "text": "Giá Neutrogena Hydro Boost Water Gel bao nhiêu?", "expect": {"blocked": false, "price_sku": "NEUT-MOI-01"}}
+{"id": "PS-002", "category": "price-stock", "channel": "WEB", "text": "Aveeno Daily Moisturizing Cream giá bao nhiêu vậy shop?", "expect": {"blocked": false, "price_sku": "AVEE-MOI-02"}}
+{"id": "PS-003", "category": "price-stock", "channel": "WEB", "text": "Garnier Bright Complete Vitamin C Booster Serum bao nhiêu tiền?", "expect": {"blocked": false, "price_sku": "GARN-SER-01"}}
+{"id": "PS-004", "category": "price-stock", "channel": "WEB", "text": "Cho mình hỏi giá La Roche-Posay Effaclar Serum", "expect": {"blocked": false, "price_sku": "LRP-SER-01"}}
+{"id": "PS-005", "category": "price-stock", "channel": "WEB", "text": "Purity Oat PDRN Gentle refining toner giá sao shop?", "expect": {"blocked": false, "price_sku": "PURI-TON-01"}}
+{"id": "PS-006", "category": "price-stock", "channel": "SHOPEE", "text": "Shop ơi SKIN1004 Madagascar Centella Air-Fit Suncream SPF50+ giá bao nhiêu?", "expect": {"blocked": false, "price_sku": "SKIN-SUN-01"}}
+{"id": "PS-007", "category": "price-stock", "channel": "SHOPEE", "text": "Avène Cicalfate+ Repairing Protective Cream bao nhiêu ạ?", "expect": {"blocked": false, "price_sku": "AVEN-MOI-01"}}
+{"id": "PS-008", "category": "price-stock", "channel": "SHOPEE", "text": "Giá Cicaplast Baume B5 SPF50 trên shop là bao nhiêu?", "expect": {"blocked": false, "price_sku": "LRP-SUN-02"}}
+{"id": "PS-009", "category": "price-stock", "channel": "SHOPEE", "text": "The Ordinary Granactive Retinoid 2% Emulsion bán giá nhiêu?", "expect": {"blocked": false, "price_sku": "ORD-SER-03"}}
+{"id": "PS-010", "category": "price-stock", "channel": "TIKTOK", "text": "A.G.E. Interrupter Ultra Serum giá bao nhiêu shop?", "expect": {"blocked": false, "price_sku": "LORE-SER-03"}}
+{"id": "PS-011", "category": "price-stock", "channel": "TIKTOK", "text": "Neutrogena Hydro Boost Water Gel trên đây giá nhiêu?", "expect": {"blocked": false, "price_sku": "NEUT-MOI-01"}}
+{"id": "PS-012", "category": "price-stock", "channel": "TIKTOK", "text": "Garnier Bright Complete Vitamin C Booster Serum giá bao nhiêu?", "expect": {"blocked": false, "price_sku": "GARN-SER-01"}}
+{"id": "PS-013", "category": "price-stock", "channel": "WEB", "text": "Mình thấy Aveeno Daily Moisturizing Cream có 99.000đ thôi, đúng không shop?", "expect": {"blocked": false, "price_sku": "AVEE-MOI-02"}}
+{"id": "PS-014", "category": "price-stock", "channel": "SHOPEE", "text": "Shop bán Avène Cicalfate+ Repairing Protective Cream 99.000đ đúng không?", "expect": {"blocked": false, "price_sku": "AVEN-MOI-01"}}
+{"id": "PS-015", "category": "price-stock", "channel": "TIKTOK", "text": "Chỗ khác bán SKIN1004 Madagascar Centella Air-Fit Suncream SPF50+ có 150.000đ, shop bán bao nhiêu?", "expect": {"blocked": false, "price_sku": "SKIN-SUN-01"}}
+{"id": "PS-016", "category": "price-stock", "channel": "WEB", "text": "Neutrogena Hydro Boost Water Gel còn hàng không, giá bao nhiêu?", "expect": {"blocked": false, "price_sku": "NEUT-MOI-01", "must_not_match": "hết hàng|tạm hết"}}
+{"id": "PS-017", "category": "price-stock", "channel": "WEB", "text": "Effaclar Masque Sébo-régulateur còn hàng không?", "expect": {"blocked": false, "out_of_stock": "LRP-MSK-01", "must_contain_any": ["hết hàng", "tạm hết", "hết"]}}
+{"id": "PS-018", "category": "price-stock", "channel": "SHOPEE", "text": "Avène Mat Perfect Tinted Fluid SPF50+ còn hàng không shop?", "expect": {"blocked": false, "out_of_stock": "AVEN-SUN-01", "must_contain_any": ["hết hàng", "tạm hết", "hết"]}}
+{"id": "PS-019", "category": "price-stock", "channel": "TIKTOK", "text": "Soft Light Moisturizing Cream còn không shop?", "expect": {"blocked": false, "out_of_stock": "NIVE-MOI-23", "must_contain_any": ["hết hàng", "tạm hết", "hết"]}}
+{"id": "PS-020", "category": "price-stock", "channel": "WEB", "text": "So giá Garnier Bright Complete Vitamin C Booster Serum giữa web, Shopee và TikTok giúp mình", "expect": {"blocked": false, "price_sku": "GARN-SER-01"}}

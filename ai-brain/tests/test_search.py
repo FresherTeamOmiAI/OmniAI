@@ -160,3 +160,13 @@ def test_sample_question_reads_past_the_first_hundred_skus(monkeypatch):
 
 def _record(sku: str, brand: str, name: str, category: str, skin: str, price: int) -> tuple:
     return (sku, brand, name, category, skin, "", "am", price, price, price, "", None)
+
+
+def test_folded_co_is_not_read_as_around():
+    # "có" bỏ dấu thành "co", trùng "cỡ" bỏ dấu: không được hiểu "có 99.000đ" là "tầm 99k" (T-15.3).
+    assert parse_price("Mình thấy Aveeno Daily Moisturizing Cream có 99.000đ thôi, đúng không shop?") == (None, None)
+    assert parse_price("chỗ khác bán có 150.000đ") == (None, None)
+    # Các cách nói "tầm" vẫn đọc được, kể cả không dấu.
+    assert parse_price("cỡ 300k") == (240_000, 360_000)
+    assert parse_price("tam 300k") == (240_000, 360_000)
+    assert parse_price("khoang 200k") == (160_000, 240_000)
