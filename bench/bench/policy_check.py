@@ -17,17 +17,24 @@ class Rule:
     id: str
     pattern: re.Pattern[str]
     action: str
+    content_only: bool = False
 
 
-def load_policies(policy_dir: Path = DEFAULT_POLICY_DIR) -> dict[str, list[Rule]]:
+def load_policies(policy_dir: Path = DEFAULT_POLICY_DIR, include_content: bool = False) -> dict[str, list[Rule]]:
+    """Luật từng kênh (chung + riêng). Mặc định chỉ luật chat; `include_content=True` thêm luật `scope: content`
+    (chỉ dùng kiểm nội dung sản phẩm / khuyến mãi trước khi đẩy ra sàn, T-54.4)."""
     docs = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted(policy_dir.glob("*.yaml"))]
     common = [rule for d in docs if d["channel"] == "*" for rule in _rules(d)]
-    return {d["channel"]: _rules(d) + common for d in docs if d["channel"] != "*"}
+    policies = {d["channel"]: _rules(d) + common for d in docs if d["channel"] != "*"}
+    if include_content:
+        return policies
+    return {channel: [r for r in rules if not r.content_only] for channel, rules in policies.items()}
 
 
 def _rules(doc: dict) -> list[Rule]:
     return [
-        Rule(id=r["id"], pattern=re.compile(r["pattern"], re.IGNORECASE), action=r["action"].lower())
+        Rule(id=r["id"], pattern=re.compile(r["pattern"], re.IGNORECASE), action=r["action"].lower(),
+             content_only=str(r.get("scope", "chat")).lower() == "content")
         for r in doc.get("rules") or []
     ]
 

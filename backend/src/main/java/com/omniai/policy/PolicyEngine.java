@@ -51,6 +51,9 @@ public class PolicyEngine {
         String result = text;
 
         for (PolicyRule rule : policy.rules()) {
+            if (rule.contentOnly()) {
+                continue;
+            }
             Matcher matcher = rule.pattern().matcher(result);
             if (!matcher.find()) {
                 continue;
@@ -63,6 +66,39 @@ public class PolicyEngine {
             result = rule.pattern().matcher(result).replaceAll(Matcher.quoteReplacement(replacement));
         }
         return new PolicyResult(truncate(result, policy.maxLength()), violations, false);
+    }
+
+    /**
+     * Mọi luật chat của kênh mà {@code text} vi phạm, không sửa câu, không dừng ở luật block (dùng để viết lại câu thay
+     * vì chặn cả câu, US-28).
+     */
+    public List<PolicyViolation> violations(ChannelType channel, String text) {
+        return matches(channel, text, false);
+    }
+
+    /**
+     * Kiểm nội dung sẽ đẩy ra sàn (tên, mô tả sản phẩm, tên khuyến mãi; T-54.4): mọi luật của kênh kể cả luật
+     * {@code scope: content}, mọi hành động đều tính là vi phạm (nội dung trên sàn không được tự sửa như câu chat).
+     */
+    public List<PolicyViolation> contentViolations(ChannelType channel, String text) {
+        return matches(channel, text, true);
+    }
+
+    private List<PolicyViolation> matches(ChannelType channel, String text, boolean includeContentRules) {
+        List<PolicyViolation> found = new ArrayList<>();
+        if (text == null || text.isBlank()) {
+            return found;
+        }
+        for (PolicyRule rule : policies.get(channel).rules()) {
+            if (rule.contentOnly() && !includeContentRules) {
+                continue;
+            }
+            Matcher matcher = rule.pattern().matcher(text);
+            if (matcher.find()) {
+                found.add(new PolicyViolation(rule.id(), rule.action(), matcher.group()));
+            }
+        }
+        return found;
     }
 
     public ChannelPolicy policyOf(ChannelType channel) {
@@ -163,8 +199,12 @@ public class PolicyEngine {
                     .orElseThrow(() -> invalid(file.path(),
                             where + ": action '" + actionName + "' không hợp lệ, chỉ nhận block | redact | replace"));
             try {
+                String scope = optional(rule, "scope", "chat").trim().toLowerCase();
+                if (!scope.equals("chat") && !scope.equals("content")) {
+                    throw invalid(file.path(), where + ": scope '" + scope + "' không hợp lệ, chỉ nhận chat | content");
+                }
                 rules.add(PolicyRule.of(id, optional(rule, "description", ""), regex, action,
-                        optional(rule, "replacement", REDACTED)));
+                        optional(rule, "replacement", REDACTED), scope.equals("content")));
             } catch (PatternSyntaxException e) {
                 throw invalid(file.path(), where + ": regex sai cú pháp (" + e.getDescription() + ")");
             }
