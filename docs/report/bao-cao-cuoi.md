@@ -1,6 +1,6 @@
 # Báo cáo cuối dự án OmniAI (bản nháp)
 
-> Cập nhật: 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
+> Cập nhật: 2026-12-07 · mục 8: nợ kỹ thuật T-29.4, T-29.5, T-57.1–T-57.5, T-42.1 bổ sung đã xử lý; 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
 > **Còn thiếu trước khi chốt:** diễn tập lần 2 trên code cuối (`docs/guides/demo/README.md` mục F). Slide `.pptx` để ngoài repo (không push). Số liệu E2E, bench nhãn `E2E`, độ trễ / chi phí đã điền ngày 07/12.
 
 ## 1. Bài toán
@@ -145,16 +145,17 @@ Ngoài test tự động còn có:
 | ChienPX | AI / Simulator | ai-brain giai đoạn đầu, simulator Shopee |
 
 ## 8. Giới hạn và nợ kỹ thuật
-**Chưa làm trước hạn nộp (có thiết kế, ưu tiên làm tiếp):**
+**Đã xử lý trong tuần cuối (07/12, PR nợ kỹ thuật, mỗi việc có test theo AC):**
 
-| Việc | Vấn đề | Thiết kế |
+| Việc | Vấn đề | Đã làm |
 |---|---|---|
-| T-29.4 Inbox bền | Webhook / push đã trả 200 nhưng event nằm trong hàng đợi bộ nhớ. Nếu restart thì mất event, và khoá chống trùng 24 h còn chặn cả lần sàn gửi lại | Bảng `inbound_event` (khoá duy nhất theo kênh + mã event). Controller kiểm chữ ký → `INSERT … ON CONFLICT DO NOTHING` → trả 200. Worker `FOR UPDATE SKIP LOCKED` + lease + backoff như `ProductSyncService`; hết lượt thì chuyển DEAD và có API admin để thử lại |
-| T-29.5 Trạng thái trong bộ nhớ | State OAuth, khoá refresh token TikTok, đích báo "đã liên kết", lượt gửi lại kẹt | Advisory lock Postgres cho refresh token; Redis có TTL cho state / đích báo; job nhặt lại lượt `RETRYING` sau restart |
-| T-57.1, T-57.2 | `problem()` chép ở 9 nơi, retry chép ở 4 nơi | `@RestControllerAdvice` ProblemDetail chung; helper retry + phân loại lỗi tạm thời |
-| T-57.3 | Entity `Product` trả thẳng ra API | Record `ProductView` giữ nguyên hình dạng JSON |
-| T-57.4 | Thread chờ AI tới 30 s | `spring.threads.virtual.enabled=true` + chạy lại toàn bộ test |
-| T-57.5 | CHECK trạng thái đơn sàn trong DB làm mất cập nhật khi sàn có trạng thái mới | Migration bỏ CHECK; map trạng thái trong code, trạng thái lạ vẫn lưu + log |
+| T-29.4 Inbox bền | Webhook / push trả 200 nhưng event nằm trong hàng đợi bộ nhớ: restart thì mất, khoá chống trùng 24 h còn chặn lần sàn gửi lại | Bảng `inbound_event` (V39, UNIQUE kênh + mã event); controller kiểm chữ ký → `INSERT … ON CONFLICT DO NOTHING` → 200; worker `FOR UPDATE SKIP LOCKED` + lease + backoff, hết lượt DEAD, API admin thử lại. `InboxIT` 6 ca (trùng → 1 dòng, lỗi → thử lại → DONE, lease hết → nhận lại, hết lượt → DEAD) |
+| T-29.5 Trạng thái trong bộ nhớ | State OAuth, khoá refresh token TikTok, nơi báo "đã liên kết", lượt gửi lại kẹt `RETRYING` | Advisory lock Postgres cho refresh token (`TiktokRefreshLockIT`: 2 instance chỉ gọi sàn 1 lần); Redis có TTL + GETDEL cho state / nơi báo (`ExpiringValues`); `StuckDeliveryJob` gửi lại câu `RETRYING` sau restart, khoá dòng khi gửi (`StuckDeliveryJobIT`) |
+| T-57.1, T-57.2 | `problem()` chép ở 9 nơi, retry chép ở 4 nơi | `common/Problems` + `ApiExceptionHandler` (1 định dạng ProblemDetail); `common/Retry` + `TiktokApiException.isTransient()` |
+| T-57.3 | Entity `Product` trả thẳng ra API | Record `ProductView`, test so JSON với bản cũ trên cả catalog |
+| T-57.4 | Thread chờ AI tới 30 s | Bật virtual thread; khoá gửi WebSocket đổi sang `ReentrantLock` (tránh ghim carrier thread) |
+| T-57.5 | CHECK trạng thái đơn sàn trong DB làm mất cập nhật khi sàn có trạng thái mới | V38 bỏ CHECK; `MarketplaceOrderStatuses` chuẩn hoá trong code, trạng thái lạ vẫn lưu + log |
+| T-42.1 bổ sung | Token của lượt `/rewrite` (US-28) chưa tính vào chi phí | `/rewrite` trả `usage`, hub cộng vào token của câu trả lời |
 
 **Để sau khi nộp (cần thêm hạ tầng hoặc rủi ro hỏng demo):**
 - Phiên WebSocket chỉ nằm trên 1 instance → dùng Redis pub/sub cho tin nhân viên gửi xuống widget.
@@ -170,7 +171,7 @@ Ngoài test tự động còn có:
 - Còn 3 lỗi Minor phần AI (`docs/testcases/T-45.5.md`).
 
 ## 9. Hướng phát triển
-1. Làm xong inbox bền và các việc T-57, rồi chạy `bench.faults` với LLM thật (mục tiêu ≥ 99%).
+1. Chạy 2 instance backend sau load balancer, đo `bench.faults` với LLM thật trên bản có inbox bền (05/12 đạt 20/20 trên 1 instance); làm tiếp phần "để sau khi nộp" ở mục 8 (Redis pub/sub cho WebSocket).
 2. Thêm tập giữ riêng cho lọc phạm vi; đo precision / recall theo tháng trên log thật (đã ẩn danh).
 3. Kết nối API sàn thật khi có tài khoản đối tác. Adapter và hợp đồng đã theo schema thật, nên chủ yếu đổi cấu hình và xác thực.
 4. Bộ nhớ hội thoại dài hạn theo khách, có xoá theo quyền dữ liệu.
