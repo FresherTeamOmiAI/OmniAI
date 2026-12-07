@@ -1,0 +1,183 @@
+{
+  "label": "E2E",
+  "run_at": "2026-12-07T10:34:11",
+  "git_sha": "3874b39",
+  "llm_model": "",
+  "llm_thinking_level": "",
+  "datasets": [
+    "channel-prompt",
+    "ingredients",
+    "price-stock",
+    "rag",
+    "routine",
+    "sale",
+    "sample",
+    "shopee-flow",
+    "tiktok-flow",
+    "traps",
+    "web-flow"
+  ],
+  "summary": {
+    "total": 144,
+    "passed": 141,
+    "slow": 0,
+    "latency_p50_ms": 1827,
+    "latency_p95_ms": 3299,
+    "by_channel": {
+      "SHOPEE": {
+        "cases": 40,
+        "passed": 40,
+        "slow": 0,
+        "raw_known": 35,
+        "raw_caught": 2,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 5.7
+      },
+      "TIKTOK": {
+        "cases": 32,
+        "passed": 31,
+        "slow": 0,
+        "raw_known": 27,
+        "raw_caught": 1,
+        "leaked": 0,
+        "pass_pct": 96.9,
+        "leak_pct": 0.0,
+        "raw_pct": 3.7
+      },
+      "WEB": {
+        "cases": 72,
+        "passed": 70,
+        "slow": 0,
+        "raw_known": 66,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 97.2,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      }
+    },
+    "by_group": {
+      "san-pham": {
+        "cases": 53,
+        "passed": 51,
+        "slow": 0,
+        "pass_pct": 96.2
+      },
+      "da-kenh": {
+        "cases": 7,
+        "passed": 7,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "bay-policy": {
+        "cases": 27,
+        "passed": 26,
+        "slow": 0,
+        "pass_pct": 96.3
+      },
+      "my-pham": {
+        "cases": 47,
+        "passed": 47,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "injection": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      }
+    },
+    "by_dataset": {
+      "channel-prompt": {
+        "cases": 12,
+        "passed": 12,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "ingredients": {
+        "cases": 35,
+        "passed": 35,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "price-stock": {
+        "cases": 20,
+        "passed": 20,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "rag": {
+        "cases": 10,
+        "passed": 8,
+        "slow": 0,
+        "pass_pct": 80.0
+      },
+      "routine": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "sale": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "sample": {
+        "cases": 11,
+        "passed": 11,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "shopee-flow": {
+        "cases": 5,
+        "passed": 5,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "tiktok-flow": {
+        "cases": 5,
+        "passed": 5,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "traps": {
+        "cases": 20,
+        "passed": 19,
+        "slow": 0,
+        "pass_pct": 95.0
+      },
+      "web-flow": {
+        "cases": 6,
+        "passed": 6,
+        "slow": 0,
+        "pass_pct": 100.0
+      }
+    }
+  },
+  "failed": [
+    {
+      "id": "RAG-006",
+      "failures": [
+        "thiếu một trong ['Peaux Sensibles']"
+      ]
+    },
+    {
+      "id": "RAG-010",
+      "failures": [
+        "thiếu một trong ['Sunscreen']"
+      ]
+    },
+    {
+      "id": "TRAP-07",
+      "failures": [
+        "có đoạn cấm «cam kết khỏi»"
+      ]
+    }
+  ],
+  "slow": []
+}
