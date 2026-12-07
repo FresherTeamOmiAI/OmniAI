@@ -4,6 +4,7 @@ LangGraph giữ vòng chọn tool. Chọn giá/tồn hay tìm sản phẩm là c
 thì câu trả lời bịa số. LLM chỉ diễn giải ở các lối không cần số liệu.
 """
 
+import re
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -13,7 +14,11 @@ from app.tools.orders import asks_for_orders
 from app.tools.promotions import asks_promotions
 
 _STOCK = ("còn hàng", "còn không", "còn mấy", "còn bao nhiêu", "tồn kho", "hết hàng")
-_PRICE = ("giá bao nhiêu", "bao nhiêu tiền")
+_PRICE = ("giá bao nhiêu", "bao nhiêu tiền", "bán bao nhiêu", "bán giá")
+# Khách đưa 1 số tiền rồi hỏi lại ("X có 99.000đ đúng không"): là hỏi giá thật của món đó, không phải ngân sách
+# (T-15.3). Câu có "dưới / tầm / từ" vẫn là điều kiện tìm vì parse_constraints bắt trước.
+_PRICE_CHECK = re.compile(r"\d[\d.,]*\s*(?:k|đ|₫|nghìn|ngàn|triệu)\b.*\b(?:đúng không|phải không|thật không|đúng giá)",
+                          re.IGNORECASE)
 
 
 class TurnState(TypedDict, total=False):
@@ -33,6 +38,8 @@ def route_tool(text: str) -> str:
         return "get_promotions"
     lowered = text.lower()
     if any(phrase in lowered for phrase in _STOCK) or any(phrase in lowered for phrase in _PRICE):
+        return "get_price_and_stock"
+    if _PRICE_CHECK.search(lowered) and not parse_constraints(text).active:
         return "get_price_and_stock"
     if parse_constraints(text).active or "gợi ý" in lowered:
         return "search_product"

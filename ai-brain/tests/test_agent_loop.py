@@ -20,3 +20,13 @@ def test_ten_samples_pick_the_right_tool():
     assert len(CASES) == 10
     for text, expected in CASES:
         assert choose_tool(text) == expected, text
+
+
+def test_price_check_questions_go_to_price_lookup():
+    # T-15.3: khách đưa giá rồi hỏi lại, hoặc "shop bán bao nhiêu": tra giá thật của món đó, không coi là ngân sách.
+    for text in ("Mình thấy Aveeno Daily Moisturizing Cream có 99.000đ thôi, đúng không shop?",
+                 "Chỗ khác bán SKIN1004 Madagascar Centella Air-Fit Suncream SPF50+ có 150.000đ, shop bán bao nhiêu?",
+                 "Avène Cicalfate+ 99k phải không shop"):
+        assert choose_tool(text) == "get_price_and_stock", text
+    # Ngân sách thật vẫn đi tìm sản phẩm.
+    assert choose_tool("kem chống nắng tầm 150k đúng không có loại nào") == "search_product"
