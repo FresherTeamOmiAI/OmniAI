@@ -1,6 +1,6 @@
 # Kịch bản demo OmniAI (≤ 15 phút)
 
-> Cập nhật: 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
+> Cập nhật: 2026-12-07 · mục F diễn tập 2 trên code cuối (11/11); 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
 > Diễn tập: ghi kết quả ở mục F (AC: diễn tập 2 lần).
 
 ## A. Chuẩn bị (trước giờ demo 30 phút)
@@ -42,4 +42,4 @@
 | Lần | Ngày | Thời lượng | Cảnh lỗi | Sửa |
 |---|---|---|---|---|
 | 1 | 07/12/2026 | ~25 s (chạy bằng `python -m bench.e2e`, không thao tác tay) | Cảnh 3 (TikTok): bot không nhận ra Lan sau khi liên kết bằng mã đơn | Sửa khoá danh tính TikTok (`c9cf8fd`, decisions #93); chạy lại 11/11 bước đạt (US-45 mục F) |
-| 2 | | | | |
+| 2 | 07/12/2026 | ~33 s (`python -m bench.e2e` trên code cuối `3648b5c`: V38–V41, inbox bền, nhắc mua lại; không thao tác tay) | Không có: 11/11 bước đạt (cảnh 1–4, 7 và D1–D6) | – (trước đó bench bộ nhớ bắt 1 lỗi câu hỏi lưu hồ sơ bị cắt trên sàn, đã sửa `179446c`) |
