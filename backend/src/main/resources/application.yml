@@ -123,7 +123,6 @@ omniai:
     poll-interval-ms: 300000
     page-size: 50
     max-pages: 20
-  # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
   # Inbox bền cho webhook / push của sàn (T-29.4, V39): controller INSERT rồi trả 200, worker xử lý + thử lại.
   inbox:
     enabled: ${INBOX_ENABLED:true}
@@ -134,6 +133,14 @@ omniai:
     concurrency: 8
     done-retention: 7d
     dead-retention: 30d
+  # Gửi lại câu bot còn RETRYING sau restart (T-29.5, StuckDeliveryJob). resend-after phải dài hơn hẳn lượt thử lại
+  # trong bộ nhớ của kênh (TikTok: vài giây) để không gửi trùng; max-attempts tính cả các lần đã thử trước restart.
+  delivery:
+    resend-enabled: ${DELIVERY_RESEND_ENABLED:true}
+    resend-after: 2m
+    resend-interval-ms: 60000
+    max-attempts: 6
+  # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
   sync:
     enabled: ${SYNC_ENABLED:true}
     poll-interval-ms: 1000

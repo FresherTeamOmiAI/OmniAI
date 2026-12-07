@@ -6,6 +6,7 @@ import com.omniai.channel.tiktok.TiktokModels.AuthorizedShop;
 import com.omniai.channel.tiktok.TiktokModels.AuthorizedShops;
 import com.omniai.channel.tiktok.TiktokModels.TokenData;
 import com.omniai.common.ChannelType;
+import com.omniai.common.ExpiringValues;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
@@ -24,7 +25,6 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Ủy quyền OAuth2 của seller TikTok Shop (docs/channel-api/tiktok.md mục 4). Owner: TuTM.
@@ -39,6 +39,7 @@ public class TiktokOAuthController {
 
     private static final Logger log = LoggerFactory.getLogger(TiktokOAuthController.class);
     private static final Duration STATE_TTL = Duration.ofMinutes(10);
+    private static final String STATE_KEY = "tiktok-oauth:";
 
     private final TiktokProperties props;
     private final TiktokApi api;
@@ -46,16 +47,21 @@ public class TiktokOAuthController {
     private final TiktokShopClient client;
     private final ChannelCredentialRepository repository;
     private final SecureRandom random = new SecureRandom();
-    /** state → hạn dùng. Chống CSRF: callback chỉ nhận state do chính hub sinh, dùng 1 lần. */
-    private final Map<String, Instant> states = new ConcurrentHashMap<>();
+    /**
+     * State OAuth, hạn {@link #STATE_TTL}. Chống CSRF: callback chỉ nhận state do chính hub sinh, dùng 1 lần.
+     * Lưu ở Redis (T-29.5) để restart giữa lúc seller đang ủy quyền, hoặc callback về instance khác, vẫn nhận được.
+     */
+    private final ExpiringValues states;
 
     public TiktokOAuthController(TiktokProperties props, TiktokApi api, TiktokTokenManager tokens,
-                                 TiktokShopClient client, ChannelCredentialRepository repository) {
+                                 TiktokShopClient client, ChannelCredentialRepository repository,
+                                 ExpiringValues states) {
         this.props = props;
         this.api = api;
         this.tokens = tokens;
         this.client = client;
         this.repository = repository;
+        this.states = states;
     }
 
     public record AuthorizeUrl(String authorizeUrl, Instant stateExpiresAt) {
@@ -74,12 +80,11 @@ public class TiktokOAuthController {
     @GetMapping("/api/admin/channels/tiktok/authorize")
     public AuthorizeUrl authorizeUrl() {
         Instant now = Instant.now();
-        states.entrySet().removeIf(e -> e.getValue().isBefore(now));
         byte[] buf = new byte[16];
         random.nextBytes(buf);
         String state = HexFormat.of().formatHex(buf);
         Instant expires = now.plus(STATE_TTL);
-        states.put(state, expires);
+        states.put(STATE_KEY + state, "1", STATE_TTL);
         String url = UriComponentsBuilder.fromUriString(props.authorizeUrl())
                 .queryParam("app_key", props.appKey())
                 .queryParam("state", state)
@@ -95,8 +100,7 @@ public class TiktokOAuthController {
     @GetMapping("/api/channels/tiktok/oauth/callback")
     public ResponseEntity<Map<String, Object>> callback(@RequestParam(required = false) String code,
                                                         @RequestParam(required = false) String state) {
-        Instant expires = state == null ? null : states.remove(state);
-        if (expires == null || expires.isBefore(Instant.now())) {
+        if (state == null || state.isBlank() || states.take(STATE_KEY + state).isEmpty()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "invalid_state"));
         }
         if (code == null || code.isBlank()) {
