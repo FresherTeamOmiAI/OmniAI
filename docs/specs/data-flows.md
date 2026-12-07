@@ -33,5 +33,5 @@ Hub (backend) là nguồn dữ liệu gốc (decisions #23). Bảng dưới cho 
 - **Mọi** push/webhook: kiểm chữ ký trên body gốc (so hằng thời gian, cửa sổ ±5 phút), chống trùng bằng `IdempotencyStore` (Redis, #66), trả 200 trước rồi xử lý nền. Đơn (code 3) và vi phạm (code 16) của Shopee xử lý ngay trong request (#76).
 - Chiều đi luôn qua hàng đợi `product_channel_sync` / `promotion_channel_sync` (outbox): ghi cùng transaction với thay đổi trên hub, worker lấy bằng `FOR UPDATE SKIP LOCKED` + lease, thử lại có backoff, chống gửi trùng bằng hash nội dung (#42).
 - Giá theo kênh chỉ gửi sang đúng kênh đó; kênh sở hữu (WEB) không có connector (UC-26).
-- Nội dung đẩy ra sàn phải qua luật của kênh (UC-26, US-54, T-54.4).
+- Nội dung đẩy ra sàn phải qua luật của kênh (UC-26, US-54): `sync.ContentPolicyCheck` (T-54.4, decisions #89), vi phạm thì không gửi, FAILED kèm lý do.
 - Rủi ro đã biết: hàng đợi nhận push/webhook nằm trong bộ nhớ nên app tắt sau khi đã trả 200 thì mất việc (T-29.4 làm bảng inbox bền); Shopee `add_item` không có idempotency key; cache `uri` ảnh TikTok / `image_id` Shopee chỉ trong bộ nhớ; danh mục, kho, kênh vận chuyển là giá trị giả định trong cấu hình.
