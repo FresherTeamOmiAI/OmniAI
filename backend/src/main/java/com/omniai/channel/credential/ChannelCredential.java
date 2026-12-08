@@ -2,6 +2,7 @@ package com.omniai.channel.credential;
 
 import com.omniai.common.ChannelType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -49,13 +50,15 @@ public class ChannelCredential {
     @Column(name = "shop_cipher")
     private String shopCipher;
 
-    @Column(name = "access_token", nullable = false, length = 512)
+    @Convert(converter = TokenCipher.class) // mã hoá AES-GCM khi lưu (T-58.8)
+    @Column(name = "access_token", nullable = false, length = 1024)
     private String accessToken;
 
     @Column(name = "access_expires_at", nullable = false)
     private Instant accessExpiresAt;
 
-    @Column(name = "refresh_token", nullable = false, length = 512)
+    @Convert(converter = TokenCipher.class) // mã hoá AES-GCM khi lưu (T-58.8)
+    @Column(name = "refresh_token", nullable = false, length = 1024)
     private String refreshToken;
 
     @Column(name = "refresh_expires_at", nullable = false)

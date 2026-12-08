@@ -142,7 +142,8 @@ export function LoginPage() {
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>
               Tôi đồng ý cho shop lưu email, lịch sử chat và đơn hàng để tư vấn và ghi nhớ tôi ở các kênh
-              (Luật Bảo vệ dữ liệu cá nhân).
+              (Luật Bảo vệ dữ liệu cá nhân). Câu hỏi trong khung chat được dịch vụ AI Google Gemini (máy chủ ở nước
+              ngoài) xử lý để soạn câu trả lời.
             </span>
           </label>
           {error && <p className="error" role="alert">{error}</p>}

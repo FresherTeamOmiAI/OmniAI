@@ -107,6 +107,8 @@ omniai:
       cron: "0 0 3 * * *"   # giờ Asia/Ho_Chi_Minh
   # Khóa test của simulator Shopee, phải trùng với simulators/shopee. Không dùng khóa sàn thật.
   channels:
+    # Khoá AES-256 mã hoá token OAuth của sàn khi lưu DB (T-58.8): base64 của 32 byte. Prod bắt buộc.
+    token-key: ${CHANNEL_TOKEN_KEY:}
     shopee:
       partner-id: ${SHOPEE_PARTNER_ID:2000001}
       partner-key: ${SHOPEE_PARTNER_KEY:test-partner-key}

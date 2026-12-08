@@ -12,7 +12,11 @@ import unicodedata
 from app.schemas import HistoryTurn
 from app.tools.customer_profile import SkinProfile
 
-ASK_SAVE = 'Bạn trả lời "đồng ý" để shop lưu hồ sơ này, lần sau hỏi ở kênh nào đã liên kết shop cũng tư vấn theo hồ sơ.'
+# T-58.8 (decisions #107): nói rõ nơi xử lý. Hồ sơ đã lưu chỉ gửi cho LLM phần cần để tư vấn (không gửi trạng thái mang thai).
+ASK_SAVE = (
+    'Bạn trả lời "đồng ý" để shop lưu hồ sơ này, lần sau hỏi ở kênh nào đã liên kết shop cũng tư vấn theo hồ sơ.'
+    " Shop dùng dịch vụ AI Google Gemini (máy chủ ở nước ngoài) để soạn câu trả lời và chỉ gửi sang đó phần hồ sơ cần cho tư vấn."
+)
 SAVED = "Shop đã lưu hồ sơ da của bạn: {summary}. Bạn sửa hoặc xoá được trong mục Hồ sơ da trên web của shop."
 SAVED_MARKETPLACE = "Shop đã lưu hồ sơ da của bạn: {summary}."
 NOT_SAVED = "Dạ shop không lưu, chỉ dùng thông tin này trong cuộc trò chuyện hôm nay ạ."

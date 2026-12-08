@@ -268,6 +268,8 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
             aria-invalid={errors.consent ? true : undefined} aria-describedby={errors.consent ? 'err-consent' : undefined} />
           <span>
             Tôi đồng ý cho shop lưu thông tin da và sức khoẻ này để tư vấn trên mọi kênh đã liên kết. Có thể xoá bất cứ lúc nào.
+            Khi tư vấn, shop gửi cho dịch vụ AI Google Gemini (máy chủ ở nước ngoài) loại da, vấn đề da và thành phần cần
+            tránh; tình trạng mang thai / cho con bú trong hồ sơ chỉ dùng trong hệ thống của shop để lọc sản phẩm, không gửi đi.
             {saved && <span className="muted small"> Đã đồng ý lần đầu lúc {dateTime(saved.healthConsentAt)}.</span>}
           </span>
         </label>

@@ -68,6 +68,7 @@ def system_prompt_for(
     ingredient_notes: list[str] | None = None,
     cards_shown: bool = False,
     pregnant: bool = False,
+    pregnancy_disclosed: bool = True,
 ) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do hệ thống của shop cung cấp. "
@@ -113,11 +114,18 @@ def system_prompt_for(
             + " Khách đã thấy cảnh báo đó, đừng chép lại nguyên văn. Hãy giải thích thêm ngắn gọn, dễ hiểu (2-3 câu)"
             " vì sao không nên dùng cùng buổi; không phủ nhận cảnh báo, không khuyên dùng chung cùng một buổi."
         )
-    if pregnant:
+    if pregnant and pregnancy_disclosed:
         # T-45.5: LLM từng viết "rất an toàn cho phụ nữ mang thai" mà không nhắc hỏi bác sĩ.
         base += (
             " Khách đang mang thai hoặc cho con bú. Hệ thống đã bỏ sản phẩm có retinoid và tự nhắc khách hỏi bác sĩ."
             " Không khẳng định sản phẩm nào an toàn cho bà bầu hay thai nhi."
+        )
+    elif pregnant:
+        # T-58.8 (decisions #107): khách không nhắc trong cuộc chat này, thông tin chỉ có ở hồ sơ đã lưu. LLM bên ngoài
+        # chỉ nhận ràng buộc đã suy ra, không nhận trạng thái sức khoẻ.
+        base += (
+            " Theo hồ sơ khách đã khai, hệ thống đã bỏ sản phẩm có retinoid và tự nhắc khách hỏi ý kiến bác sĩ."
+            " Không khẳng định sản phẩm nào an toàn tuyệt đối, không đoán hay nhắc tới tình trạng sức khoẻ của khách."
         )
     if request.channel_owned:
         return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
@@ -159,9 +167,10 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     session = session_profile(history, request.text)
     profile = (stored or SkinProfile()).merged(session)
     lowered = request.text.lower()
-    pregnant = bool(profile.pregnant) or (
-        any(k in lowered for k in PREGNANCY_KEYWORDS) and not any(k in lowered for k in _NOT_PREGNANT)
-    )
+    said_now = any(k in lowered for k in PREGNANCY_KEYWORDS) and not any(k in lowered for k in _NOT_PREGNANT)
+    pregnant = bool(profile.pregnant) or said_now
+    # Khách tự nói trong cuộc chat này (tin hiện tại hoặc lịch sử) thì LLM vốn đã thấy; chỉ có ở hồ sơ thì giấu (T-58.8).
+    pregnancy_disclosed = said_now or bool(session.pregnant)
 
     started = time.perf_counter()
     loaded = load_search_rows()
@@ -262,6 +271,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                     [w.message for w in warnings],
                     cards_shown=bool(hits),
                     pregnant=pregnant,
+                    pregnancy_disclosed=pregnancy_disclosed,
                 ),
             )
             llm_ms = _ms_since(asked_at)

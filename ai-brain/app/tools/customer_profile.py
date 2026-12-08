@@ -82,13 +82,24 @@ class SkinProfile:
         """Bản đưa vào system prompt (T-24.6, decisions #86). Dị ứng là chữ khách tự gõ (chat hoặc form web) nên có
         thể chứa câu lệnh nhằm điều khiển bot: chỉ giữ chữ, số, khoảng trắng, gạch nối; tối đa 5 mục × 30 ký tự.
         Sản phẩm có chất khách dị ứng đã bị loại bằng code trước khi tới LLM (rules/safety.safe_rows), nên LLM chỉ
-        cần biết tên để giải thích, không cần nguyên văn."""
+        cần biết tên để giải thích, không cần nguyên văn.
+
+        T-58.8 (decisions #107, giảm dữ liệu sức khoẻ gửi LLM bên ngoài): KHÔNG có trạng thái mang thai / cho con bú;
+        dị ứng ghi thành "thành phần cần tránh". Ràng buộc do mang thai được đưa riêng dưới dạng đã suy ra
+        (graph.system_prompt_for)."""
         clean = []
         for allergy in self.allergies[:5]:
             text = " ".join(_UNSAFE_PROMPT_CHARS.sub(" ", allergy).split())[:30]
             if text:
                 clean.append(text)
-        return SkinProfile(self.skin_type, self.concerns, tuple(clean), self.pregnant).summary()
+        parts = []
+        if self.skin_type:
+            parts.append(SKIN_LABELS.get(self.skin_type, self.skin_type))
+        if self.concerns:
+            parts.append("vấn đề: " + ", ".join(CONCERN_LABELS.get(code, code) for code in self.concerns))
+        if clean:
+            parts.append("thành phần cần tránh: " + ", ".join(clean))
+        return "; ".join(parts)
 
 
 _UNSAFE_PROMPT_CHARS = re.compile(r"[^\w\s-]", re.UNICODE)

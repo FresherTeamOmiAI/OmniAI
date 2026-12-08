@@ -13,7 +13,7 @@ class StartupSafetyCheckTest {
     @Test
     void devDefaultsOnlyWarnOutsideProd() {
         MockEnvironment env = new MockEnvironment();
-        assertThat(StartupSafetyCheck.problems(env)).hasSize(5);
+        assertThat(StartupSafetyCheck.problems(env)).hasSize(6);
         assertThatCode(() -> new StartupSafetyCheck(env)).doesNotThrowAnyException();
     }
 
@@ -24,7 +24,7 @@ class StartupSafetyCheckTest {
         assertThatThrownBy(() -> new StartupSafetyCheck(env))
                 .hasMessageContaining("ADMIN_PASSWORD").hasMessageContaining("JWT_SECRET")
                 .hasMessageContaining("OTP_SENDER").hasMessageContaining("INTERNAL_API_TOKEN")
-                .hasMessageContaining("AUTH_COOKIE_SECURE");
+                .hasMessageContaining("AUTH_COOKIE_SECURE").hasMessageContaining("CHANNEL_TOKEN_KEY");
     }
 
     @Test
@@ -40,6 +40,7 @@ class StartupSafetyCheckTest {
                 .withProperty("omniai.auth.jwt-secret", "khoa-jwt-that-dai-hon-32-byte-cho-prod!!")
                 .withProperty("omniai.otp.sender", "smtp")
                 .withProperty("omniai.auth.cookie-secure", "true")
+                .withProperty("omniai.channels.token-key", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
                 .withProperty("omniai.internal.token", "token-noi-bo");
         env.setActiveProfiles("prod");
         assertThatCode(() -> new StartupSafetyCheck(env)).doesNotThrowAnyException();
