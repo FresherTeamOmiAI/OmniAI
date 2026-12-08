@@ -1,5 +1,6 @@
 @echo off
-rem Phuc vu anh san pham local o cong 8093, thay Supabase Storage (decisions #92). Backend dat SUPABASE_URL=http://localhost:8093.
+rem Phuong an du phong: phuc vu anh san pham local o cong 8093 khi khong dung Supabase Storage (decisions #92, #97).
+rem Backend dat SUPABASE_URL=http://localhost:8093. run-all.bat chi bat script nay khi SUPABASE_URL la localhost.
 setlocal
 call "%~dp0_env.bat"
 title OmniAI - Images

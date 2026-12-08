@@ -16,7 +16,7 @@ Các script tự tìm thư mục gốc repo, nên chạy được từ bất k�
 | `setup.bat` | Cài đặt lần đầu. Chạy lại nhiều lần vẫn an toàn (không ghi đè `.env`). |
 | `run-all.bat` | Chạy toàn bộ hệ thống. |
 | `stop-all.bat` | Tắt Brain/Backend/TikTok Sim/Shopee Sim/Ảnh/Web (theo cổng 8000/8080/8090/8091/8093/5173), sau đó hỏi có tắt Docker không. |
-| `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis, RabbitMQ và đợi tới khi healthy. |
+| `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis và đợi tới khi healthy. |
 | `infra-down.bat` | Tắt Docker. `infra-down.bat --reset` xóa luôn dữ liệu Postgres (volume `pgdata`). |
 | `run-brain.bat` | Chỉ chạy AI Brain ở :8000 (tự reload khi sửa code). |
 | `run-backend.bat` | Chỉ chạy backend ở :8080 (cần `infra-up.bat` trước). |
