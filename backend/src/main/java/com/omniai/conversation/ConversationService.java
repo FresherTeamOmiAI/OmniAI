@@ -48,7 +48,7 @@ public class ConversationService implements ConversationRecorder {
         Instant at = message.receivedAt() != null ? message.receivedAt() : Instant.now();
         ConversationMessage row = newRow(message, Direction.IN, at);
         row.setText(message.text() == null ? "" : message.text());
-        save(conversationIdOf(message, at), row);
+        save(message, at, row);
     }
 
     @Override
@@ -76,7 +76,7 @@ public class ConversationService implements ConversationRecorder {
             row.setInputTokens(metrics.inputTokens());
             row.setOutputTokens(metrics.outputTokens());
         }
-        save(conversationIdOf(message, at), row);
+        save(message, at, row);
     }
 
     @Override
@@ -142,13 +142,6 @@ public class ConversationService implements ConversationRecorder {
         return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
-    private Long conversationIdOf(CanonicalMessage message, Instant at) {
-        String externalId = externalIdOf(message);
-        String userId = message.channelUserId() == null ? "" : message.channelUserId();
-        return conversations.upsert(message.channel().name(), externalId, userId, message.customerId(), at,
-                metaJson(message));
-    }
-
     /** Metadata của tin (shopId, id hội thoại trên sàn...) dạng JSON, để admin trả lời đúng chỗ (US-35); rỗng thì null. */
     private static String metaJson(CanonicalMessage message) {
         if (message.metadata() == null || message.metadata().isEmpty()) {
@@ -170,10 +163,16 @@ public class ConversationService implements ConversationRecorder {
         return row;
     }
 
-    private void save(Long conversationId, ConversationMessage row) {
-        if (messages.existsByConversationIdAndDirectionAndMessageId(conversationId, row.getDirection(), row.getMessageId())) {
+    /** Tạo / tìm hội thoại và kiểm tin trùng trong 1 câu SQL (T-58.1), tin mới thì lưu rồi cập nhật đếm. */
+    private void save(CanonicalMessage message, Instant at, ConversationMessage row) {
+        String userId = message.channelUserId() == null ? "" : message.channelUserId();
+        ConversationRepository.Upserted upserted = conversations.upsertAndCheck(message.channel().name(),
+                externalIdOf(message), userId, message.customerId(), at, metaJson(message), row.getDirection().name(),
+                row.getMessageId());
+        if (Boolean.TRUE.equals(upserted.getDuplicate())) {
             return;
         }
+        Long conversationId = upserted.getId();
         row.setConversationId(conversationId);
         messages.save(row);
         conversations.touch(conversationId, row.getCreatedAt());

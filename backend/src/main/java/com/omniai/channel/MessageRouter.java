@@ -15,6 +15,7 @@ import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.Conversation;
 import com.omniai.conversation.ConversationHandoff;
 import com.omniai.conversation.ConversationRecorder;
+import com.omniai.conversation.ConversationTurnContext;
 import com.omniai.conversation.TurnHistory;
 import com.omniai.policy.PolicyEngine;
 import com.omniai.policy.PolicyResult;
@@ -57,6 +58,8 @@ public class MessageRouter {
     private final IdempotencyConfig.IdempotencyProperties idem;
     private final ConversationHandoff handoff;
     private final ChatGuard guard;
+    /** T-58.1: đọc gộp trạng thái nhân viên + lịch sử trong 1 transaction; null (test) thì đọc riêng như cũ. */
+    private final ConversationTurnContext turnContext;
     private final JsonMapper json = JsonMapper.builder().build();
 
     // Chống trùng 2 tầng. Trong instance: giữ future để request trùng đến khi lượt đầu chưa xong thì chờ và nhận
@@ -73,7 +76,9 @@ public class MessageRouter {
     @Autowired
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
-                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard) {
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard,
+                         ConversationTurnContext turnContext) {
+        this.turnContext = turnContext;
         this.handoff = handoff == null ? ConversationHandoff.DISABLED : handoff;
         this.guard = guard == null ? ChatGuard.DISABLED : guard;
         this.store = store;
@@ -84,6 +89,13 @@ public class MessageRouter {
         this.history = history;
         this.suggestions = suggestions;
         this.linkChat = linkChat;
+    }
+
+    /** Test: đọc trạng thái nhân viên và lịch sử riêng (không có ConversationTurnContext). */
+    public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
+                         ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard) {
+        this(brainClient, policyEngine, recorder, history, suggestions, linkChat, store, idem, handoff, guard, null);
     }
 
     /** Test: chống trùng với store cho trước, không rate limit. */
@@ -227,7 +239,8 @@ public class MessageRouter {
         }
 
         // US-35: nhân viên đang lo hội thoại này thì bot im (finalText rỗng, kênh không gửi gì, không lưu câu OUT).
-        if (humanInCharge(message)) {
+        ConversationTurnContext.TurnContext context = turnContext(message);
+        if (context != null ? context.humanInCharge() : humanInCharge(message)) {
             return BotReply.silent(message.messageId(), message.channel());
         }
         // Khách xin gặp người: câu cố định, không hỏi AI Brain, đưa vào hàng chờ.
@@ -240,7 +253,7 @@ public class MessageRouter {
             return reply;
         }
 
-        BrainResponse brain = ask(message, earlierTurns(message));
+        BrainResponse brain = ask(message, context != null ? context.earlier() : earlierTurns(message));
         PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());
         BrainUsage rewriteUsage = null;
         if (policy.blocked() && !brain.handoff()) {
@@ -367,6 +380,19 @@ public class MessageRouter {
             // HttpBrainClient đã tự bắt lỗi HTTP; đây là lưới cuối để khách không bị bỏ rơi.
             log.warn("AI Brain lỗi với tin {}: {}", message.messageId(), e.toString());
             return BrainResponse.unavailable();
+        }
+    }
+
+    /** Đọc gộp lỗi (hoặc không có) thì trả null để đọc riêng từng phần như trước, mỗi phần có cách xử lý lỗi riêng. */
+    private ConversationTurnContext.TurnContext turnContext(CanonicalMessage message) {
+        if (turnContext == null) {
+            return null;
+        }
+        try {
+            return turnContext.load(message);
+        } catch (RuntimeException e) {
+            log.warn("Không đọc gộp được ngữ cảnh của {}, đọc riêng: {}", message.messageId(), e.toString());
+            return null;
         }
     }
 

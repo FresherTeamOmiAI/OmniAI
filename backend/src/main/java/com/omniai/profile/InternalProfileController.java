@@ -1,5 +1,7 @@
 package com.omniai.profile;
 
+import java.util.Optional;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -17,14 +19,27 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternalProfileController {
 
     private final SkinProfileService service;
+    private final ProfileReadCache cache;
 
-    public InternalProfileController(SkinProfileService service) {
+    public InternalProfileController(SkinProfileService service, ProfileReadCache cache) {
         this.service = service;
+        this.cache = cache;
     }
 
+    /** T-58.1: nhớ ngắn hạn ({@link ProfileReadCache}), kể cả khi khách chưa có hồ sơ (404). */
     @GetMapping
     public SkinProfileView get(@PathVariable long customerId) {
-        return service.get(customerId);
+        Optional<SkinProfileView> cached = cache.get(customerId).orElseGet(() -> {
+            Optional<SkinProfileView> loaded;
+            try {
+                loaded = Optional.of(service.get(customerId));
+            } catch (SkinProfileService.ProfileNotFound e) {
+                loaded = Optional.empty();
+            }
+            cache.put(customerId, loaded);
+            return loaded;
+        });
+        return cached.orElseThrow(SkinProfileService.ProfileNotFound::new);
     }
 
     @PutMapping

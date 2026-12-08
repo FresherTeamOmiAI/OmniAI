@@ -7,6 +7,7 @@ import com.omniai.customer.ChannelIdentityRepository;
 import com.omniai.customer.Customer;
 import com.omniai.customer.CustomerRepository;
 import com.omniai.identity.IdentityUnlinker;
+import com.omniai.profile.ProfileReadCache;
 import com.omniai.profile.SkinProfileRepository;
 import com.omniai.profile.SkinProfileView;
 import jakarta.persistence.EntityManager;
@@ -111,6 +112,7 @@ public class PersonalDataService {
     private final CustomerRepository customers;
     private final ChannelIdentityRepository identities;
     private final SkinProfileRepository profiles;
+    private final ProfileReadCache profileCache;
     private final ConsentLog consents;
     private final JdbcTemplate jdbc;
     private final IdentityUnlinker unlinker;
@@ -120,7 +122,8 @@ public class PersonalDataService {
 
     public PersonalDataService(CustomerRepository customers, ChannelIdentityRepository identities,
                                SkinProfileRepository profiles, ConsentLog consents, JdbcTemplate jdbc,
-                               IdentityUnlinker unlinker) {
+                               IdentityUnlinker unlinker, ProfileReadCache profileCache) {
+        this.profileCache = profileCache;
         this.unlinker = unlinker;
         this.customers = customers;
         this.identities = identities;
@@ -183,6 +186,7 @@ public class PersonalDataService {
     @Transactional
     public Erased erase(long customerId, String confirmEmail) {
         Customer c = require(customerId);
+        profileCache.evict(customerId); // T-58.1: hồ sơ đã nhớ của khách bị xoá cùng tài khoản
         if (confirmEmail == null || c.getEmail() == null || !c.getEmail().equalsIgnoreCase(confirmEmail.trim())) {
             throw new ConfirmationMismatch();
         }
