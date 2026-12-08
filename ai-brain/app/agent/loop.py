@@ -15,6 +15,14 @@ from app.tools.promotions import asks_promotions
 
 _STOCK = ("còn hàng", "còn không", "còn mấy", "còn bao nhiêu", "tồn kho", "hết hàng")
 _PRICE = ("giá bao nhiêu", "bao nhiêu tiền", "bán bao nhiêu", "bán giá")
+# "So giá X giữa web, Shopee, TikTok" (T-58.2): đi tool giá khi câu nêu đích danh sản phẩm (graph kiểm), vì giá phải
+# lấy từ API chứ không để LLM viết.
+_COMPARE = ("so giá", "so sánh giá", "so sanh gia", "so gia")
+
+
+def asks_price_compare(text: str) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in _COMPARE)
 # Khách đưa 1 số tiền rồi hỏi lại ("X có 99.000đ đúng không"): là hỏi giá thật của món đó, không phải ngân sách
 # (T-15.3). Câu có "dưới / tầm / từ" vẫn là điều kiện tìm vì parse_constraints bắt trước.
 _PRICE_CHECK = re.compile(r"\d[\d.,]*\s*(?:k|đ|₫|nghìn|ngàn|triệu)\b.*\b(?:đúng không|phải không|thật không|đúng giá)",

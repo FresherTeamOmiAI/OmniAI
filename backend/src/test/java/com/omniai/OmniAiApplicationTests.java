@@ -99,6 +99,15 @@ class OmniAiApplicationTests {
                         // V35 (T-27.2): INCI theo thứ tự bao bì để ai-brain kiểm xung đột hoạt chất.
                         assertThat(rows.getString(2)).startsWith("Aqua, ").contains("Niacinamide");
                     }
+                    // V42 (T-58.2, bug E2E-04): chỉ có cờ còn / hết hàng, không có số tồn.
+                    try (ResultSet rows = statement.executeQuery(
+                            "SELECT in_stock FROM chatbot_catalog_search WHERE sku = 'CERA-CLE-01'")) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getBoolean(1)).isEqualTo(TestCatalog.rows().stream()
+                                .filter(r -> r.sku().equals("CERA-CLE-01")).findFirst().orElseThrow().stock() > 0);
+                    }
+                    assertThatThrownBy(() -> query(statement, "SELECT stock FROM chatbot_catalog_search"))
+                            .isInstanceOf(DataAccessException.class);
                     try (ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM chatbot_catalog")) {
                         assertThat(rows.next()).isTrue();
                         assertThat((long) rows.getInt(1)).isEqualTo(TestCatalog.activeCount());

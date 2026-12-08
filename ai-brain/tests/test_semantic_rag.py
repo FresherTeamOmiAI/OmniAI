@@ -32,6 +32,7 @@ class MeaningEmbedder:
 
     def embed_many(self, texts, task="document"):
         self.batches += 1
+        self.last_batch_size = len(texts)
         return [self._vec(t) for t in texts]
 
     def embed_one(self, text, task="query"):
@@ -72,6 +73,23 @@ def test_catalog_is_embedded_once_and_reused(meaning):
 
 def meaning_cache_files(directory):
     return directory.glob("catalog-fake-meaning-*.json")
+
+
+def test_subsets_reuse_vectors_and_only_new_products_are_embedded(meaning):
+    # T-58.2: lọc mang thai / còn hàng / hoạt chất cho ra tập con; trước đây mỗi tập con nhúng lại cả tập qua API.
+    search_product("da sáng hơn", PRODUCTS)
+    search_product("da sáng hơn", PRODUCTS[:2])
+    search_product("trị mụn", PRODUCTS[1:])
+    assert meaning.batches == 1
+    search_product("cấp ẩm", PRODUCTS + [row("NEW-01", "Kem dưỡng ẩm mới")])
+    assert meaning.batches == 2 and meaning.last_batch_size == 1
+
+
+def test_vectors_survive_a_restart_from_the_disk_cache(meaning):
+    search_product("da sáng hơn", PRODUCTS)
+    semantic.clear()  # giống khởi động lại: bộ nhớ trống, file cache còn
+    search_product("da sáng hơn", PRODUCTS[:2])
+    assert meaning.batches == 1
 
 
 def test_vector_from_scope_filter_is_reused(meaning, monkeypatch):

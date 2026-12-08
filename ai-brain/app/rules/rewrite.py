@@ -9,6 +9,7 @@ import re
 
 from app.llm.base import LLMError, reset_usage, usage_of
 from app.rules.channel_prompt import marketplace_rules
+from app.rules.claims import drop_claim_echoes
 from app.schemas import ChatRequest, RewriteRequest, RewriteResponse
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -39,4 +40,5 @@ def rewrite(request: RewriteRequest, provider) -> RewriteResponse:
     usage = usage_of(provider)  # đã tốn token dù câu viết lại có bị bỏ hay không
     if not answer or not numbers(answer) <= numbers(request.text):
         return RewriteResponse(reply="", usage=usage)
+    answer, _ = drop_claim_echoes(answer)  # E2E-05 (T-58.2): câu viết lại cũng không nhắc lại lời hứa hiệu quả
     return RewriteResponse(reply=answer, usage=usage)

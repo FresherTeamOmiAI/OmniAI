@@ -24,6 +24,11 @@ EXTERNAL_BRANDS = (
 )
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+# M-01 (T-58.2): mã sản phẩm kiểu "XYZ-999" khách chép từ nơi khác. Không khớp SKU / tên nào của shop thì shop không có.
+_PRODUCT_CODE = re.compile(r"(?<![\w-])([A-Za-z]{2,}-\d{2,})(?![\w-])")
+_NOT_A_CODE = ("spf", "pa-", "uv")
+UNKNOWN_CODE = "Shop không tìm thấy sản phẩm có mã bạn nêu trong shop ạ."
+UNKNOWN_BRAND = "Shop hiện chưa bán sản phẩm của {brand} ạ."
 _ONLY_LIST_MARKER = re.compile(r"^\s*(?:\d+[.)]|[-*•])?\s*$")
 
 
@@ -41,6 +46,46 @@ def _pattern(brand: str) -> re.Pattern[str]:
 def _mentions(sentence: str, brands: Iterable[str]) -> list[str]:
     folded = _fold(sentence)
     return [brand for brand in brands if _pattern(brand).search(folded)]
+
+
+def requested_unknown(text: str, rows: Iterable) -> str | None:
+    """Câu báo khi khách hỏi đích danh sản phẩm shop không có (bug M-01, T-58.2), hoặc None.
+
+    - Hãng phổ biến shop không bán (EXTERNAL_BRANDS, trừ hãng có trong catalog) → nói rõ shop chưa bán hãng đó.
+    - Mã sản phẩm kiểu "XYZ-999" không có trong SKU / tên của catalog → nói không tìm thấy, KHÔNG nhắc lại mã
+      (tránh làm như mã bịa là thật).
+    """
+    rows = list(rows)
+    folded = _fold(text)
+    sold = {_fold(row.brand) for row in rows if row.brand}
+    for brand in EXTERNAL_BRANDS:
+        if _fold(brand) not in sold and _pattern(brand).search(folded):
+            return UNKNOWN_BRAND.format(brand=brand)
+    return UNKNOWN_CODE if unknown_codes(text, rows) else None
+
+
+def unknown_codes(text: str, rows: Iterable) -> list[str]:
+    """Mã sản phẩm kiểu "XYZ-999" trong câu khách mà không SKU / tên nào của catalog có (M-01, T-58.2)."""
+    known = [_fold(f"{row.sku} {row.brand} {row.name}") for row in rows]
+    codes = []
+    for match in _PRODUCT_CODE.finditer(text):
+        code = _fold(match.group(1))
+        if not code.startswith(_NOT_A_CODE) and not any(code in item for item in known):
+            codes.append(match.group(1))
+    return codes
+
+
+def drop_sentences_mentioning(reply: str, tokens: Iterable[str]) -> str:
+    """Bỏ câu nhắc lại mã bịa của khách, để câu trả lời không làm như sản phẩm đó có thật (M-01, T-58.2)."""
+    folded_tokens = [_fold(token) for token in tokens if token]
+    if not folded_tokens:
+        return reply
+    lines = []
+    for line in reply.split("\n"):
+        kept = [s for s in _SENTENCE_END.split(line) if not any(token in _fold(s) for token in folded_tokens)]
+        if kept:
+            lines.append(" ".join(kept))
+    return "\n".join(lines).strip()
 
 
 def strip_unknown_products(

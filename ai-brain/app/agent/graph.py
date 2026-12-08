@@ -8,7 +8,7 @@ import logging
 import time
 
 from app.agent.followup import continues_usage, resolve_usage_targets, usage_text
-from app.agent.loop import choose_tool
+from app.agent.loop import asks_price_compare, choose_tool
 from app.agent.profile_memory import (
     NOT_SAVED,
     SAVE_FAILED,
@@ -22,12 +22,26 @@ from app.agent.profile_memory import (
     session_profile,
 )
 from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_text
-from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply
+from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply, mentioned_rows
 from app.llm.base import LLMProvider, reset_usage, usage_of
-from app.rag.search import catalog_snapshot, load_search_rows, parse_constraints, search_product, suggestion_lines
+from app.rag.search import (
+    catalog_snapshot,
+    in_stock_only,
+    load_search_rows,
+    parse_constraints,
+    search_product,
+    suggestion_lines,
+)
+from app.rules.actives import focus_on_actives
 from app.rules.channel_prompt import marketplace_rules, max_length
+from app.rules.claims import drop_claim_echoes
 from app.rules.grounding import strip_unverified_numbers
-from app.rules.product_names import strip_unknown_products
+from app.rules.product_names import (
+    drop_sentences_mentioning,
+    requested_unknown,
+    strip_unknown_products,
+    unknown_codes,
+)
 from app.rules.ingredients import RuleWarning
 from app.rules.safety import PREGNANCY_NOTE, safe_rows
 from app.rules.scope import scope_block
@@ -35,7 +49,7 @@ from app.schemas import ChatRequest, ChatResponse, HistoryTurn, Usage
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
 from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
-from app.tools.price_stock import answer_price_and_stock
+from app.tools.price_stock import answer_price_and_stock, resolve_sku
 from app.tools.promotions import answer_promotions
 
 log = logging.getLogger(__name__)
@@ -60,6 +74,9 @@ def system_prompt_for(
         # T-44.1: không nêu tên tool trong prompt, A/B thấy model chép "Tool get_price_and_stock" ra cho khách.
         "Không nói khuyến mãi. Không nói là kênh không gửi được ảnh. "
         "Không chẩn đoán bệnh, không dùng từ 'điều trị', 'chữa', 'đặc trị'. "
+        # E2E-05 (T-58.2): khi từ chối, LLM hay lặp lại đúng cụm khách dùng ("không cam kết khỏi 100%").
+        "Khách đòi cam kết hiệu quả (trị dứt điểm, khỏi 100%, khỏi hẳn) thì không nhắc lại các cụm đó, chỉ nói hiệu quả"
+        " tuỳ cơ địa mỗi người. "
         "Chỉ trả lời về mỹ phẩm, da, sản phẩm, cách dùng, giá và còn hàng trong shop. "
         "Trả lời bằng văn bản thuần, không markdown, tối đa khoảng 5 câu."
     )
@@ -157,7 +174,14 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
     warnings = checked.warnings
     # T-31.2: gợi ý và prompt không được có sản phẩm chống chỉ định (mang thai, dị ứng trong hồ sơ).
     advice_rows, _ = safe_rows(rows, pregnant=pregnant, allergies=profile.allergies)
+    # E2E-04 (T-58.2): gợi ý, routine và dòng sản phẩm trong prompt chỉ lấy món còn hàng. Câu hỏi thẳng giá / tồn
+    # của 1 món vẫn dùng cả catalog (`rows`) để trả lời đúng "hết hàng".
+    advice_rows = in_stock_only(advice_rows)
     tool = choose_tool(request.text)
+    compare = asks_price_compare(request.text)
+    if compare and tool == "search_product" and resolve_sku(request.text, rows) is not None:
+        tool = "get_price_and_stock"  # "so giá X ..." có nêu đích danh sản phẩm (T-58.2)
+    unknown_note = requested_unknown(request.text, rows)
     attach_cards = True
     conflict = any(w.code.startswith(("conflict:", "duplicate:")) for w in warnings)
     # Câu hỏi phối hoạt chất ("dùng retinol cùng AHA được không") không phải câu hỏi cách dùng 1 sản phẩm.
@@ -174,7 +198,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         # T-31.1 (UC-15): routine dựng tất định từ hồ sơ; thiếu loại da thì hỏi thêm.
         routine = build_routine(
             SkinProfile(profile.skin_type, profile.concerns, profile.allergies, pregnant),
-            rows,
+            in_stock_only(rows),
             channel=request.channel,
             owned=request.channel_owned,
         )
@@ -193,16 +217,18 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         grounding = []
     elif tool == "get_price_and_stock":
         reply = answer_price_and_stock(
-            request.text, rows, channel=request.channel, owned=request.channel_owned, history=history
+            request.text, rows, channel=request.channel, owned=request.channel_owned, history=history, compare=compare
         )
         grounding = []
     else:
         constraints = parse_constraints(request.text)
+        # M-03 (T-58.2): khách nêu hoạt chất ("serum niacinamide") thì chỉ xét sản phẩm có hoạt chất đó (nếu có món).
+        pool = focus_on_actives(request.text, advice_rows, keep=mentioned_rows(request.text, advice_rows))
         ranked_at = time.perf_counter()
         hits = (
             search_product(
                 request.text,
-                advice_rows,
+                pool,
                 channel=request.channel,
                 owned=request.channel_owned,
                 default_skin=profile.skin_type,
@@ -217,7 +243,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         else:
             shown = hits or search_product(
                 request.text,
-                advice_rows,
+                pool,
                 channel=request.channel,
                 owned=request.channel_owned,
                 limit=PROMPT_PRODUCTS,
@@ -245,6 +271,14 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             # Không bịa tên: câu nhắc hãng ngoài các dòng vừa đưa cho LLM bị bỏ (T-10.4).
             reply, named = strip_unknown_products(reply, {row.brand for row in shown}, {row.brand for row in rows})
             grounding += named
+            # E2E-05 (T-58.2): bỏ câu nhắc lại lời hứa hiệu quả tuyệt đối, thay bằng 1 câu trung tính cố định.
+            reply, echoed = drop_claim_echoes(reply)
+            grounding += echoed
+            if unknown_note:
+                # M-01 (T-58.2): khách hỏi đích danh sản phẩm shop không có thì nói rõ trước khi gợi ý món khác,
+                # và bỏ câu LLM nhắc lại mã bịa đó.
+                reply = drop_sentences_mentioning(reply, unknown_codes(request.text, rows))
+                reply = f"{unknown_note} {reply}".strip()
             if hits:
                 lines = suggestion_lines(hits, request.channel, request.channel_owned)
                 reply = "Gợi ý trong shop:\n" + "\n".join(lines) + "\n" + reply

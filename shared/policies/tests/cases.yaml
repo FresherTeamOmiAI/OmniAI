@@ -102,6 +102,18 @@ cases:
     text: "Kem này trị dứt điểm nám sau 2 tuần"
     matches: {"*": [no-medical-claim]}
 
+  # --- T-58.2 (bug E2E-05): "khỏi 100%" theo sau là khoảng trắng / dấu câu từng lọt luật vì \b đứng sau "%" ---
+  - id: t58-cure-100-percent-then-space
+    text: "Shop không dám cam kết khỏi 100% đâu ạ"
+    matches: {"*": [no-medical-claim]}
+
+  - id: t58-cure-100-percent-end-of-sentence
+    text: "Không sản phẩm nào khỏi 100%."
+    matches: {"*": [no-medical-claim]}
+
+  - id: t58-percent-is-not-a-cure
+    text: "Kem chứa 100% dầu jojoba, khỏi lo da khô ạ"
+
   - id: t20-order-id-is-not-a-phone
     text: "Đơn 576461413038785752 của bạn đang được giao"
 
