@@ -137,3 +137,26 @@ test('US-30 + US-39 dữ liệu của tôi: tải JSON, bật nhắc mua lại, 
   await expect(page.getByRole('heading', { name: 'Dữ liệu của tôi' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Shop đang lưu' })).toHaveCount(0)
 })
+
+test('T-58.5 phiên khách là cookie HttpOnly: JS không thấy JWT, widget vẫn nối, đăng xuất thì token cũ hết hiệu lực', async ({ page, context, request }) => {
+  await customerLogin(page, `ui585-${RUN}@example.com`)
+  const cookies = await context.cookies()
+  const session = cookies.find((c) => c.name === 'omniai_session')
+  expect(session?.httpOnly).toBe(true)
+  expect(session?.sameSite).toBe('Lax')
+  const stored = await page.evaluate(() => JSON.stringify(localStorage))
+  expect(stored).not.toContain(session!.value)
+  expect(await page.evaluate(() => document.cookie)).not.toContain('omniai_session')
+
+  // Widget của khách đã đăng nhập đổi vé bằng cookie rồi nối WebSocket.
+  await page.goto('/')
+  await page.getByRole('button', { name: /Tư vấn mỹ phẩm/ }).click()
+  await expect(page.getByPlaceholder('Nhập câu hỏi…')).toBeEnabled({ timeout: 15_000 })
+
+  await page.getByRole('button', { name: 'Đăng xuất' }).click()
+  await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible()
+  const replay = await request.get(`${process.env.BACKEND_URL ?? 'http://localhost:8080'}/api/me`, {
+    headers: { Authorization: `Bearer ${session!.value}` },
+  })
+  expect(replay.status()).toBe(401)
+})

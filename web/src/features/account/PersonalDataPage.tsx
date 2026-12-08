@@ -46,7 +46,7 @@ export function PersonalDataPage() {
 }
 
 function DataPanel({ session }: { session: CustomerSession }) {
-  const token = session.token
+  const customerId = session.customer.id
   const navigate = useNavigate()
   const [data, setData] = useState<PersonalDataOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -57,7 +57,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
   const [eraseStep, setEraseStep] = useState(false)
   const [eraseEmail, setEraseEmail] = useState('')
 
-  /** 401: token hết hạn hoặc tài khoản đã bị xoá. */
+  /** 401: phiên hết hạn hoặc tài khoản đã bị xoá. */
   const fail = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       logout()
@@ -68,22 +68,22 @@ function DataPanel({ session }: { session: CustomerSession }) {
 
   const reload = useCallback(async () => {
     try {
-      setData(await fetchPersonalData(token))
+      setData(await fetchPersonalData())
       setError(null)
     } catch (err) {
       fail(err)
     }
-  }, [token, fail])
+  }, [customerId, fail])
 
   useEffect(() => {
     let alive = true
-    fetchPersonalData(token)
+    fetchPersonalData()
       .then((d) => alive && setData(d))
       .catch((err: unknown) => alive && fail(err))
     return () => {
       alive = false
     }
-  }, [token, fail])
+  }, [customerId, fail])
 
   async function run(action: () => Promise<unknown>, done: string) {
     setBusy(true)
@@ -104,7 +104,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
     setBusy(true)
     setError(null)
     try {
-      const json = await exportPersonalData(token)
+      const json = await exportPersonalData()
       const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -123,7 +123,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
     setBusy(true)
     setError(null)
     try {
-      await erasePersonalData(token, eraseEmail)
+      await erasePersonalData(eraseEmail)
       logout()
       navigate('/', { replace: true })
     } catch (err) {
@@ -184,7 +184,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
                 ? (
                   <span className="login-actions">
                     <button type="button" className="btn btn-danger btn-sm" disabled={busy}
-                      onClick={() => run(() => unlinkIdentity(token, i.id), `Đã gỡ liên kết ${CHANNEL_LABEL[i.channel]}.`)
+                      onClick={() => run(() => unlinkIdentity(i.id), `Đã gỡ liên kết ${CHANNEL_LABEL[i.channel]}.`)
                         .then(() => setConfirmUnlink(null))}>
                       Gỡ thật
                     </button>
@@ -213,7 +213,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
             ? (
               <span className="login-actions">
                 <button type="button" className="btn btn-danger" disabled={busy}
-                  onClick={() => run(() => deleteSkinProfile(token), 'Đã xoá hồ sơ da.').then(() => setConfirmProfile(false))}>
+                  onClick={() => run(() => deleteSkinProfile(), 'Đã xoá hồ sơ da.').then(() => setConfirmProfile(false))}>
                   Xoá hồ sơ da
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={() => setConfirmProfile(false)}>Huỷ</button>

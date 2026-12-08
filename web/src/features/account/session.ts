@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/lib/http'
-import { fetchMe } from './api'
+import { fetchMe, logoutSession } from './api'
 import type { CustomerView, LoginView } from './types'
 
-// Phiên đăng nhập của người mua (US-13). Lưu localStorage để mở tab mới vẫn còn đăng nhập.
-// localStorage có thể bị chặn (chế độ riêng tư): khi đó phiên chỉ sống trong bộ nhớ của tab.
+// Phiên đăng nhập của người mua (US-13). JWT nằm trong cookie HttpOnly do backend đặt (T-58.5, decisions #104):
+// JavaScript không đọc được nên XSS không lấy được phiên. localStorage chỉ giữ thông tin hiển thị (email, hạn) để mở tab
+// mới vẫn thấy đã đăng nhập; quyền thật luôn do cookie quyết, hết hạn / bị thu hồi thì API trả 401 và web đăng xuất.
 
 export interface CustomerSession {
-  token: string
   expiresAt: string
   customer: CustomerView
 }
@@ -24,8 +24,13 @@ function load(): CustomerSession | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
-    const session = JSON.parse(raw) as CustomerSession
-    return session.token && !isExpired(session) ? session : null
+    const session = JSON.parse(raw) as CustomerSession & { token?: string }
+    if (session.token) {
+      // Bản cũ lưu JWT trong localStorage: bỏ, khách đăng nhập lại để có cookie HttpOnly.
+      localStorage.removeItem(STORAGE_KEY)
+      return null
+    }
+    return session.customer && !isExpired(session) ? session : null
   } catch {
     return null
   }
@@ -59,11 +64,23 @@ function subscribe(listener: () => void) {
 }
 
 export function startSession(login: LoginView) {
-  update({ token: login.token, expiresAt: login.expiresAt, customer: login.customer })
+  update({ expiresAt: login.expiresAt, customer: login.customer })
 }
 
+/** Quên phiên ở trình duyệt (vd. API trả 401). Không gọi backend. */
 export function logout() {
   update(null)
+}
+
+/** Khách bấm Đăng xuất: backend thu hồi JWT + xoá cookie, rồi quên phiên ở trình duyệt. Lỗi mạng vẫn đăng xuất. */
+export async function signOut(): Promise<void> {
+  try {
+    await logoutSession()
+  } catch {
+    // 401 (đã hết hạn) hoặc lỗi mạng: cookie hết hạn tự hết hiệu lực.
+  } finally {
+    logout()
+  }
 }
 
 export function useCustomerSession(): CustomerSession | null {
@@ -79,9 +96,9 @@ export async function refreshSession(): Promise<void> {
     return
   }
   try {
-    const customer = await fetchMe(session.token)
-    if (current?.token === session.token) update({ ...session, customer })
+    const customer = await fetchMe()
+    if (current === session) update({ ...session, customer })
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401 && current?.token === session.token) logout()
+    if (err instanceof ApiError && err.status === 401 && current === session) logout()
   }
 }

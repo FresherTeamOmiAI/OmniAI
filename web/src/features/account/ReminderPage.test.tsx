@@ -23,7 +23,7 @@ const DUE: Reminders = {
   ],
 }
 
-const renderPanel = () => render(<MemoryRouter><ReminderPanel token="t" /></MemoryRouter>)
+const renderPanel = () => render(<MemoryRouter><ReminderPanel /></MemoryRouter>)
 
 describe('ReminderPanel (nhắc mua lại, US-39)', () => {
   it('chưa bật: không có danh sách, tick đồng ý thì bật và hiện nhắc', async () => {
@@ -36,7 +36,7 @@ describe('ReminderPanel (nhắc mua lại, US-39)', () => {
 
     fireEvent.click(screen.getByRole('checkbox'))
 
-    await waitFor(() => expect(setReminderConsent).toHaveBeenCalledWith('t', true))
+    await waitFor(() => expect(setReminderConsent).toHaveBeenCalledWith(true))
     expect(await screen.findByText('Sữa rửa mặt CeraVe')).toBeTruthy()
     expect(screen.getByText(/mua trên Shopee/)).toBeTruthy()
     expect(screen.getByText(/Hết hạn sau mở/)).toBeTruthy()
@@ -50,7 +50,7 @@ describe('ReminderPanel (nhắc mua lại, US-39)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Bỏ qua nhắc Sữa rửa mặt CeraVe' }))
 
     await waitFor(() => expect(screen.queryByText('Sữa rửa mặt CeraVe')).toBeNull())
-    expect(dismissReminder).toHaveBeenCalledWith('t', 7)
+    expect(dismissReminder).toHaveBeenCalledWith(7)
     expect(screen.getByText('Mặt nạ đất sét')).toBeTruthy()
   })
 
@@ -62,7 +62,7 @@ describe('ReminderPanel (nhắc mua lại, US-39)', () => {
     fireEvent.click(await screen.findByRole('checkbox'))
 
     expect(await screen.findByRole('heading', { name: 'Chưa bật nhắc' })).toBeTruthy()
-    expect(setReminderConsent).toHaveBeenCalledWith('t', false)
+    expect(setReminderConsent).toHaveBeenCalledWith(false)
     expect(screen.queryByText('Sữa rửa mặt CeraVe')).toBeNull()
   })
 })

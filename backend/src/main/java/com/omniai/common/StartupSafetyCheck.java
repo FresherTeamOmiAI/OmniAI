@@ -50,6 +50,9 @@ public class StartupSafetyCheck {
         if (env.getProperty("omniai.internal.token", "").isBlank()) {
             problems.add("INTERNAL_API_TOKEN trống");
         }
+        if (!env.getProperty("omniai.auth.cookie-secure", Boolean.class, false)) {
+            problems.add("AUTH_COOKIE_SECURE=false: cookie phiên khách gửi cả qua HTTP thường (T-58.5)");
+        }
         return problems;
     }
 }

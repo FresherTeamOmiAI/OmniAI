@@ -28,7 +28,7 @@ export function ReminderPage() {
   return (
     <main id="main" tabIndex={-1} className="account">
       {session
-        ? <ReminderPanel key={session.customer.id} token={session.token} />
+        ? <ReminderPanel key={session.customer.id} />
         : (
           <div className="login-form">
             <h1>Nhắc mua lại</h1>
@@ -42,7 +42,7 @@ export function ReminderPage() {
   )
 }
 
-export function ReminderPanel({ token }: { token: string }) {
+export function ReminderPanel() {
   const [data, setData] = useState<Reminders | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -57,19 +57,19 @@ export function ReminderPanel({ token }: { token: string }) {
 
   useEffect(() => {
     let alive = true
-    fetchReminders(token)
+    fetchReminders()
       .then((d) => alive && setData(d))
       .catch((err: unknown) => alive && fail(err))
     return () => {
       alive = false
     }
-  }, [token, fail])
+  }, [fail])
 
   async function toggle(enabled: boolean) {
     setBusy(true)
     setError(null)
     try {
-      setData(await setReminderConsent(token, enabled))
+      setData(await setReminderConsent(enabled))
     } catch (err) {
       fail(err)
     } finally {
@@ -81,7 +81,7 @@ export function ReminderPanel({ token }: { token: string }) {
     setBusy(true)
     setError(null)
     try {
-      await dismissReminder(token, id)
+      await dismissReminder(id)
       setData((d) => d && { ...d, items: d.items.filter((i) => i.id !== id) })
     } catch (err) {
       fail(err)

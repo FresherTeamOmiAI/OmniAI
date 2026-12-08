@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChatSocket } from './useChatSocket'
 
-const mocks = vi.hoisted(() => ({ session: null as null | { token: string } }))
+const mocks = vi.hoisted(() => ({ session: null as null | { customer: { id: number } } }))
 vi.mock('../account', () => ({ useCustomerSession: () => mocks.session }))
 
 // WebSocket giả: test tự gọi open/close/message thay cho server.
@@ -163,8 +163,9 @@ describe('useChatSocket', () => {
     expect(FakeSocket.instances).toHaveLength(1)
   })
 
-  it('khách đã đăng nhập: lấy vé 1 lần rồi mở ?ticket=, JWT không nằm trên URL (T-24.7)', async () => {
-    mocks.session = { token: 'jwt-bi-mat' }
+  it('khách đã đăng nhập: lấy vé 1 lần bằng cookie phiên rồi mở ?ticket=, không có JWT trong JS (T-24.7, T-58.5)', async () => {
+    mocks.session = { customer: { id: 7 } }
+    document.cookie = 'XSRF-TOKEN=csrf-1'
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ ticket: 've-1lan', expiresInSeconds: 30 }))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -177,13 +178,14 @@ describe('useChatSocket', () => {
     const [path, init] = fetchMock.mock.calls[0]
     expect(path).toBe('/api/me/ws-ticket')
     expect(init.method).toBe('POST')
-    expect(init.headers).toMatchObject({ Authorization: 'Bearer jwt-bi-mat' })
+    expect(init.credentials).toBe('same-origin')
+    expect(init.headers).toEqual({ 'X-XSRF-TOKEN': 'csrf-1' })
     expect(latest().url).toBe(`ws://${location.host}/ws/chat?ticket=ve-1lan`)
-    expect(latest().url).not.toContain('jwt-bi-mat')
   })
 
   it('không lấy được vé: báo closed và thử lại sau 3 s, không nối thành khách vãng lai', async () => {
-    mocks.session = { token: 'jwt' }
+    mocks.session = { customer: { id: 7 } }
+    document.cookie = 'XSRF-TOKEN=csrf-1'
     const fetchMock = vi.fn().mockResolvedValue(new Response('down', { status: 502 }))
     vi.stubGlobal('fetch', fetchMock)
 

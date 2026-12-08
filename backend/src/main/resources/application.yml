@@ -97,6 +97,9 @@ omniai:
   auth:
     jwt-secret: ${JWT_SECRET:omniai-dev-jwt-secret-change-me-32bytes!}
     token-ttl: 7d
+    # Cookie phiên HttpOnly của khách web chỉ gửi qua HTTPS (T-58.5). Dev chạy http://localhost nên mặc định false;
+    # profile prod bắt buộc true (StartupSafetyCheck).
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
   # Job dọn OTP, mã liên kết (trừ CONFIRMED), lần gõ sai mã cũ hơn retention (IdentityCleanup, decisions #51).
   identity:
     cleanup:

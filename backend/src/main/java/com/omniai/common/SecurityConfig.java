@@ -1,10 +1,17 @@
 package com.omniai.common;
 
+import com.omniai.identity.SessionCookies;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -21,9 +28,17 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 3 chuỗi filter:
@@ -32,8 +47,9 @@ import java.util.Map;
  *   = INTERNAL_API_TOKEN (InternalTokenFilter, decisions #48). Basic admin hay JWT khách đều không vào được.
  *   {@code /api/internal/customers/{id}/**} còn cần token ngữ cảnh {@code X-Customer-Context} đúng khách đó
  *   (InternalCustomerScopeFilter, T-24.6, decisions #86).</li>
- *   <li>{@code /api/me/**}, {@code /api/orders/**}: người mua, {@code Authorization: Bearer <JWT>} cấp sau khi đăng nhập
- *   OTP (US-13, decisions #39). Đặt thử cần đăng nhập, đơn gắn khách (SRS G-04, decisions #40).</li>
+ *   <li>{@code /api/me/**}, {@code /api/orders/**}: người mua, JWT cấp sau khi đăng nhập OTP (US-13, decisions #39) đi
+ *   bằng cookie HttpOnly {@code omniai_session} (web, T-58.5, kèm CSRF cookie → header) hoặc {@code Authorization: Bearer}
+ *   (bench, Postman, không cần CSRF). Đặt thử cần đăng nhập, đơn gắn khách (SRS G-04, decisions #40).</li>
  *   <li>Còn lại: khóa /api/admin/** và /api/conversations/** bằng HTTP Basic với 1 tài khoản admin từ biến môi trường
  *   (SRS Q-01, admin giữ Basic, không thuộc US-13). API simulator {@code /api/simulator/**} cũng cần ADMIN (T-24.3,
  *   decisions #85: trước đây ai cũng đóng vai được người mua sàn). Mọi đường khác (store /api/products, /api/auth,
@@ -47,6 +63,53 @@ public class SecurityConfig {
     static final String DEV_DEFAULT_PASSWORD = "admin";
 
     public static final String ROLE_CUSTOMER = "CUSTOMER";
+    private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+
+    /** Request không có header Authorization mà có cookie phiên: thêm {@code Authorization: Bearer <cookie>} (T-58.5). */
+    static final class SessionCookieBearerFilter extends OncePerRequestFilter {
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            String token = request.getHeader(HttpHeaders.AUTHORIZATION) == null ? SessionCookies.read(request) : null;
+            if (token == null) {
+                chain.doFilter(request, response);
+                return;
+            }
+            String value = "Bearer " + token;
+            chain.doFilter(new HttpServletRequestWrapper(request) {
+                @Override
+                public String getHeader(String name) {
+                    return HttpHeaders.AUTHORIZATION.equalsIgnoreCase(name) ? value : super.getHeader(name);
+                }
+
+                @Override
+                public java.util.Enumeration<String> getHeaders(String name) {
+                    return HttpHeaders.AUTHORIZATION.equalsIgnoreCase(name)
+                            ? java.util.Collections.enumeration(List.of(value)) : super.getHeaders(name);
+                }
+
+                @Override
+                public java.util.Enumeration<String> getHeaderNames() {
+                    List<String> names = java.util.Collections.list(super.getHeaderNames());
+                    names.add(HttpHeaders.AUTHORIZATION);
+                    return java.util.Collections.enumeration(names);
+                }
+            }, response);
+        }
+    }
+
+    /** Đọc token CSRF ở mọi request để Spring ghi cookie XSRF-TOKEN (token nạp lười, không đọc thì không có cookie). */
+    static final class CsrfCookieFilter extends OncePerRequestFilter {
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            CsrfToken token = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
+            if (token != null) {
+                token.getToken();
+            }
+            chain.doFilter(request, response);
+        }
+    }
 
     @Bean
     @Order(0)
@@ -75,9 +138,20 @@ public class SecurityConfig {
     SecurityFilterChain customerFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> List.of(new SimpleGrantedAuthority("ROLE_" + ROLE_CUSTOMER)));
+        // T-58.5 (decisions #104): web gửi JWT trong cookie HttpOnly; bench / Postman vẫn gửi Bearer.
+        // Cookie được chuyển thành header Authorization SAU CsrfFilter (SessionCookieBearerFilter): nếu resolver đọc
+        // cookie, Spring coi request là "bearer" và tự bỏ qua CSRF cho nó.
+        // CSRF chỉ cần khi trình duyệt tự gửi cookie phiên (request ghi, không có header Authorization).
+        // Cookie XSRF-TOKEN đọc được bằng JS, web gửi lại ở header X-XSRF-TOKEN (kiểu SPA, không mã hoá XOR).
+        RequestMatcher cookieWrite = request -> !SAFE_METHODS.contains(request.getMethod())
+                && request.getHeader(HttpHeaders.AUTHORIZATION) == null && SessionCookies.read(request) != null;
         http
                 .securityMatcher("/api/me", "/api/me/**", "/api/orders", "/api/orders/**")
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        .requireCsrfProtectionMatcher(cookieWrite))
+                .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+                .addFilterAfter(new SessionCookieBearerFilter(), CsrfCookieFilter.class)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().hasRole(ROLE_CUSTOMER))
                 .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter)))

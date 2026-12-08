@@ -48,7 +48,7 @@ export function SkinProfilePage() {
 }
 
 function ProfilePanel({ session }: { session: CustomerSession }) {
-  const token = session.token
+  const customerId = session.customer.id
   const [loaded, setLoaded] = useState(false)
   const [saved, setSaved] = useState<SkinProfile | null>(null)
   const [skinType, setSkinType] = useState('')
@@ -75,7 +75,7 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
     setErrors({})
   }, [])
 
-  /** 401: token hết hạn hoặc tài khoản đã bị xoá. */
+  /** 401: phiên hết hạn hoặc tài khoản đã bị xoá. */
   const fail = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       logout()
@@ -91,7 +91,7 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
 
   useEffect(() => {
     let alive = true
-    fetchSkinProfile(token)
+    fetchSkinProfile()
       .then((p) => {
         if (!alive) return
         fill(p)
@@ -101,7 +101,7 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
     return () => {
       alive = false
     }
-  }, [token, fill, fail])
+  }, [customerId, fill, fail])
 
   function toggleConcern(code: string) {
     setConcerns((cs) => (cs.includes(code) ? cs.filter((c) => c !== code) : [...cs, code]))
@@ -142,7 +142,7 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
     setNotice(null)
     setErrors({})
     try {
-      const p = await saveSkinProfile(token, { skinType: skinType || null, skinConcerns: concerns, allergies, pregnant, consent: true })
+      const p = await saveSkinProfile({ skinType: skinType || null, skinConcerns: concerns, allergies, pregnant, consent: true })
       fill(p)
       setNotice('Đã lưu hồ sơ da. Bot dùng hồ sơ này khi tư vấn trên web và các sàn đã liên kết.')
     } catch (err) {
@@ -157,7 +157,7 @@ function ProfilePanel({ session }: { session: CustomerSession }) {
     setError(null)
     setNotice(null)
     try {
-      await deleteSkinProfile(token)
+      await deleteSkinProfile()
       fill(null)
       setConfirmDelete(false)
       setNotice('Đã xoá hồ sơ da và rút đồng ý lưu dữ liệu sức khoẻ.')

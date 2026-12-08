@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router'
-import { logout, refreshSession, useCustomerSession } from './session'
+import { refreshSession, signOut, useCustomerSession } from './session'
 
 const tabClass = ({ isActive }: { isActive: boolean }) => (isActive ? 'tab tab-active' : 'tab')
 
@@ -21,7 +21,7 @@ export function AccountMenu() {
         <NavLink to="/account/reminders" className={tabClass}>Nhắc mua lại</NavLink>
         <NavLink to="/account/data" className={tabClass}>Dữ liệu của tôi</NavLink>
         <span className="account-email" title={session.customer.email}>{session.customer.email}</span>
-        <button type="button" className="tab" onClick={logout}>Đăng xuất</button>
+        <button type="button" className="tab" onClick={() => void signOut()}>Đăng xuất</button>
       </span>
     )
   }

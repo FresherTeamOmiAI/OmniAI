@@ -10,8 +10,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.UUID;
 
-/** Cấp JWT HS256 cho người mua: {@code sub} = customer id, claim {@code email}, {@code iss=omniai}. */
+/** Cấp JWT HS256 cho người mua: {@code sub} = customer id, claim {@code email}, {@code iss=omniai}, {@code jti} ngẫu nhiên. */
 @Service
 public class TokenService {
 
@@ -35,6 +36,7 @@ public class TokenService {
         Instant expiresAt = now.plus(props.tokenTtl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
+                .id(UUID.randomUUID().toString()) // jti: thu hồi từng phiên khi đăng xuất (T-58.5)
                 .subject(customer.getId().toString())
                 .claim("email", customer.getEmail())
                 .issuedAt(now)
