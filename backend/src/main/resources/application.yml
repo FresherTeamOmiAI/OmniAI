@@ -21,6 +21,12 @@ spring:
         # Nạp quan hệ theo lô (US-43, T-43.1): brandRef (@ManyToOne) của 20 SP trên 1 trang store chỉ còn 1 câu SELECT
         # thay cho 1 câu / hãng (N+1, đo 16 câu ngày 18/11).
         default_batch_fetch_size: 50
+        # Ghi theo lô (T-58.1): nhiều INSERT / UPDATE cùng bảng gửi chung 1 vòng mạng. Quan trọng khi DB ở xa
+        # (Supabase ~170 ms mỗi vòng): resync 364 sản phẩm ghi ~1.000 dòng trạng thái.
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
   data:
     web:
       pageable:
@@ -150,6 +156,8 @@ omniai:
     poll-interval-ms: 1000
     max-attempts: 4
     retry-backoff: 2s
+    # Số dòng gửi song song mỗi lượt (T-58.1); 1 = tuần tự.
+    concurrency: ${SYNC_CONCURRENCY:4}
   # Cửa chặn trước AI Brain (T-24.4, decisions #84): mỗi người gửi tối đa per-minute tin/phút, per-day tin/ngày; khách WEB
   # chưa đăng nhập còn bị đếm theo IP; tin dài hơn max-chars ký tự thì trả câu nhắc, không gọi Brain. Giá trị <= 0 là tắt.
   chat:
