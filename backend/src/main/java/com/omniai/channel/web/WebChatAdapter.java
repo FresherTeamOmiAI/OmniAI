@@ -30,7 +30,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * hội thoại {@code web:c<customerId>} nên nối lại vẫn cùng hội thoại. Khách vãng lai: channelUserId = WebSocket session id.
  * <p>
  * Cũng là {@link ChannelSender} của kênh WEB (US-35, T-35.2): admin trả lời thay bot thì đẩy frame {@link AgentFrame}
- * tới mọi tab đang mở của hội thoại đó (chỉ trong bộ nhớ của instance giữ kết nối).
+ * tới mọi tab đang mở của hội thoại đó. Tab nằm ở instance khác thì đẩy qua {@link WebPushBus} (Redis pub/sub, T-58.7).
  */
 @Component
 public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapter<WebChatAdapter.Inbound>, ChannelSender {
@@ -73,9 +73,31 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
      */
     private final Map<String, ReentrantLock> sendLocks = new ConcurrentHashMap<>();
 
+    private final WebPushBus bus;
+
+    /** Chỉ 1 instance, không Redis (test đơn vị). */
     public WebChatAdapter(MessageRouter router, JsonMapper jsonMapper) {
+        this(router, jsonMapper, new WebPushBus(null, null));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WebChatAdapter(MessageRouter router, JsonMapper jsonMapper, WebPushBus bus) {
         this.router = router;
         this.jsonMapper = jsonMapper;
+        this.bus = bus;
+        bus.onDeliver(this::deliverLocal);
+    }
+
+    /** Frame từ instance khác (WebPushBus): đẩy tới các tab của hội thoại đang mở ở instance này. */
+    private void deliverLocal(String conversation, String frameJson) {
+        TextMessage message = new TextMessage(frameJson);
+        for (WebSocketSession session : sessions.getOrDefault(conversation, Set.of())) {
+            try {
+                sendIfOpen(session, message);
+            } catch (Exception e) {
+                log.warn("Không gửi được tin từ instance khác tới session {}: {}", session.getId(), e.toString());
+            }
+        }
     }
 
     @Override
@@ -127,7 +149,7 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
                 log.warn("Không gửi được tin nhân viên tới session {}: {}", session.getId(), e.toString());
             }
         }
-        if (sent == 0) {
+        if (sent == 0 && (conversationId == null || !bus.publishRemote(conversationId.toString(), toJson(frame)))) {
             throw new IllegalStateException("Khách không còn mở khung chat");
         }
     }
@@ -135,6 +157,7 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         sessions.computeIfAbsent(conversationOf(session), k -> ConcurrentHashMap.newKeySet()).add(session);
+        bus.online(conversationOf(session));
         log.info("WebSocket chat mở kết nối: session={}, đăng nhập={}", session.getId(),
                 session.getAttributes().containsKey(WebChatAuthInterceptor.CUSTOMER_ID));
     }
@@ -173,9 +196,17 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
         sendIfOpen(session, payload);
     }
 
+    private String toJson(Object payload) {
+        try {
+            return jsonMapper.writeValueAsString(payload);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Không chuyển được frame sang JSON", e);
+        }
+    }
+
     /** Gửi 1 frame dưới khoá của session; false nếu session đã đóng. */
     private boolean sendIfOpen(WebSocketSession session, Object payload) throws Exception {
-        TextMessage message = new TextMessage(jsonMapper.writeValueAsString(payload));
+        TextMessage message = payload instanceof TextMessage m ? m : new TextMessage(jsonMapper.writeValueAsString(payload));
         ReentrantLock lock = sendLocks.computeIfAbsent(session.getId(), id -> new ReentrantLock());
         lock.lock();
         try {
@@ -198,7 +229,11 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         sessions.computeIfPresent(conversationOf(session), (k, set) -> {
             set.remove(session);
-            return set.isEmpty() ? null : set;
+            if (set.isEmpty()) {
+                bus.offline(k);
+                return null;
+            }
+            return set;
         });
         sendLocks.remove(session.getId());
         log.info("WebSocket chat đóng kết nối: session={}, status={}", session.getId(), status);
