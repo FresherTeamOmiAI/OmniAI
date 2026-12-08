@@ -154,3 +154,28 @@ def test_suggestions_drop_contraindicated_products_for_stored_profile(catalog, m
         assert contraindication(row.ingredients, pregnant=True, allergies=("hương liệu",)) is None, row.sku
     banned = [row.name for row in ROWS if contraindication(row.ingredients, pregnant=True, allergies=("hương liệu",))]
     assert not any(name in seen["prompt"] for name in banned)
+
+
+# --- T-58.14: dẫn xuất được tính, chất cùng họ tên nhưng khác tác dụng thì không, đủ 26 chất hương liệu EU cũ ---
+@pytest.mark.parametrize("inci, groups", [
+    ("Aqua, Hydroxypinacolone Retinoate, Glycerin", {"retinoid"}),
+    ("Aqua, Retinyl Propionate", {"retinoid"}),
+    ("Aqua, Capryloyl Salicylic Acid", {"bha"}),
+    ("Aqua, Betaine Salicylate", {"bha"}),
+    ("Aqua, Ethylhexyl Salicylate, Benzyl Salicylate", set()),  # lọc UV, hương liệu
+    ("Aqua, Sodium Ascorbyl Phosphate, Ascorbyl Glucoside", set()),  # dẫn xuất vitamin C (decisions #102)
+    ("Aqua, Gluconolactone, Bakuchiol", set()),
+])
+def test_derivative_groups(inci, groups):
+    assert groups_in_inci(inci) == groups
+
+
+def test_retinoid_ester_is_avoided_when_pregnant():
+    assert contraindication("Aqua, Retinyl Propionate", pregnant=True) is not None
+    assert contraindication("Aqua, Sodium Ascorbyl Phosphate", pregnant=True) is None
+
+
+@pytest.mark.parametrize("name", ["Evernia Prunastri Extract", "Evernia Furfuracea Extract", "Methyl 2-Octynoate",
+                                  "Hydroxyisohexyl 3-Cyclohexene Carboxaldehyde"])
+def test_full_eu_26_fragrance_allergens(name):
+    assert allergen_hit(f"Aqua, Glycerin, {name}", "hương liệu") is not None

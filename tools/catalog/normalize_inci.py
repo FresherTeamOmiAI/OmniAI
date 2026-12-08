@@ -69,11 +69,13 @@ UPPER = {
 # Viết hoa chỉ khi đứng trước "-" (TEA-Lauryl Sulfate), còn lại là từ thường (Tea Tree).
 UPPER_BEFORE_HYPHEN = {"tea", "dea", "mea"}
 
-# Nhóm hoạt chất của ai-brain (app/rules/ingredients.py) + azelaic (V15). KHÔNG thêm dẫn xuất ở đây (decisions #54).
+# Nhóm hoạt chất: đúng bằng INCI_GROUPS của ai-brain (app/rules/ingredients.py) và ActiveGroups.java (V15 + V24 + V43,
+# T-58.14, decisions #102). test_active_groups.py giữ các bản khớp nhau. Dẫn xuất vitamin C, lọc UV salicylate, PHA KHÔNG gắn.
 ACTIVE_GROUPS = {
-    "retinoid": ["retinol", "retinal", "retinaldehyde", "tretinoin", "adapalene", "retinyl palmitate"],
+    "retinoid": ["retinol", "retinal", "retinaldehyde", "tretinoin", "adapalene", "retinyl palmitate",
+                 "retinyl propionate", "retinyl linoleate", "retinyl acetate", "hydroxypinacolone retinoate"],
     "aha": ["glycolic acid", "lactic acid", "mandelic acid"],
-    "bha": ["salicylic acid"],
+    "bha": ["salicylic acid", "capryloyl salicylic acid", "betaine salicylate"],
     "bpo": ["benzoyl peroxide"],
     "vitamin_c": ["ascorbic acid"],
     "azelaic": ["azelaic acid"],

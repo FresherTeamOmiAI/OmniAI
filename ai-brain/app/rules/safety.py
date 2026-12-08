@@ -24,7 +24,10 @@ _DRYING_ALCOHOL = {"alcohol", "alcohol denat.", "alcohol denat", "denatured alco
 _FRAGRANCE = {"parfum", "fragrance", "aroma", "limonene", "linalool", "citronellol", "geraniol", "citral", "eugenol",
               "isoeugenol", "coumarin", "hexyl cinnamal", "benzyl salicylate", "benzyl benzoate", "benzyl cinnamate",
               "benzyl alcohol", "cinnamyl alcohol", "cinnamal", "hydroxycitronellal", "alpha-isomethyl ionone",
-              "farnesol", "amyl cinnamal", "amylcinnamyl alcohol", "anise alcohol", "butylphenyl methylpropional"}
+              "farnesol", "amyl cinnamal", "amylcinnamyl alcohol", "anise alcohol", "butylphenyl methylpropional",
+              # Đủ 26 chất của danh sách EU cũ (T-58.14); danh sách mở rộng của EU 2023/1545 chờ dược sĩ review.
+              "evernia prunastri extract", "evernia furfuracea extract", "methyl 2-octynoate",
+              "hydroxyisohexyl 3-cyclohexene carboxaldehyde"}
 
 
 def _is_paraben(name: str) -> bool:

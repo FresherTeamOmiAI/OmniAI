@@ -22,20 +22,12 @@ import csv
 import sys
 from pathlib import Path
 
+from normalize_inci import ACTIVE_GROUPS  # nhóm cho ingredient.active_group, khớp ai-brain (T-58.14)
 from validate_catalog import DEFAULT_CSV, ROOT, SOURCE_COLUMNS, validate
 
 MIGRATION_DIR = ROOT / "backend" / "src" / "main" / "resources" / "db" / "migration"
 # Cột giá của CSV -> mã kênh trong bảng sales_channel (V13).
 PRICE_COLUMNS = {"price_web": "WEB", "price_shopee": "SHOPEE", "price_tiktok": "TIKTOK"}
-# Nhóm hoạt chất cho ingredient.active_group, khớp V15 và ai-brain/app/rules/ingredients.py.
-ACTIVE_GROUPS = {
-    "retinoid": ("retinol", "retinal", "retinaldehyde", "tretinoin", "adapalene", "retinyl palmitate"),
-    "aha": ("glycolic acid", "lactic acid", "mandelic acid"),
-    "bha": ("salicylic acid",),
-    "bpo": ("benzoyl peroxide",),
-    "vitamin_c": ("ascorbic acid",),
-    "azelaic": ("azelaic acid",),
-}
 
 
 def q(raw: str | None) -> str:
