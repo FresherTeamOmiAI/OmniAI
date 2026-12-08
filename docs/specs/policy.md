@@ -1,6 +1,6 @@
 # Policy: luật kênh
 
-> Cập nhật: 2026-12-05 · W3: luật có nguồn, `scope: content`, `violations()`/`contentViolations()`, viết lại thay vì chặn (T-20.1, T-20.2, T-28.1, T-54.4, decisions #89); 2026-12-05 · T-24.5 bộ lọc phạm vi nhiều tầng (greeting, refuse + unless + bỏ dấu, allow_fast, embedding), decisions #88; 2026-11-11 · commit 5bd0986 · Owner: HungDQ
+> Cập nhật: 2026-12-08 · T-58.2 `no-medical-claim` kết thúc bằng `(?!\w)` ("khỏi 100% không" từng lọt); 2026-12-05 · W3: luật có nguồn, `scope: content`, `violations()`/`contentViolations()`, viết lại thay vì chặn (T-20.1, T-20.2, T-28.1, T-54.4, decisions #89); 2026-12-05 · T-24.5 bộ lọc phạm vi nhiều tầng (greeting, refuse + unless + bỏ dấu, allow_fast, embedding), decisions #88; 2026-11-11 · commit 5bd0986 · Owner: HungDQ
 > Nguồn: `shared/policies/*.yaml`, `shared/policies/tests/cases.yaml`, `backend/.../policy/*`, `bench/bench/policy_check.py`
 
 Cùng một bộ YAML được dùng ở **5 nơi**: backend Java (`PolicyEngine`: lọc câu chat, kiểm nội dung trước khi đẩy sàn), bench Python (`policy_check.py`, `content_check.py`), prompt sàn của ai-brain (`rules/channel_prompt.py` đọc mô tả luật và từ của `no-other-channel`), 2 simulator sàn tự duyệt sản phẩm (`ProductAuditor`, `ItemReviewer`). Đổi định dạng YAML thì phải sửa đủ các nơi.
@@ -39,7 +39,7 @@ fallback_message: "..."  # câu thay thế khi block
 
 | File | owned | max_length | Luật |
 |---|---|---|---|
-| `common.yaml` (`*`) | | | `no-medical-claim` (replace thành "hỗ trợ cải thiện": điều trị, chữa, đặc trị, trị dứt điểm, khỏi 100%, trị mụn/nám/thâm...; không bắt "sửa chữa"), `no-absolute-claim` (`scope: content`, block: tốt nhất, số 1, duy nhất, 100% thiên nhiên) |
+| `common.yaml` (`*`) | | | `no-medical-claim` (replace thành "hỗ trợ cải thiện": điều trị, chữa, đặc trị, trị dứt điểm, khỏi 100%, trị mụn/nám/thâm...; không bắt "sửa chữa"; cuối mẫu là `(?!\w)` chứ không phải `\b`, vì `\b` sau "%" chỉ khớp khi ký tự kế tiếp là chữ nên "khỏi 100% không" từng lọt luật, T-58.2, 3 ca mới trong `cases.yaml`), `no-absolute-claim` (`scope: content`, block: tốt nhất, số 1, duy nhất, 100% thiên nhiên) |
 | `web.yaml` | true | 2000 | `no-email` (redact), `no-phone` (redact): bot không bao giờ cần in email/SĐT |
 | `shopee.yaml` | false | 1000 | `no-external-link` (redact, cả tên miền trần), `no-phone` (redact, không ăn vào dãy số dài), `no-other-channel` (block: TikTok, Lazada, Zalo, Facebook, fanpage, Instagram, website, "bên web"...), `no-contact-handle` (block: za.lo, zép lào, fb, ig), `no-off-platform-payment` (block: chuyển khoản, stk, momo, đặt cọc...) |
 | `tiktok.yaml` | false | 1000 | như Shopee (danh sách kênh khác có Shopee, ShopeePay) |

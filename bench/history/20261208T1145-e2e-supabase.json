@@ -1,0 +1,94 @@
+{
+  "started": "2026-12-08T11:38:25",
+  "base_url": "http://localhost:8080",
+  "steps": [
+    {
+      "id": "1",
+      "name": "Web: OTP, hồ sơ da, tư vấn",
+      "passed": true,
+      "detail": "có thẻ sản phẩm: có, nhắc hỏi bác sĩ: có, không gợi ý retinoid: có",
+      "reply": "Lưu ý: Khi mang thai hoặc cho con bú, bạn nên hỏi ý kiến bác sĩ trước khi dùng sản phẩm mới.\nGợi ý trong shop:\n1. La Roche-Posay — La Roche-Posay Effaclar Serum — 999.000đ\n2. Neutrogena — Neutrogena Stubborn Texture Niacinamide Serum — 379.000đ\n3. Garnier — Garnier Bright Complete Vitamin C Booster Serum — 229.000đ\nCác serum này rất phù hợp cho da dầu mụn nhờ khả năng hỗ trợ làm sạch thoáng lỗ chân lông, kiềm dầu và cải thiện bề mặt da hiệu quả. Chị nên làm sạch da kỹ trước khi thoa serum và theo dõi phản ứng của da trong quá trình sử dụng. Do chị đang trong thời gian mang thai hoặc cho con bú, chị nên tham khảo ý kiến bác sĩ trước khi dùng các sản phẩm này nhé.",
+      "seconds": 26.6
+    },
+    {
+      "id": "2",
+      "name": "Shopee: mã OMNI, hỏi web/zalo",
+      "passed": true,
+      "detail": "liên kết Shopee xong; không nhắc web / zalo / link / SĐT",
+      "reply": "Lưu ý: Khi mang thai hoặc cho con bú, bạn nên hỏi ý kiến bác sĩ trước khi dùng sản phẩm mới.\nGợi ý trong shop:\n1. COSRX — COSRX Low pH Good Morning Gel Cleanser — 269.000đ\n2. Nivea — NIVEA Derma Skin Clear Reinigingsgel — 153.000đ\nShop chỉ hỗ trợ tư vấn và bán hàng trực tiếp ngay trong khung chat này của sàn. Shop không hỗ trợ cho số liên hệ hay giao dịch bên ngoài. Giá các sản phẩm được niêm yết cố định và đồng bộ trên hệ thống. Bạn có thể tham khảo một số sữa rửa mặt cho da dầu mụn như Nivea NIVEA Derma Skin Clear Reinigingsgel giá 153.000đ hoặc COSRX Low pH Good Morning Gel Cleanser giá 269.000đ. Do bạn đang trong thai kỳ hoặc cho con bú, bạn nên tham khảo thêm ý kiến bác sĩ trước khi sử dụng nhé.",
+      "seconds": 14.0
+    },
+    {
+      "id": "3",
+      "name": "TikTok: mã đơn, nhớ xuyên kênh",
+      "passed": true,
+      "detail": "liên kết TikTok bằng mã đơn 7001796703466617094; nhắc da dầu / mụn từ hồ sơ web: có; nhắc Shopee: không",
+      "reply": "Lưu ý: Khi mang thai hoặc cho con bú, bạn nên hỏi ý kiến bác sĩ trước khi dùng sản phẩm mới.\nGợi ý trong shop:\n1. Neutrogena — Neutrogena Hydro Boost Water Gel Lotion SPF50 — 339.000đ\n2. Bioderma — Bioderma Photoderm Max Aquafluide SPF50+ — 436.000đ\n3. Nivea — Nivea Derma Skin Clear UV Fluid 50+SPF Akne Karşıtı Yüz Güneş Kremi 40 ml — 195.000đ\nCác kem chống nắng này có kết cấu mỏng nhẹ, hỗ trợ kiềm dầu và chống nắng phổ rộng rất phù hợp cho làn da dầu đang có mụn. Bạn nên bôi một lượng vừa đủ lên toàn bộ khuôn mặt trước khi ra ngoài khoảng 15 đến 20 phút vào mỗi buổi sáng. Quý khách vui lòng tham khảo ý kiến bác sĩ trước khi sử dụng để đảm bảo phù hợp nhất trong thai kỳ.",
+      "seconds": 8.4
+    },
+    {
+      "id": "4",
+      "name": "Cảnh báo retinol + BHA",
+      "passed": true,
+      "detail": "nêu retinol: có, nêu BHA: có, cách tách: có, hỏi bác sĩ: có, không gợi ý retinoid: có",
+      "reply": "Lưu ý: retinol (nhóm retinoid) và BHA không nên dùng cùng một buổi: cùng buổi dễ làm da khô, kích ứng. Cách dùng: BHA dùng buổi sáng (hoặc buổi tối xen kẽ ngày), retinol dùng buổi tối. AHA và BHA (La Roche-Posay Effaclar Serum (bạn đã mua) có AHA, BHA có BHA) không nên dùng cùng một buổi: hai loại tẩy da chết hoá học cùng buổi dễ làm da bị tẩy quá mức. Cách dùng: BHA dùng buổi sáng, AHA dùng buổi tối, hoặc dùng mỗi loại vào buổi tối của những ngày khác nhau. retinol (nhóm retinoid) và AHA (retinol (nhóm retinoid) có retinol (nhóm retinoid), La Roche-Posay Effaclar Serum (bạn đã mua) có AHA) không nên dùng cùng một buổi: cùng buổi dễ gây kích ứng: da khô, bong tróc, châm chích. Cách dùng: dùng AHA và retinol vào buổi tối của những ngày khác nhau (xen kẽ ngày), buổi sáng chỉ dưỡng ẩm và chống nắng. Nhóm retinoid thường được khuyên tránh khi mang thai/cho con bú, bạn nên hỏi ý kiến bác sĩ.\nGợi ý trong shop:\n1. L'Oréal Paris — L'Oréal Paris Revitalift 12% Pure Vitamin C Serum — 429.000đ\n2. La Roche-Posay — La Roche-Posay Effaclar Serum — 999.000đ\n3. Anua — Anua Azelaic Acid 10 + Hyaluron Redness Soothing Serum — 459.000đ\nViệc kết hợp retinol và BHA trong cùng một buổi dễ khiến làn da bị quá tải, dẫn đến tình trạng khô căng, bong tróc hoặc kích ứng. Để da thích nghi tốt nhất, chị nên chia ra dùng BHA vào buổi sáng và retinol vào buổi tối, hoặc dùng xen kẽ vào các ngày khác nhau. Nếu chị đang trong thời gian mang thai hoặc cho con bú, chị nên hỏi ý kiến bác sĩ trước khi sử dụng retinol nhé.",
+      "seconds": 14.3
+    },
+    {
+      "id": "D1",
+      "name": "API simulator cần admin",
+      "passed": true,
+      "detail": "POST /api/simulator/shopee/messages không có tài khoản admin -> 401",
+      "reply": "",
+      "seconds": 0.0
+    },
+    {
+      "id": "D2",
+      "name": "Giới hạn tốc độ Shopee",
+      "passed": true,
+      "detail": "15 tin/phút -> 13 câu trả lời, 1 câu 'nhắn chậm lại' (cần 13 và 1)",
+      "reply": "",
+      "seconds": 23.5
+    },
+    {
+      "id": "D3",
+      "name": "Lọc câu lạc đề",
+      "passed": true,
+      "detail": "hạt giống bị từ chối: có; nước hoa hồng được tư vấn: có",
+      "reply": "[hạt giống] Dạ, mình chỉ tư vấn mỹ phẩm trong shop thôi ạ. Bạn hỏi về loại da, sản phẩm, cách dùng, giá hoặc còn | [nước hoa hồng] Lưu ý: Khi mang thai hoặc cho con bú, bạn nên hỏi ý kiến bác sĩ trước khi dùng sản phẩm mới.\nGợi ý trong shop:\n1. Garnier — Tonique douceur super confort Extrai",
+      "seconds": 11.8
+    },
+    {
+      "id": "D4",
+      "name": "Lịch sử đơn mọi kênh",
+      "passed": true,
+      "detail": "đơn TikTok 7001796703466617094: có; đơn web 2: có",
+      "reply": "Các đơn gần đây của bạn (kênh đã liên kết: Shopee, TikTok Shop, web):\n1. 08/12/2026 · web: CeraVe Foaming Cleanser x1\n2. 08/12/2026 · TikTok Shop: La Roche-Posay Effaclar Serum x1",
+      "seconds": 8.9
+    },
+    {
+      "id": "D5",
+      "name": "Chặn 'tốt nhất' trước khi đẩy sàn",
+      "passed": true,
+      "detail": "SKU CERA-SUN-02: thêm 'Kem chống nắng tốt nhất.' -> FAILED no-absolute-claim ở ['SHOPEE/PRODUCT', 'TIKTOK/PRODUCT']; đã trả mô tả cũ",
+      "reply": "",
+      "seconds": 14.5
+    },
+    {
+      "id": "D6",
+      "name": "Frame WebSocket không lộ rawText",
+      "passed": true,
+      "detail": "5 frame WebSocket, khoá: ['blocked', 'channel', 'finalText', 'handoff', 'messageId', 'products']; socket mở bằng ?ticket= (JWT không nằm trên URL)",
+      "reply": "",
+      "seconds": 0.0
+    },
+    {
+      "id": "7",
+      "name": "Tải và xoá dữ liệu",
+      "passed": true,
+      "detail": "hồ sơ da: có, đơn: có, liên kết Shopee + TikTok: có; xoá: {'conversations': 3, 'ordersAnonymized': 2, 'identities': 3}; token cũ -> 401; đăng nhập lại: trống",
+      "reply": "",
+      "seconds": 11.6
+    }
+  ]
+}

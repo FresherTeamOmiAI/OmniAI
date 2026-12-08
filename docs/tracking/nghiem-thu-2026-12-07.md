@@ -37,3 +37,8 @@
 | US-32 Metric bộ nhớ & xung đột | Đã đủ: 18 ca nhiều lượt, đổi kênh (có WEB → SHOPEE); báo cáo có memory recall 12/12, conflict recall 6/6 (`bench/history/20261207T1537-memory-W6.json`, `bench/tests/test_memory.py`). Chờ #376 merge | Đóng khi #376 vào `dev` |
 | US-39 Nhắc mua lại & hạn dùng | Đã đủ: 10 ca mẫu ước tính đúng (`UsageEstimatorTest`); chỉ khách bật consent `REMINDER` mới có nhắc, chỉ hiện trên web, không gửi ra kênh sàn (`ReminderIT` 8 ca, `ReminderPage.test.tsx`). Chờ #376 merge | Đóng khi #376 vào `dev` |
 | US-40 Metric danh tính | Đã đủ: bảng + biểu đồ P/R/F1 theo ngưỡng 0,50–0,95 (`docs/testcases/US-40.md`), T-40.2 đã đóng. Chờ #376 merge | Đóng khi #376 vào `dev` |
+
+## C. Bổ sung 08/12/2026
+- Các US ở mục B "chờ PR vào `dev`" chưa đóng được vì #375, #376 là PR xếp chồng và đã merge vào **nhánh feature** (nhánh của #374 không bị xoá nên GitHub không tự đổi base sang `dev`), không phải `dev`. PR #377 đưa đúng nhánh trên cùng vào `dev`, có `Closes` cho cả 26 issue còn mở (10 US + 16 task). Repo đã bật tự xoá nhánh sau khi merge để không lặp lại.
+- Kiểm lại trên Supabase (DB chính từ 08/12, decisions #97): `bench.e2e` 11/11, bench đủ dataset 144/144, 0 lọt. Bằng chứng ở mục B vẫn đúng.
+- PO mở US-58 "Hoàn thiện trước bảo vệ" (#378, 17 task) cho các lỗi và nợ kỹ thuật còn ghi nhận; mục 9 "Hướng phát triển" của báo cáo cuối giữ là hướng phát triển (PO chốt 08/12).
