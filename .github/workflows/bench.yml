@@ -1,0 +1,125 @@
+# Bench chất lượng với LLM thật (T-58.3, US-12). Chạy tay: Actions > Bench (LLM thật) > Run workflow, chọn dataset.
+# Dựng đủ hệ thống trên runner: Postgres + pgvector, Redis, backend, ai-brain (Gemini), 2 simulator, rồi chạy bench.run.
+# Cần secret LLM_API_KEY (Settings > Secrets and variables > Actions). Tốn quota Gemini nên KHÔNG chạy tự động.
+# Kết quả: artifact bench-report (báo cáo .md/.json + log các dịch vụ). Ca TikTok cần shop đã ủy quyền: job tự ủy quyền.
+name: Bench (LLM thật)
+
+on:
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: "Dataset (cách nhau bởi dấu cách), vd. datasets/sample.jsonl hoặc datasets (cả bộ)"
+        required: true
+        default: "datasets/sample.jsonl"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: omniai
+          POSTGRES_USER: omniai
+          POSTGRES_PASSWORD: omniai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U omniai -d omniai" --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      LLM_PROVIDER: gemini
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_THINKING_LEVEL: minimal
+      INTERNAL_API_TOKEN: bench-ci-internal-token
+      OTP_SENDER: log
+      DB_URL: jdbc:postgresql://localhost:5432/omniai
+      DB_USERNAME: omniai
+      DB_PASSWORD: omniai
+      CHATBOT_DB_PASSWORD: chatbot_reader
+      CHATBOT_DB_URL: postgresql://chatbot_reader:chatbot_reader@localhost:5432/omniai
+      SHOPEE_DB_URL: jdbc:postgresql://localhost:5432/shopee
+      SHOPEE_DB_USERNAME: omniai
+      SHOPEE_DB_PASSWORD: omniai
+      BACKEND_URL: http://localhost:8080
+      BRAIN_URL: http://localhost:8000
+      RATING_ENABLED: "false"
+      SYNC_ENABLED: "false"
+      REMINDER_ENABLED: "false"
+      OMNIAI_DOTENV: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm có secret
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then echo "::error::Thiếu secret LLM_API_KEY"; exit 1; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            ai-brain/requirements.txt
+            bench/requirements.txt
+      - name: DB riêng của simulator Shopee
+        run: PGPASSWORD=omniai psql -h localhost -U omniai -d omniai -c "CREATE DATABASE shopee"
+      - name: Build backend + 2 simulator
+        run: |
+          ./mvnw -B -ntp -q -DskipTests -f backend/pom.xml package
+          ./mvnw -B -ntp -q -DskipTests -f simulators/tiktok-shop/pom.xml package
+          ./mvnw -B -ntp -q -DskipTests -f simulators/shopee/pom.xml package
+      - name: Cài thư viện Python
+        run: pip install -r ai-brain/requirements.txt -r bench/requirements.txt
+      - name: Khởi động hệ thống
+        run: |
+          mkdir -p logs
+          (cd backend && nohup java -jar target/omniai-backend-0.0.1-SNAPSHOT.jar > ../logs/backend.log 2>&1 &)
+          (cd simulators/tiktok-shop && nohup java -jar target/tiktok-shop-simulator-0.0.1-SNAPSHOT.jar > ../../logs/tiktok.log 2>&1 &)
+          (cd simulators/shopee && nohup java -jar target/shopee-simulator-0.0.1-SNAPSHOT.jar > ../../logs/shopee.log 2>&1 &)
+          for i in $(seq 1 90); do curl -sf http://localhost:8080/actuator/health >/dev/null && break; sleep 2; done
+          curl -sf http://localhost:8080/actuator/health
+          (cd ai-brain && nohup python -m uvicorn app.main:app --port 8000 > ../logs/brain.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 2; done
+          curl -sf http://localhost:8000/health
+          for port in 8090 8091; do
+            for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:$port/ui && break; sleep 2; done
+          done
+      - name: Ủy quyền shop TikTok + dữ liệu mẫu
+        working-directory: bench
+        run: |
+          url=$(curl -sf -u admin:admin http://localhost:8080/api/admin/channels/tiktok/authorize | python -c "import sys,json;print(json.load(sys.stdin)['authorizeUrl'])")
+          curl -sf -L -o /dev/null "${url/\/oauth\/authorize\?//oauth/authorize/approve?}"
+          python -m bench.seed_sale --base-url http://localhost:8080
+          python -m bench.seed_stock
+      - name: Chạy bench
+        working-directory: bench
+        env:
+          DATASETS: ${{ inputs.datasets }}  # qua biến môi trường, không chèn thẳng vào lệnh
+        run: python -m bench.run --dataset $DATASETS
+      - name: Trả tồn kho
+        if: always()
+        working-directory: bench
+        run: python -m bench.seed_stock --restore || true
+      - name: Lưu báo cáo + log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report
+          path: |
+            bench/reports/
+            logs/
+          retention-days: 14

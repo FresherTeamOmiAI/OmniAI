@@ -186,6 +186,41 @@ US_POS: dict[str, tuple[str, int]] = {}   # US id -> (sheet, row)
 SPRINT_RANGE: dict[int, tuple[int, int]] = {}  # sprint -> (first row, last row) của khối backlog
 
 
+# T-58.3: trạng thái thật lấy từ GitHub (issue [US-xx] / [T-xx.n]) thay cho "Todo" cố định. Rỗng = như cũ.
+STATUSES: dict[str, tuple[str, int]] = {}
+GITHUB_REPO = "FresherTeamOmiAI/OmniAI"
+
+
+def load_github_status(repo: str = GITHUB_REPO) -> dict[str, tuple[str, int]]:
+    """{"US-12": ("Done", 41), "T-12.1": ("Canceled", 52), ...} từ `gh issue list` (cần gh đã đăng nhập)."""
+    import json
+    import subprocess
+
+    out = subprocess.run(["gh", "issue", "list", "--repo", repo, "--state", "all", "--limit", "2000",
+                          "--json", "number,title,state,stateReason"], capture_output=True, check=True)
+    result = {}
+    for issue in json.loads(out.stdout.decode("utf-8")):
+        title = issue["title"]
+        if not title.startswith("[") or "]" not in title:
+            continue
+        key = title[1:title.index("]")]
+        if issue["state"] == "OPEN":
+            status = "Todo"
+        elif (issue.get("stateReason") or "").upper() == "NOT_PLANNED":
+            status = "Canceled"
+        else:
+            status = "Done"
+        result[key] = (status, issue["number"])
+    return result
+
+
+def task_status(task_id: str, task: dict) -> tuple[str, int | None]:
+    status, number = STATUSES.get(task_id, ("Todo", None))
+    if "(hủy" in task["title"] or "(huỷ" in task["title"]:
+        status = "Canceled"
+    return status, number
+
+
 def build_sprint(wb, n: int, stories: list[dict]):
     name = sprint_sheet_name(n)
     ws = wb.create_sheet(name)
@@ -225,16 +260,22 @@ def build_sprint(wb, n: int, stories: list[dict]):
             f"IF(COUNTIF({K},\"Todo\")+COUNTIF({K},\"Canceled\")=COUNTA({K}),\"Todo\",\"In-progress\"))))"))
         ws.cell(row=us_row, column=13, value=start).number_format = DATE_FMT
         ws.cell(row=us_row, column=14, value=end).number_format = DATE_FMT
-        ws.cell(row=us_row, column=17, value="Chưa review")
+        us_status, us_number = STATUSES.get(story["id"], ("Todo", None))
+        ws.cell(row=us_row, column=17, value="Accepted" if us_status == "Done" else "Chưa review")
+        if us_number:
+            ws.cell(row=us_row, column=16, value=f"GitHub #{us_number}")
         box(ws, us_row, len(SPRINT_COLS), STORY_FILL, bold=True)
         ws.cell(row=us_row, column=12).number_format = "0%"
         ws.row_dimensions[us_row].height = 15 * max(3, story["ac"].count("\n") + 2)
 
         for i, task in enumerate(story["tasks"], start=1):
             r = us_row + i
-            values = [f"T-{story['id'][3:]}.{i}", "Task", "   " + task["title"], task["test"], task["type"],
-                      story["module"], story["channel"], task["assignee"], task["est"], None, "Todo", None,
-                      start, end, "Chưa test"]
+            task_id = f"T-{story['id'][3:]}.{i}"
+            status, number = task_status(task_id, task)
+            values = [task_id, "Task", "   " + task["title"], task["test"], task["type"],
+                      story["module"], story["channel"], task["assignee"], task["est"], None, status, None,
+                      start, end, "Pass" if status == "Done" else "Chưa test",
+                      f"GitHub #{number}" if number else None]
             for col, v in enumerate(values, start=1):
                 ws.cell(row=r, column=col, value=v)
             ws.cell(row=r, column=12, value=f"=IF(K{r}=\"Done\",1,0)").number_format = "0%"
@@ -653,12 +694,55 @@ def print_load():
         print(f"S{n:<5} | " + " | ".join(f"{load[(n, m)]:>7.1f}" for m in MEMBER_NAMES))
 
 
+def keep_manual(wb, old_path: Path) -> int:
+    """Chép phần team nhập tay ở file cũ sang file mới (T-58.3): sinh lại không mất dữ liệu.
+
+    Issues & Risks, Q&A: khớp theo cột B (nội dung); Bug Log: theo ID; Report progress: theo (ngày, sprint). Ô cũ khác rỗng
+    thì chép đè; dòng cũ không khớp dòng nào (team tự thêm) thì nối vào cuối. Trả số ô đã chép.
+    """
+    from openpyxl import load_workbook
+
+    old = load_workbook(old_path)
+    copied = 0
+    keys = {"Issues & Risks": (2,), "Q&A": (2,), "Bug Log": (1,), "Report progress": (1, 2)}
+    for name, key_cols in keys.items():
+        if name not in old.sheetnames or name not in wb.sheetnames:
+            continue
+        src, dst = old[name], wb[name]
+
+        def key_of(ws, r):
+            return tuple(ws.cell(row=r, column=c).value for c in key_cols)
+
+        dst_rows = {key_of(dst, r): r for r in range(2, dst.max_row + 1) if key_of(dst, r)[0] not in (None, "")}
+        next_free = dst.max_row + 1
+        for r in range(2, src.max_row + 1):
+            key = key_of(src, r)
+            if key[0] in (None, ""):
+                continue
+            target = dst_rows.get(key)
+            if target is None:
+                target, next_free = next_free, next_free + 1
+            for c in range(1, src.max_column + 1):
+                value = src.cell(row=r, column=c).value
+                if value not in (None, "") and dst.cell(row=target, column=c).value != value:
+                    dst.cell(row=target, column=c, value=value)
+                    copied += 1
+    return copied
+
+
 def main() -> int:
     # Console Windows (cp1252) không in được tiếng Việt, print cảnh báo sẽ ném UnicodeEncodeError.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument("--github-status", action="store_true",
+                        help="lấy trạng thái task / US từ issue GitHub (cần gh đã đăng nhập), T-58.3")
+    parser.add_argument("--keep-from", metavar="XLSX",
+                        help="file Excel cũ: chép phần nhập tay (Issues, Q&A, Bug Log, Report progress) sang file mới")
     args = parser.parse_args()
+    if args.github_status:
+        STATUSES.update(load_github_status())
+        print(f"Trạng thái từ GitHub: {len(STATUSES)} issue")
 
     warnings = check_plan()
     print_load()
@@ -687,6 +771,9 @@ def main() -> int:
     order += ["Report progress", "Bug Log", "Issues & Risks", "Q&A", "_lists"]
     wb._sheets = [wb[name] for name in order]
     wb.active = 1
+
+    if args.keep_from:
+        print(f"Giữ phần nhập tay từ {args.keep_from}: {keep_manual(wb, Path(args.keep_from))} ô")
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
