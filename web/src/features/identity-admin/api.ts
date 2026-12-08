@@ -1,5 +1,6 @@
 import { requestJson, type RequestOptions } from '../../shared/lib/http'
 import type { Page } from '../../shared/types'
+import { adminHeaders } from '../product-admin/auth'
 
 // Admin duyệt gộp / tách danh tính (US-38, T-38.1): khớp com.omniai.identity.admin.AdminIdentityController,
 // api-contracts.md mục "Admin danh tính". Admin không gắn liên kết thay khách (decisions #90).
@@ -98,7 +99,7 @@ export interface AuditRow {
 }
 
 function call<T>(token: string, path: string, options: RequestOptions = {}): Promise<T> {
-  return requestJson(path, { ...options, headers: { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' } })
+  return requestJson(path, { ...options, headers: adminHeaders(token) })
 }
 
 export function listSuggestions(token: string, view: SuggestionView, channel: '' | MarketChannel, page: number): Promise<Page<SuggestionRow>> {

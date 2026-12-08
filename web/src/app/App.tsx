@@ -10,6 +10,7 @@ import { PromotionAdminPage } from '../features/promotion-admin'
 import { OrderAdminPage } from '../features/order-admin'
 import { ProductDetailPage, StorePage } from '../features/store'
 import { ShopLayout } from './ShopLayout'
+import { StaffAdminPage } from '../features/staff-admin'
 
 function NotFoundPage() {
   return (
@@ -42,6 +43,7 @@ export default function App() {
           <Route path="admin/identities" element={<IdentityAdminPage />} />
           <Route path="admin/metrics" element={<MetricsAdminPage />} />
           <Route path="admin/policy" element={<PolicyPlaygroundPage />} />
+          <Route path="admin/staff" element={<StaffAdminPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

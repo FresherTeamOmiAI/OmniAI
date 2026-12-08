@@ -50,8 +50,12 @@ public class IdentityConfig {
     JwtDecoder jwtDecoder(SecretKey jwtKey, TokenRevocations revocations) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtKey).macAlgorithm(MacAlgorithm.HS256).build();
         // T-58.5: token đã thu hồi (đăng xuất, xoá tài khoản) bị từ chối như token hết hạn.
+        // JWT nhân viên (typ=staff, T-58.6) cùng khoá nhưng không phải phiên khách.
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(TokenService.ISSUER), revocations));
+                JwtValidators.createDefaultWithIssuer(TokenService.ISSUER), revocations,
+                jwt -> jwt.getClaimAsString("typ") == null ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()
+                        : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+                                new org.springframework.security.oauth2.core.OAuth2Error("invalid_token", "Không phải phiên khách", null))));
         return decoder;
     }
 

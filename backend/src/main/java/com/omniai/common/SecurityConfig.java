@@ -1,6 +1,10 @@
 package com.omniai.common;
 
 import com.omniai.identity.SessionCookies;
+import com.omniai.staff.StaffAccountRepository;
+import com.omniai.staff.StaffService;
+import com.omniai.staff.StaffSessionFilter;
+import com.omniai.staff.StaffSessions;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -24,7 +29,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
@@ -50,8 +55,8 @@ import java.util.Set;
  *   <li>{@code /api/me/**}, {@code /api/orders/**}: người mua, JWT cấp sau khi đăng nhập OTP (US-13, decisions #39) đi
  *   bằng cookie HttpOnly {@code omniai_session} (web, T-58.5, kèm CSRF cookie → header) hoặc {@code Authorization: Bearer}
  *   (bench, Postman, không cần CSRF). Đặt thử cần đăng nhập, đơn gắn khách (SRS G-04, decisions #40).</li>
- *   <li>Còn lại: khóa /api/admin/** và /api/conversations/** bằng HTTP Basic với 1 tài khoản admin từ biến môi trường
- *   (SRS Q-01, admin giữ Basic, không thuộc US-13). API simulator {@code /api/simulator/**} cũng cần ADMIN (T-24.3,
+ *   <li>Còn lại: khóa /api/admin/** (ADMIN) và /api/conversations/** (ADMIN, AGENT) bằng tài khoản nhân viên trong DB
+ *   (V44, T-58.6): màn admin đi bằng cookie HttpOnly {@code omniai_staff}, client API đi bằng HTTP Basic. API simulator {@code /api/simulator/**} cũng cần ADMIN (T-24.3,
  *   decisions #85: trước đây ai cũng đóng vai được người mua sàn). Mọi đường khác (store /api/products, /api/auth,
  *   /ws/chat, actuator, webhook kênh có kiểm chữ ký) vẫn mở.</li>
  * </ul>
@@ -162,18 +167,33 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, StaffSessions staffSessions, StaffService staff) throws Exception {
+        // T-58.6 (decisions #105): màn admin đăng nhập bằng cookie HttpOnly omniai_staff (JWT nhân viên); bench / Postman
+        // vẫn dùng Basic. CSRF chỉ khi request ghi đi bằng cookie (đăng nhập POST /api/admin/session thì chưa có phiên).
+        RequestMatcher staffCookieWrite = request -> !SAFE_METHODS.contains(request.getMethod())
+                && request.getHeader(HttpHeaders.AUTHORIZATION) == null && StaffSessions.hasCookie(request)
+                && !("POST".equals(request.getMethod()) && "/api/admin/session".equals(request.getRequestURI()));
         http
-                // API REST stateless xác thực bằng header Authorization, không dùng cookie nên không cần CSRF.
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        .requireCsrfProtectionMatcher(staffCookieWrite))
+                .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+                .addFilterBefore(new StaffSessionFilter(staffSessions, staff), BasicAuthenticationFilter.class)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, "/api/admin/session").permitAll()
+                        .requestMatchers("/api/admin/session").hasAnyRole("ADMIN", "AGENT")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        // Hội thoại là dữ liệu cá nhân của khách (US-11, decisions #31).
-                        .requestMatchers("/api/conversations", "/api/conversations/**").hasRole("ADMIN")
+                        // Hội thoại là dữ liệu cá nhân của khách (US-11, decisions #31). AGENT chỉ vào được đây (T-58.6).
+                        .requestMatchers("/api/conversations", "/api/conversations/**").hasAnyRole("ADMIN", "AGENT")
                         // Simulator nhận userId tuỳ ý nên chỉ admin/bench được gọi (T-24.3, decisions #85).
                         .requestMatchers("/api/simulator/**").hasRole("ADMIN")
                         .anyRequest().permitAll())
+                .exceptionHandling(e -> e.accessDeniedHandler((request, response, denied) -> {
+                    response.setStatus(HttpStatus.FORBIDDEN.value());
+                    response.setContentType("application/problem+json;charset=UTF-8");
+                    response.getWriter().write("{\"status\":403,\"title\":\"Forbidden\",\"detail\":\"Tài khoản của bạn không có quyền vào mục này\"}");
+                }))
                 .httpBasic(Customizer.withDefaults())
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable);
@@ -191,21 +211,18 @@ public class SecurityConfig {
                 InMemorySecretEncoder.ID, new InMemorySecretEncoder()));
     }
 
+    /**
+     * Basic (bench, Postman) đọc tài khoản nhân viên trong DB (T-58.6). Màn admin không gửi Basic nữa mà dùng cookie phiên,
+     * nên chi phí bcrypt (~90 ms) chỉ còn ở client API. Tài khoản bị khoá thì {@code disabled}.
+     */
     @Bean
-    UserDetailsService adminUser(@Value("${omniai.admin.username}") String username,
-                                 @Value("${omniai.admin.password}") String password) {
-        if (password == null || password.isBlank()) {
-            throw new IllegalStateException("ADMIN_PASSWORD không được để trống");
+    UserDetailsService staffUsers(StaffAccountRepository accounts, @Value("${omniai.admin.password}") String bootstrapPassword) {
+        if (DEV_DEFAULT_PASSWORD.equals(bootstrapPassword)) {
+            log.warn("ADMIN_PASSWORD là mật khẩu mặc định của dev (dùng khi tạo ADMIN đầu tiên). Đặt ADMIN_PASSWORD trong .env nếu chạy ngoài máy dev.");
         }
-        if (DEV_DEFAULT_PASSWORD.equals(password)) {
-            log.warn("Đang dùng mật khẩu admin mặc định của dev. Đặt ADMIN_PASSWORD trong .env nếu chạy ngoài máy dev.");
-        }
-        InMemoryUserDetailsManager manager = new InMemoryUserDetailsManager(User.withUsername(username)
-                .password("{" + InMemorySecretEncoder.ID + "}" + new InMemorySecretEncoder().encode(password))
-                .roles("ADMIN")
-                .build());
-        // Chỉ đưa ra UserDetailsService đọc: InMemoryUserDetailsManager còn là UserDetailsPasswordService nên sau lần
-        // đăng nhập đúng đầu tiên Spring "nâng cấp" {sha256-ct} thành bcrypt (id mặc định) và mọi request lại tốn ~90 ms.
-        return manager::loadUserByUsername;
+        return username -> accounts.findByUsername(StaffService.normalize(username))
+                .map(a -> User.withUsername(a.getUsername()).password(a.getPasswordHash()).roles(a.getRole().name())
+                        .disabled(!a.isActive()).build())
+                .orElseThrow(() -> new UsernameNotFoundException(username));
     }
 }
