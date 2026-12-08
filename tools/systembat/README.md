@@ -18,14 +18,15 @@ Các script tự tìm thư mục gốc repo, nên chạy được từ bất k�
 | `stop-all.bat` | Tắt Brain/Backend/TikTok Sim/Shopee Sim/Ảnh/Web (theo cổng 8000/8080/8090/8091/8093/5173), sau đó hỏi có tắt Docker không. |
 | `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis và đợi tới khi healthy. |
 | `infra-down.bat` | Tắt Docker. `infra-down.bat --reset` xóa luôn dữ liệu Postgres (volume `pgdata`). |
-| `run-brain.bat` | Chỉ chạy AI Brain ở :8000 (tự reload khi sửa code). |
-| `run-backend.bat` | Chỉ chạy backend ở :8080 (cần `infra-up.bat` trước). |
+| `run-brain.bat` | Chỉ chạy AI Brain ở :8000 (tự reload khi sửa code). Log ghi thêm ra `logs\brain.log` (`BRAIN_LOG_FILE`, T-58.4). |
+| `run-backend.bat` | Chỉ chạy backend ở :8080 (cần `infra-up.bat` trước). Log ghi thêm ra `logs\backend.log` (`LOGGING_FILE_NAME`, T-58.4). |
 | `run-tiktok-sim.bat` | Chỉ chạy simulator TikTok Shop ở :8090 (không cần Docker). Ủy quyền shop: xem `docs/specs/overview.md` mục Chạy. |
 | `run-shopee-sim.bat` | Chỉ chạy simulator Shopee ở :8091, trang kiểm tra `/ui` (cần Postgres của `infra-up.bat`, tự tạo database `shopee`). |
-| `run-images.bat` | Phục vụ ảnh sản phẩm ở :8093 theo đường dẫn của Supabase Storage (`/storage/v1/object/public/<bucket>/<SKU>.webp`), thay project Supabase cũ đã ngừng. `.env` đặt `SUPABASE_URL=http://localhost:8093`. |
+| `run-images.bat` | Phục vụ ảnh sản phẩm ở :8093 theo đường dẫn của Supabase Storage (`/storage/v1/object/public/<bucket>/<SKU>.webp`), dùng khi chạy DB local không có Supabase. `.env` đặt `SUPABASE_URL=http://localhost:8093`. |
 | `run-web.bat` | Chỉ chạy web ở :5173 (tự `npm install` nếu chưa có `node_modules`). |
 | `run-bench.bat` | Chạy bench (cần backend + brain đang chạy). Tham số truyền thẳng cho `bench.run`, ví dụ `run-bench.bat --dataset datasets\x.jsonl`. |
 | `test-all.bat` | Chạy test backend, simulator TikTok, simulator Shopee, ai-brain, bench và build web, cuối cùng in bảng PASS/FAIL. |
+| `run-ui-tests.bat` | Bộ test trình duyệt Playwright (T-58.4, `web/e2e/`) trên hệ thống thật đang bật (`run-all.bat`, backend `OTP_SENDER=log`). Không tham số: chạy hết; `run-ui-tests.bat e2e\us53-marketplace-orders.spec.ts`: 1 file; `--brain-down`: TC-35-07, tắt cửa sổ AI Brain trước. Dùng Edge có sẵn (`PW_CHANNEL`). Báo cáo `web\playwright-report\index.html`. Đọc mã OTP và số token từ `logs\backend.log`, `logs\brain.log` |
 | `_env.bat`, `_pause.bat` | Helper dùng chung, không chạy trực tiếp. |
 
 Ví dụ: chỉ làm backend thì chạy `infra-up.bat` + `run-brain.bat` + web, còn backend chạy trong IDE.

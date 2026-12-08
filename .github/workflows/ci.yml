@@ -120,3 +120,5 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Bộ test trình duyệt (T-58.4) cần hệ thống thật nên chỉ kiểm kiểu ở CI; chạy bằng tools/systembat/run-ui-tests.bat
+      - run: npm run e2e:typecheck
