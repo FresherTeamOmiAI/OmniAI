@@ -28,6 +28,10 @@ public class ApiCallLogFilter extends OncePerRequestFilter {
 
     static final int MAX_BODY = 16 * 1024;
 
+    /** Mọi nhóm API mà hub gọi. Trước T-58.4 thiếu Orders / Fulfillment / Promotion / Return nên tab không thấy lệnh xác nhận, huỷ đơn. */
+    static final java.util.List<String> LOGGED_PREFIXES = java.util.List.of("/authorization/", "/event/", "/customer_service/",
+            "/product/", "/order/", "/fulfillment/", "/return_refund/", "/promotion/", "/api/v2/token/");
+
     private final ApiCallLog log;
     private final JsonMapper jsonMapper;
 
@@ -39,9 +43,7 @@ public class ApiCallLogFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !(path.startsWith("/authorization/") || path.startsWith("/event/")
-                || path.startsWith("/customer_service/") || path.startsWith("/product/")
-                || path.startsWith("/api/v2/token/"));
+        return LOGGED_PREFIXES.stream().noneMatch(path::startsWith);
     }
 
     @Override

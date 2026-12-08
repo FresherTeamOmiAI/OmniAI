@@ -8,6 +8,7 @@ import com.omniai.channel.tiktok.TiktokModels.ProductResult;
 import com.omniai.channel.tiktok.TiktokModels.ProductSku;
 import com.omniai.channel.tiktok.TiktokModels.ProductWeight;
 import com.omniai.channel.tiktok.TiktokTokenManager.NotAuthorizedException;
+import com.omniai.sync.ListingGoneException;
 import com.omniai.sync.ProductChannelConnector;
 import com.omniai.sync.ProductSnapshot;
 import com.omniai.sync.SyncAspect;
@@ -36,6 +37,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 @ConditionalOnProperty(prefix = "omniai.tiktok.products", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class TiktokProductConnector implements ProductChannelConnector {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TiktokProductConnector.class);
 
     static final String CHANNEL = "TIKTOK";
     private static final int MAX_TITLE = 255;
@@ -82,9 +85,22 @@ public class TiktokProductConnector implements ProductChannelConnector {
         return call(() -> {
             String shopId = shopId();
             ExternalId ext = ExternalId.parse(externalId);
-            ProductBody body = body(shopId, p, ext);
-            ProductResult result = ext == null ? client.createProduct(shopId, body)
-                    : client.editProduct(shopId, ext.productId(), body);
+            ProductResult result;
+            if (ext == null) {
+                result = client.createProduct(shopId, body(shopId, p, null));
+            } else {
+                try {
+                    result = client.editProduct(shopId, ext.productId(), body(shopId, p, ext));
+                } catch (TiktokApiException e) {
+                    if (!productGone(e)) {
+                        throw e;
+                    }
+                    // Sản phẩm đã bị xoá trên sàn (seller xoá, sàn dọn, simulator khởi động lại): tạo lại, lưu mã mới.
+                    log.warn("Sản phẩm {} không còn trên TikTok (product_id {}, mã {}): tạo lại", p.sku(), ext.productId(), e.code());
+                    ext = null;
+                    result = client.createProduct(shopId, body(shopId, p, null));
+                }
+            }
             if (result == null || result.productId() == null || result.skus() == null || result.skus().isEmpty()) {
                 throw new SyncException("TikTok không trả product_id/sku id", true);
             }
@@ -189,6 +205,14 @@ public class TiktokProductConnector implements ProductChannelConnector {
         return ext;
     }
 
+    /** Sàn báo product_id không còn (mọi mã "không tồn tại" của Product API). */
+    static boolean productGone(TiktokApiException e) {
+        return TiktokErrorCode.of(e.code())
+                .filter(c -> c == TiktokErrorCode.PRODUCT_NOT_EXIST || c == TiktokErrorCode.PRODUCT_ID_NOT_EXIST
+                        || c == TiktokErrorCode.PRODUCT_ID_NOT_FOUND)
+                .isPresent();
+    }
+
     /** {@code <product_id>:<sku_id>}. */
     record ExternalId(String productId, String skuId) {
         static ExternalId parse(String raw) {
@@ -212,6 +236,9 @@ public class TiktokProductConnector implements ProductChannelConnector {
         try {
             return body.run();
         } catch (TiktokApiException e) {
+            if (productGone(e)) {
+                throw new ListingGoneException(e.getMessage(), e);
+            }
             boolean transientError = e.isTransient() || e.code() == -1;
             throw new SyncException(e.getMessage(), transientError, e);
         } catch (NotAuthorizedException e) {

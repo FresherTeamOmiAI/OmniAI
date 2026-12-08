@@ -33,6 +33,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
@@ -195,7 +196,8 @@ class HandoffIT {
         mvc.perform(post("/api/conversations/" + c.getId() + "/reply").with(ADMIN)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"text\":\"Dạ em nghe ạ\"}"))
                 .andExpect(status().isOk());
-        verify(tiktok).sendText("7494049642642441621", tiktokConversation, "Dạ em nghe ạ");
+        verify(tiktok).sendAgentText("7494049642642441621", tiktokConversation, "Dạ em nghe ạ"); // vai CUSTOMER_SERVICE (T-58.4)
+        verify(tiktok, never()).sendText(anyString(), anyString(), eq("Dạ em nghe ạ"));
         assertThat(conversation(ChannelType.TIKTOK, "tiktok:" + tiktokConversation).getAssignedTo()).isEqualTo("admin");
     }
 

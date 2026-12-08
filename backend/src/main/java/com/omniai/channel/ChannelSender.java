@@ -14,4 +14,12 @@ public interface ChannelSender {
     ChannelType channel();
 
     void sendText(String channelUserId, Map<String, Object> metadata, String text);
+
+    /**
+     * Câu nhân viên gõ (US-35). Mặc định như {@link #sendText}; kênh phân biệt được người gửi thì ghi là nhân viên
+     * (TikTok: {@code sender_role=CUSTOMER_SERVICE} thay vì ROBOT, T-58.4) để người mua biết đã có người thật trả lời.
+     */
+    default void sendAgentText(String channelUserId, Map<String, Object> metadata, String text) {
+        sendText(channelUserId, metadata, text);
+    }
 }
