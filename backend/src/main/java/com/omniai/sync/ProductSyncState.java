@@ -6,11 +6,16 @@ import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.springframework.data.domain.Persistable;
 
 import java.io.Serializable;
 import java.time.Instant;
@@ -21,7 +26,7 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class ProductSyncState {
+public class ProductSyncState implements Persistable<ProductSyncState.Key> {
 
     @Embeddable
     @Getter
@@ -76,7 +81,27 @@ public class ProductSyncState {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * T-58.1: dòng vừa tạo trong code thì save() gọi persist (1 câu INSERT, ghi theo lô được) thay vì merge (SELECT
+     * rồi INSERT). Với DB ở xa (Supabase, ~170 ms mỗi vòng) resync 364 sản phẩm bớt được hàng trăm vòng mạng.
+     */
+    @Transient
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private boolean fresh = true;
+
     ProductSyncState(Key id) {
         this.id = id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return fresh;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markStored() {
+        fresh = false;
     }
 }

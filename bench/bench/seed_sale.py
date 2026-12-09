@@ -46,7 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     auth = (os.getenv("ADMIN_USERNAME", "admin"), os.getenv("ADMIN_PASSWORD", "admin"))
     with httpx.Client(base_url=args.base_url, auth=auth, timeout=10) as client:
         page = client.get("/api/admin/promotions", params={"size": 100}).raise_for_status().json()
-        for old in page.get("content", []):
+        # API admin trả PageResponse {"items", "page", "size", "total"}; "content" là dạng Page cũ của Spring.
+        for old in page.get("items", page.get("content", [])):
             if str(old.get("name", "")).startswith(PREFIX):
                 client.delete(f"/api/admin/promotions/{old['id']}").raise_for_status()
         for body in promotions(datetime.now(timezone.utc)):

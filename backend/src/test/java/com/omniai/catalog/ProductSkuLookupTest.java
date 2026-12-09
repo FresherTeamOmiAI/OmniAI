@@ -27,7 +27,7 @@ class ProductSkuLookupTest {
         when(product.getStock()).thenReturn(0);
         ProductRepository repository = mock(ProductRepository.class);
         when(repository.findBySkuAndActiveTrue("CERA-CLE-01")).thenReturn(Optional.of(product));
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ProductController(repository, mock(ProductService.class))).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ProductController(repository, mock(ProductService.class), new CatalogReadCache(java.time.Duration.ZERO))).build();
 
         mvc.perform(get("/api/products/sku/CERA-CLE-01").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
@@ -40,7 +40,7 @@ class ProductSkuLookupTest {
     void hiddenSkuIsNotFound() throws Exception {
         ProductRepository repository = mock(ProductRepository.class);
         when(repository.findBySkuAndActiveTrue("GONE-SUN-01")).thenReturn(Optional.empty());
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ProductController(repository, mock(ProductService.class))).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ProductController(repository, mock(ProductService.class), new CatalogReadCache(java.time.Duration.ZERO))).build();
 
         mvc.perform(get("/api/products/sku/GONE-SUN-01"))
                 .andExpect(status().isNotFound());

@@ -36,16 +36,18 @@ public class SkinProfileService {
     private final SkinTypeRepository skinTypes;
     private final SkinConcernRepository skinConcerns;
     private final ConsentLog consents;
+    private final ProfileReadCache cache;
     private final Clock clock;
 
     @Autowired
     public SkinProfileService(SkinProfileRepository profiles, CustomerRepository customers, SkinTypeRepository skinTypes,
-                              SkinConcernRepository skinConcerns, ConsentLog consents) {
-        this(profiles, customers, skinTypes, skinConcerns, consents, Clock.systemUTC());
+                              SkinConcernRepository skinConcerns, ConsentLog consents, ProfileReadCache cache) {
+        this(profiles, customers, skinTypes, skinConcerns, consents, Clock.systemUTC(), cache);
     }
 
     SkinProfileService(SkinProfileRepository profiles, CustomerRepository customers, SkinTypeRepository skinTypes,
-                       SkinConcernRepository skinConcerns, ConsentLog consents, Clock clock) {
+                       SkinConcernRepository skinConcerns, ConsentLog consents, Clock clock, ProfileReadCache cache) {
+        this.cache = cache;
         this.profiles = profiles;
         this.consents = consents;
         this.customers = customers;
@@ -63,6 +65,7 @@ public class SkinProfileService {
     @Transactional
     public SkinProfileView save(long customerId, SkinProfileRequest request, SkinProfile.Source source) {
         requireCustomer(customerId);
+        cache.evict(customerId); // T-58.1: ai-brain đọc lại hồ sơ mới ngay lượt sau
         Clean clean = validate(request);
         Instant now = clock.instant();
         SkinProfile existing = profiles.findById(customerId).orElse(null);
@@ -88,6 +91,7 @@ public class SkinProfileService {
     @Transactional
     public void delete(long customerId) {
         requireCustomer(customerId);
+        cache.evict(customerId);
         profiles.findById(customerId).ifPresent(p -> {
             profiles.delete(p);
             consents.record(customerId, ConsentLog.Type.HEALTH_DATA, ConsentLog.Action.WITHDRAWN, clock.instant());

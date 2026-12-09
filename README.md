@@ -55,7 +55,7 @@ Dữ liệu 2 chiều (từ S3):  hub --sản phẩm, giá, tồn kho, khuyến 
                           hub <--hội thoại CSKH, đơn hàng, duyệt sản phẩm, đánh giá--  Shopee, TikTok Shop
 ```
 
-Hạ tầng (`docker-compose.yml`): PostgreSQL 16 + pgvector, Redis, RabbitMQ.
+Hạ tầng (`docker-compose.yml`): PostgreSQL 16 + pgvector, Redis (RabbitMQ đã bỏ 08/12 vì chưa từng dùng, decisions #98).
 
 ## Cấu trúc thư mục
 
@@ -75,7 +75,7 @@ Cần: **JDK 21**, **Python 3.11+**, **Node.js 20.19+**, **Docker Desktop** (b�
 
 ```bash
 cp .env.example .env          # BẮT BUỘC điền LLM_API_KEY (Google AI Studio hoặc Groq); các giá trị khác chạy được ngay
-docker compose up -d          # postgres, redis, rabbitmq
+docker compose up -d          # postgres, redis
 ```
 
 AI Brain chỉ chạy LLM thật và đọc catalog từ Postgres thật: thiếu `LLM_API_KEY` hoặc `CHATBOT_DB_URL` thì brain không khởi động. Backend không tự đọc file `.env`. Giá trị mặc định trong `application.yml` đã khớp `.env.example`. Muốn đổi thì đặt biến môi trường hoặc cấu hình trong IDE.

@@ -9,6 +9,8 @@ import os
 
 import pytest
 
+# T-58.17: không nạp .env của máy dev (vd. INTERNAL_API_TOKEN, CHATBOT_DB_URL thật) vào test.
+os.environ["OMNIAI_DOTENV"] = "false"
 os.environ["LLM_PROVIDER"] = "gemini"
 os.environ["LLM_MODEL"] = ""
 os.environ["LLM_API_KEY"] = "test-key"

@@ -169,7 +169,7 @@ luật, **không lượt bench nào để lọt** giá bịa hay vi phạm tới
 
 ## 8. Tự chạy lại
 
-1. Chạy hệ thống local như [../admin/README.md](../admin/README.md) mục 0 (DB local, **không** dùng profile `supabase`).
+1. Chạy hệ thống như [../admin/README.md](../admin/README.md) mục 0 (DB trên Supabase, profile `supabase`, decisions #97; không vào được Supabase thì dùng DB local).
 2. Bench một dataset (trong `bench/`):
    `python -m bench.run --dataset datasets/rag.jsonl --base-url http://localhost:8080 --tiktok-sim-url http://localhost:8090 --shopee-sim-url http://localhost:8091 --out reports/rag`.
    Dataset `sale` cần `python -m bench.seed_sale --base-url http://localhost:8080` trước. Kết quả: `reports/<tên>/*.md`.
@@ -181,6 +181,7 @@ luật, **không lượt bench nào để lọt** giá bịa hay vi phạm tới
 
 Mục tiêu T-46.5: **người ngoài team** đọc tài liệu này, tự chạy demo mục 4 và đọc được kết quả bench, không hỏi nhóm.
 Người quan sát ghi chỗ vướng.
+Cách tổ chức buổi diễn tập và phiếu ghi kết quả in được: [../dien-tap/README.md](../dien-tap/README.md) (T-58.16).
 
 | # | Việc | Đạt khi |
 |---|---|---|
@@ -199,6 +200,6 @@ Người quan sát ghi chỗ vướng.
 
 ### Việc cần quyết (ghi lại, chưa làm)
 
-- **Diễn tập cần người thật ngoài nhóm**: agent không tự làm được. Đề xuất: 1 bạn khác nhóm + 1 người quan sát, 30 phút.
+- **Diễn tập cần người thật ngoài nhóm**: đã có kịch bản + phiếu ([../dien-tap/](../dien-tap/README.md), 08/12); PO tổ chức với 1 bạn khác nhóm + 1 người quan sát.
 - ~~**Bật `LLM_THINKING_LEVEL=minimal`?** (decisions #81) PO chốt.~~ Đã chốt 05/12: mặc định `minimal` (decisions #83).
 - **Chạy bench 104 ca với `qwen/qwen3.8-27b`** để điền dòng Groq ở mục 6.2: cần key Groq trong `.env` của người chạy.

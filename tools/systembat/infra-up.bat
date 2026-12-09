@@ -1,5 +1,5 @@
 @echo off
-rem Bat ha tang Docker (Postgres + pgvector, Redis, RabbitMQ) va doi den khi healthy.
+rem Bat ha tang Docker (Postgres + pgvector, Redis) va doi den khi healthy.
 setlocal
 for %%I in ("%~dp0..\..") do set "ROOT=%%~fI"
 cd /d "%ROOT%"
@@ -15,7 +15,7 @@ if errorlevel 1 (
   echo [loi] Khong khoi dong duoc ha tang. Xem log: docker compose logs
   goto fail
 )
-echo Ha tang san sang: Postgres :5432, Redis :6379, RabbitMQ :5672 (UI http://localhost:15672)
+echo Ha tang san sang: Postgres :5432, Redis :6379
 call "%~dp0_pause.bat"
 exit /b 0
 

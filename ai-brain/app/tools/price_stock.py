@@ -96,6 +96,17 @@ def fetch_price_stock(sku: str, client: httpx.Client | None = None) -> PriceStoc
     )
 
 
+_CHANNEL_LABELS = (("WEB", "web"), ("SHOPEE", "Shopee"), ("TIKTOK", "TikTok Shop"))
+
+
+def format_price_compare(item: PriceStock) -> str:
+    """Giá của mọi kênh (chỉ dùng trên kênh web: web được so giá các kênh, sàn thì không, luật kênh)."""
+    label = f"{item.brand} — {item.name}".strip(" —")
+    parts = [f"{name} {_vnd(item.prices[code])}" for code, name in _CHANNEL_LABELS if item.prices.get(code) is not None]
+    stock = "hiện hết hàng" if item.stock <= 0 else f"còn {item.stock}"
+    return f"{label}: giá {', '.join(parts)}; {stock}."
+
+
 def format_price_stock(item: PriceStock, channel: str, owned: bool, substitute: PriceStock | None = None) -> str:
     price = item.price_for(channel, owned)
     price_text = _vnd(price) if price is not None else "chưa có giá trên kênh này"
@@ -118,6 +129,7 @@ def answer_price_and_stock(
     owned: bool,
     client: httpx.Client | None = None,
     history: list | None = None,
+    compare: bool = False,
 ) -> str:
     sku = resolve_sku(question, rows)
     if sku is None:
@@ -136,6 +148,8 @@ def answer_price_and_stock(
         return UNAVAILABLE
     if item is None:
         return "Shop không thấy sản phẩm đang bán với mã này."
+    if compare and owned:
+        return format_price_compare(item)
     substitute = None
     if item.stock <= 0:
         substitute = _in_stock_alternative(item, rows, channel, owned, client)

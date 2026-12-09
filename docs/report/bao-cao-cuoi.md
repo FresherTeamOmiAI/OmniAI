@@ -1,6 +1,6 @@
 # Báo cáo cuối dự án OmniAI (bản nháp)
 
-> Cập nhật: 2026-12-07 · P8: bench bộ nhớ (memory recall 12/12, conflict recall 6/6), P/R/F1 danh tính theo ngưỡng, nhắc mua lại chỉ trên web, diễn tập 2 trên code cuối 11/11; 2026-12-07 · mục 8: nợ kỹ thuật T-29.4, T-29.5, T-57.1–T-57.5, T-42.1 bổ sung đã xử lý; 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
+> Cập nhật: 2026-12-08 · mục 6, 8: chạy trên Supabase (T-58.1), 6 lỗi Minor đã sửa (T-58.2), số test mới; 2026-12-07 · P8: bench bộ nhớ (memory recall 12/12, conflict recall 6/6), P/R/F1 danh tính theo ngưỡng, nhắc mua lại chỉ trên web, diễn tập 2 trên code cuối 11/11; 2026-12-07 · mục 8: nợ kỹ thuật T-29.4, T-29.5, T-57.1–T-57.5, T-42.1 bổ sung đã xử lý; 2026-12-07 · số thật: E2E 7/7 + D1–D6, bench 144 ca nhãn `E2E`, độ trễ / chi phí T-42, bug E2E-01..06; 2026-12-07 · T-46.1 bản nháp 1 (HungDQ), gộp T-36.2 (kết luận về bench, decisions #82).
 > Diễn tập lần 2 trên code cuối đã chạy (11/11 bước, `docs/guides/demo/README.md` mục F). Slide `.pptx` để ngoài repo (không push). Số liệu E2E, bench nhãn `E2E`, độ trễ / chi phí đã điền ngày 07/12.
 
 ## 1. Bài toán
@@ -117,20 +117,22 @@ Embedding của tin khách được tính một lần và dùng chung cho lọc 
 ## 6. Chất lượng và kiểm thử
 | Phần | Test tự động | Ghi chú |
 |---|---|---|
-| backend | 577 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
+| backend | 594 | Testcontainers (Postgres + pgvector, Redis), fixture hợp đồng dùng chung với simulator |
 | 2 simulator | pass | Đọc cùng YAML luật với hub |
-| ai-brain | 279 | Stub LLM / embedding, không gọi mạng |
-| bench | 172 | Chấm điểm, p95, luật nội dung, chấm giá (T-15.3), hàm của `bench.e2e` và `bench.memory` |
+| ai-brain | 308 | Stub LLM / embedding, không gọi mạng |
+| bench | 187 | Chấm điểm, p95, luật nội dung, chấm giá (T-15.3), hàm của `bench.e2e` và `bench.memory` |
 | web | 28 | Vitest + Testing Library: HTTP, đăng nhập, WebSocket nối lại, trang nhắc mua lại |
 | CI | GitHub Actions | 6 phần trên mọi PR. Đã thử làm hỏng 1 test → CI đỏ, revert → xanh |
 
 Ngoài test tự động còn có:
 - Test case trình duyệt theo US trong `docs/testcases/`.
-- Test chéo dữ liệu & danh tính (T-45.4) và phần AI (T-45.5): 0 lỗi Critical/Major còn mở, 3 lỗi Minor.
+- Test chéo dữ liệu & danh tính (T-45.4) và phần AI (T-45.5): 0 lỗi Critical/Major; 3 lỗi Minor phần AI và 3 lỗi Minor của E2E đã sửa ngày 08/12 (T-58.2), **0 lỗi đã biết còn mở**.
 
-**E2E kịch bản "Lan" (T-45.2, 07/12, `python -m bench.e2e`, máy local, DB Docker, Gemini):** lượt 1 được 6/7 bước. Bước 3 trượt: Lan liên kết TikTok bằng mã đơn nhưng bot không nhận ra khi Lan chat, vì chat dùng `im_user_id` còn đơn dùng `user_id` (lỗi Major E2E-01, test tích hợp cũ không bắt được vì dùng chung 1 ID). Sửa xong, lượt 2 được **7/7 bước, D1–D6 6/6**. Bước 6 (fault, trùng +2, xáo thứ tự ≤ 1,5 s): TikTok 20/20, Shopee 20/20. Diễn tập 2 trên code cuối (`3648b5c`, sau P7 nợ kỹ thuật + P8 tính năng): **11/11 bước** trong ~33 s. Chi tiết và 7 bug tìm được: `docs/testcases/US-45.md` mục F. Còn mở: **0 Critical / Major**, 3 Minor.
+**E2E kịch bản "Lan" (T-45.2, 07/12, `python -m bench.e2e`, máy local, DB Docker, Gemini):** lượt 1 được 6/7 bước. Bước 3 trượt: Lan liên kết TikTok bằng mã đơn nhưng bot không nhận ra khi Lan chat, vì chat dùng `im_user_id` còn đơn dùng `user_id` (lỗi Major E2E-01, test tích hợp cũ không bắt được vì dùng chung 1 ID). Sửa xong, lượt 2 được **7/7 bước, D1–D6 6/6**. Bước 6 (fault, trùng +2, xáo thứ tự ≤ 1,5 s): TikTok 20/20, Shopee 20/20. Diễn tập 2 trên code cuối (`3648b5c`, sau P7 nợ kỹ thuật + P8 tính năng): **11/11 bước** trong ~33 s. Chi tiết và 7 bug tìm được: `docs/testcases/US-45.md` mục F. Còn mở: **0** (3 Minor sửa 08/12, T-58.2). **Chạy lại trên Supabase 08/12 (T-58.1): 11/11 bước.**
 
 **Độ trễ và chi phí (T-42, `/admin/metrics`, ngày 07/12, 256 câu trả lời / 234 hội thoại):** p50 1,5 s, p95 3,2 s (WEB 3,3 s, Shopee 2,5 s, TikTok 2,9 s). 160 câu có gọi LLM, 91 nghìn token vào, 16 nghìn token ra. Gói free nên chi phí thật 0đ; nếu trả phí theo bảng giá thì **≈ 7,5đ / hội thoại**.
+
+**Chạy trên Supabase (08/12, T-58.1, decisions #97, #101):** DB của nhóm chạy lại trên Supabase (project ngày 05/12 chỉ bị tạm dừng). Region Sydney ~170 ms mỗi câu SQL, nên 1 tin chat ban đầu mất ~25 vòng mạng (~5,5 s). Sau khi gộp đọc, gộp kiểm trùng vào upsert và nhớ ngắn hạn các API đọc nhiều (xoá sau commit khi dữ liệu đổi): tin chat lúc ấm ~4,1 s. Bench đủ dataset: 144/144, 0 lọt, p50 4,97 s, p95 7,27 s; sau tối ưu 143/144 (1 ca Gemini 502, hub chuyển nhân viên), p50 4,47 s, p95 8,18 s (LLM lượt đó chậm). Chạy trên DB xa còn lộ 1 lỗi Major tiềm ẩn đã sửa: mọi job `fixedDelay` dùng chung 1 luồng lập lịch, job đọc đánh giá (vài phút) chặn worker xử lý tin chat từ sàn.
 
 **Tự đánh giá (góc nhìn kiến trúc, 1–5):** kiến trúc 4 · thiết kế AI 4 · dữ liệu 4 · test 4 · bảo mật 4 (trước rà soát 3) · tích hợp & độ bền 3 · frontend 3 · CI 4 (trước đó chưa có).
 
@@ -168,9 +170,9 @@ Ngoài test tự động còn có:
 - Luật thành phần và nhóm dị ứng là bản mẫu, cần chuyên gia review (decisions #78).
 - Bench chưa chấm chất lượng tư vấn bằng LLM-as-judge. Đã huỷ vì tốn token, không tất định và cần người chấm đối chiếu (decisions #82).
 - Gemini gói free có quota thay đổi.
-- Project Supabase cũ của nhóm đã ngừng (05/12). Demo và E2E chạy Postgres Docker local; ảnh sản phẩm được tải lại và phục vụ local ở cổng 8093 (decisions #92). Chạy thật cần object storage.
-- Gợi ý sản phẩm chưa biết tồn kho, có thể gợi ý món đang hết (hỏi trực tiếp thì vẫn nói đúng "hết hàng"). Cần thêm `stock` vào view của chatbot (bug Minor E2E-04).
-- Còn 3 lỗi Minor phần AI (`docs/testcases/T-45.5.md`).
+- Supabase gói Free tự tạm dừng project sau 7 ngày không dùng (đã gặp 05–07/12); workflow keep-alive SELECT mỗi 3 ngày. DB ở Sydney nên chậm hơn local ~2–3 s mỗi câu chat; chạy nhiều instance thì cache đọc có thể trễ tối đa 30–60 s (decisions #97, #101).
+- ~~Gợi ý sản phẩm chưa biết tồn kho~~: đã sửa 08/12, view chatbot có cờ `in_stock` (V42, không lộ số tồn).
+- ~~Còn 3 lỗi Minor phần AI~~: đã sửa 08/12 (T-58.2, decisions #100).
 
 ## 9. Hướng phát triển
 1. Chạy 2 instance backend sau load balancer, đo `bench.faults` với LLM thật trên bản có inbox bền (05/12 đạt 20/20 trên 1 instance); làm tiếp phần "để sau khi nộp" ở mục 8 (Redis pub/sub cho WebSocket).

@@ -14,7 +14,10 @@ def test_seed_replaces_only_bench_promotions(monkeypatch):
     def handler(request):
         calls.append((request.method, request.url.path, request.content))
         if request.method == "GET":
-            return httpx.Response(200, json={"content": [{"id": 1, "name": "[bench] cũ"}, {"id": 2, "name": "Sale thật"}]})
+            # Dạng thật của API (PageResponse, có "items"); trước đây test dùng "content" nên không bắt được lỗi
+            # chạy seed lần 2 không xoá được khuyến mãi [bench] cũ (08/12).
+            return httpx.Response(200, json={"items": [{"id": 1, "name": "[bench] cũ"}, {"id": 2, "name": "Sale thật"}],
+                                             "page": 0, "size": 100, "total": 2})
         if request.method == "POST":
             return httpx.Response(201, json={"id": 10})
         return httpx.Response(204)

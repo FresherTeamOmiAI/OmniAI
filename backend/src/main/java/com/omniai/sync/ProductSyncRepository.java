@@ -37,6 +37,9 @@ public interface ProductSyncRepository extends JpaRepository<ProductSyncState, P
 
     List<ProductSyncState> findByIdProductIdIn(Collection<Long> productIds);
 
+    /** Mọi dòng của 1 kênh, cho resync nạp sẵn 1 lần (T-58.1). */
+    List<ProductSyncState> findAllByIdChannel(String channel);
+
     Page<ProductSyncState> findByStatus(SyncStatus status, Pageable pageable);
 
     Page<ProductSyncState> findByStatusAndIdChannel(SyncStatus status, String channel, Pageable pageable);

@@ -16,7 +16,7 @@ Các script tự tìm thư mục gốc repo, nên chạy được từ bất k�
 | `setup.bat` | Cài đặt lần đầu. Chạy lại nhiều lần vẫn an toàn (không ghi đè `.env`). |
 | `run-all.bat` | Chạy toàn bộ hệ thống. |
 | `stop-all.bat` | Tắt Brain/Backend/TikTok Sim/Shopee Sim/Ảnh/Web (theo cổng 8000/8080/8090/8091/8093/5173), sau đó hỏi có tắt Docker không. |
-| `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis, RabbitMQ và đợi tới khi healthy. |
+| `infra-up.bat` | Chỉ bật Postgres + pgvector, Redis và đợi tới khi healthy. |
 | `infra-down.bat` | Tắt Docker. `infra-down.bat --reset` xóa luôn dữ liệu Postgres (volume `pgdata`). |
 | `run-brain.bat` | Chỉ chạy AI Brain ở :8000 (tự reload khi sửa code). |
 | `run-backend.bat` | Chỉ chạy backend ở :8080 (cần `infra-up.bat` trước). |
@@ -33,7 +33,7 @@ Ví dụ: chỉ làm backend thì chạy `infra-up.bat` + `run-brain.bat` + web,
 ## Ghi chú
 
 - Sau `setup.bat` phải mở `.env` và điền `LLM_API_KEY`. AI Brain chỉ chạy LLM thật (gemini hoặc groq) và đọc catalog từ Postgres thật, nên `run-brain.bat` dừng với thông báo lỗi nếu thiếu `LLM_API_KEY` hoặc `CHATBOT_DB_URL`.
-- `_env.bat` nạp file `.env` thành biến môi trường. Vì vậy đổi `LLM_PROVIDER`, `LLM_API_KEY`, `DB_URL`... trong `.env` rồi chạy lại script là có hiệu lực, dù backend và ai-brain không tự đọc `.env`.
+- `_env.bat` nạp file `.env` thành biến môi trường (từ 08/12 backend và ai-brain chạy thẳng từ IDE / `java -jar` / uvicorn cũng tự nạp `.env` theo cùng quy tắc, T-58.17). Vì vậy đổi `LLM_PROVIDER`, `LLM_API_KEY`, `DB_URL`... trong `.env` rồi chạy lại script là có hiệu lực, dù backend và ai-brain không tự đọc `.env`.
 - Thông báo trong script viết **không dấu** để cmd không lỗi font. Log của ứng dụng vẫn hiển thị đúng tiếng Việt (script đã bật UTF-8).
 - File `.bat` phải giữ **CRLF**. `.gitattributes` đã có `*.bat text eol=crlf`. Nếu sửa bằng editor, đừng đổi sang LF.
 - Khi thêm hoặc đổi script, cập nhật bảng trên và mục "Chạy" trong [docs/specs/overview.md](../../docs/specs/overview.md).

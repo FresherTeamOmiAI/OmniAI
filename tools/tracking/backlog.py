@@ -622,6 +622,52 @@ BACKLOG = [
          "Trạng thái lạ vẫn lưu + log; có test"),
         ("Gợi ý sản phẩm (RAG) dùng embedding ngữ nghĩa Gemini, chung vector với lọc phạm vi", "AI", H, 1.5,
          "pytest với embedder giả; rag.jsonl trước/sau")]),
+    # Thêm 08/12: PO chốt trả hết lỗi và nợ kỹ thuật đã ghi nhận (status.md, báo cáo mục 8, testcases) trước khi bảo vệ.
+    # Mục 9 "Hướng phát triển" của báo cáo giữ nguyên là hướng phát triển (PO chốt 08/12).
+    us("US-58", "COMMON", "Should have", "P1", 6, H, "Hoàn thiện trước bảo vệ: Supabase, lỗi còn mở, nợ kỹ thuật",
+       "Là PO, tôi muốn hệ thống chạy trên Supabase và không còn lỗi hay nợ kỹ thuật đã ghi nhận, để bản bảo vệ "
+       "không còn điểm yếu đã biết.",
+       "Given danh sách lỗi và nợ đã ghi (status.md, báo cáo cuối mục 8, docs/testcases)\n"
+       "When làm xong 17 task trên hệ thống chạy Postgres + ảnh của Supabase\n"
+       "Then bench.e2e 11/11, bench 0 ca lọt, mọi TC trình duyệt chạy bằng Playwright đạt, 0 lỗi đã biết còn mở; "
+       "mục nào không làm ghi rõ lý do (PO quyết hoặc thiếu tài nguyên)",
+       "Infra", "All",
+       [("Chạy lại trên Supabase: Flyway tới migration cuối, ảnh từ Storage, keep-alive, bỏ RabbitMQ", "Data", H, 1,
+         "Flyway success trên Supabase; bench.e2e 11/11; p95 ghi vào báo cáo; workflow keep-alive chạy xanh"),
+        ("Sửa 6 lỗi Minor: E2E-04, E2E-05, E2E-06, M-01, M-02, M-03", "AI", H, 1.5,
+         "Mỗi lỗi có test; bench rag, traps, price-stock, ingredients không tụt; US-45 mục F và T-45.5 còn 0 Minor"),
+        ("Tracking lấy trạng thái từ GitHub, sinh lại Excel; workflow bench thật chạy tay", "Bench", H, 1,
+         "Excel: task đóng = Done, huỷ = Canceled, US đóng = Accepted; workflow bench chạy thử 1 lần xanh"),
+        ("Test trình duyệt tự động (Playwright) cho mọi TC giao diện", "Test", H, 2,
+         "Mọi TC trình duyệt chạy bằng Playwright, kết quả ghi vào docs/testcases; 0 lỗi Critical/Major còn mở"),
+        ("JWT khách trong cookie HttpOnly + CSRF + thu hồi khi đăng xuất / xoá tài khoản", "BE", H, 1.5,
+         "Web không còn token trong localStorage; request ghi thiếu CSRF → 403; token đã đăng xuất → 401"),
+        ("Tài khoản nhân viên riêng (ADMIN / AGENT) thay 1 tài khoản Basic", "BE", H, 1.5,
+         "AGENT bị 403 ở API sản phẩm; màn admin đăng nhập bằng cookie; audit ghi đúng tên nhân viên"),
+        ("Redis pub/sub cho tin đẩy xuống widget khi chạy nhiều instance", "BE", H, 1,
+         "IT 2 instance: nhân viên trả lời ở instance B, widget nối ở instance A nhận được"),
+        ("Mã hoá token kênh trong DB; giảm dữ liệu sức khoẻ gửi LLM, câu consent ghi nơi xử lý", "BE", H, 1,
+         "DB chỉ có bản mã hoá; prompt không chứa trạng thái sức khoẻ thô (test); consent nêu Google Gemini"),
+        ("Widget: khách ẩn danh giữ hội thoại khi nối lại, tải lại tin cũ; khách xoá từng hội thoại", "FE", H, 1,
+         "Nối lại WS vẫn cùng hội thoại; mở lại widget thấy tin cũ; xoá 1 hội thoại không ảnh hưởng hội thoại khác"),
+        ("Độ bền: chống trùng dự phòng bằng DB, lưu hội thoại có thử lại, không gửi trùng TikTok, "
+         "không tạo trùng Shopee, cache ảnh trong DB", "BE", H, 1.5,
+         "Test từng nhánh lỗi: Redis tắt vẫn đúng 1 câu trả lời; DB lỗi tạm vẫn lưu; thử lại không tạo item trùng"),
+        ("Simulator + màn admin: danh mục / kho / vận chuyển theo cấu hình, địa chỉ người mua đa dạng, tab khuyến mãi "
+         "TikTok, cột đồng bộ khuyến mãi, tách OpenApiController Shopee", "BE", H, 1.5,
+         "Test backend + 2 simulator xanh; OpenApiController tách theo miền; cột đồng bộ hiện trên /admin/promotions"),
+        ("Đối chiếu tài liệu công khai TikTok / Shopee: ký, webhook, mã lỗi, huỷ đơn, push 16, get_comment, che SĐT",
+         "Doc", H, 1, "Mỗi mục có URL nguồn hoặc ghi rõ không đọc được công khai; chỗ lệch đã sửa kèm test"),
+        ("Chuẩn hoá tên sản phẩm 'auto', bỏ hãng hư cấu trong bench / llm-eval", "Data", H, 0.5,
+         "validate_catalog xanh; không còn tên tiếng Pháp/Đức/Thổ; bench không tụt"),
+        ("Luật thành phần: đối chiếu nguồn công khai, gắn dẫn xuất hoạt chất, phiếu review cho dược sĩ", "AI", H, 1,
+         "Mỗi luật có nguồn; dẫn xuất có test; bench ingredients không tụt; có phiếu review"),
+        ("Giỏ nhiều sản phẩm trên web store", "FE", H, 1,
+         "Thêm nhiều món, đổi số lượng, đặt 1 đơn DEMO nhiều dòng; có Vitest + Playwright"),
+        ("Kịch bản + phiếu kết quả diễn tập 3 hướng dẫn (kênh, admin, AI) cho người ngoài nhóm", "Doc", H, 0.5,
+         "Có kịch bản và phiếu kết quả cho cả 3 hướng dẫn"),
+        (".env tự nạp cho backend và ai-brain khi chạy từ IDE", "BE", H, 0.25,
+         "Chạy từ IDE không cần script vẫn nhận .env; biến môi trường thật vẫn được ưu tiên")]),
 ]
 
 ISSUES = [

@@ -16,9 +16,11 @@ import java.util.List;
 public class PromotionController {
 
     private final PromotionService service;
+    private final PromotionReadCache cache;
 
-    public PromotionController(PromotionService service) {
+    public PromotionController(PromotionService service, PromotionReadCache cache) {
         this.service = service;
+        this.cache = cache;
     }
 
     /**
@@ -29,6 +31,11 @@ public class PromotionController {
     public List<PromotionView> list(@RequestParam(required = false) String channel,
                                     @RequestParam(required = false) String sku,
                                     @RequestParam(required = false) Integer upcomingDays) {
-        return service.visible(channel, sku, upcomingDays);
+        String key = PromotionReadCache.key(channel, sku, upcomingDays);
+        return cache.get(key).orElseGet(() -> {
+            List<PromotionView> views = service.visible(channel, sku, upcomingDays); // sai tham số thì ném 400, không nhớ
+            cache.put(key, views);
+            return views;
+        });
     }
 }

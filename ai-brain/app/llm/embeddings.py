@@ -23,6 +23,8 @@ DEFAULT_MODEL = "gemini-embedding-2"
 DIMENSIONS = 768
 BATCH_SIZE = 100
 TIMEOUT_SECONDS = 3.0
+# Lô 100 câu (nhúng catalog, chạy nền) cần lâu hơn câu hỏi của khách: 08/12 lô 100 sản phẩm quá 3 s là ReadTimeout.
+BATCH_TIMEOUT_SECONDS = 30.0
 QUERY_CACHE_SIZE = 2048
 
 _TASKS_001 = {"classification": "CLASSIFICATION", "query": "RETRIEVAL_QUERY", "document": "RETRIEVAL_DOCUMENT"}
@@ -90,7 +92,8 @@ class GeminiEmbedder:
         for start in range(0, len(texts), BATCH_SIZE):
             chunk = texts[start:start + BATCH_SIZE]
             body = self._post(f"{self.model}:batchEmbedContents",
-                              {"requests": [self._request(t, task) for t in chunk]})
+                              {"requests": [self._request(t, task) for t in chunk]},
+                              timeout=max(self._timeout, BATCH_TIMEOUT_SECONDS))
             embeddings = body.get("embeddings") or []
             if len(embeddings) != len(chunk):
                 raise EmbeddingError(f"batch trả {len(embeddings)} vector cho {len(chunk)} câu")
@@ -103,10 +106,10 @@ class GeminiEmbedder:
             raise EmbeddingError("không có vector trong phản hồi")
         return normalize([float(v) for v in values[:DIMENSIONS]])
 
-    def _post(self, path: str, payload: dict) -> dict:
+    def _post(self, path: str, payload: dict, timeout: float | None = None) -> dict:
         self.calls += 1
         try:
-            with httpx.Client(transport=self._transport, timeout=self._timeout) as client:
+            with httpx.Client(transport=self._transport, timeout=timeout or self._timeout) as client:
                 response = client.post(BASE_URL + path, json=payload,
                                        headers={"x-goog-api-key": self._api_key, "User-Agent": "omniai-ai-brain/1.0"})
         except httpx.HTTPError as error:

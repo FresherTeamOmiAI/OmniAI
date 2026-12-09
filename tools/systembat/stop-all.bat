@@ -11,7 +11,7 @@ for %%P in (8000 8080 8090 8091 8093 5173) do (
 )
 taskkill /fi "WINDOWTITLE eq OmniAI - *" /t /f >nul 2>&1
 
-choice /c yn /t 10 /d n /m "Tat luon ha tang Docker (Postgres, Redis, RabbitMQ)"
+choice /c yn /t 10 /d n /m "Tat luon ha tang Docker (Postgres, Redis)"
 if errorlevel 2 goto done
 set "OMNI_NESTED=1"
 call "%HERE%infra-down.bat"

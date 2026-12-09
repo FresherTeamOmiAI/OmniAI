@@ -1,0 +1,44 @@
+# Giữ project Supabase không bị tạm dừng (T-58.1, decisions #97).
+# Gói free của Supabase tự tạm dừng project sau 7 ngày không có hoạt động. Khi đó DNS <ref>.supabase.co không phân giải
+# và pooler trả "Tenant or user not found" (đã gặp ngày 05/12/2026). Job này chạy 1 câu SELECT mỗi 3 ngày.
+# Secret SUPABASE_KEEPALIVE_DB_URL: URL của user chatbot_reader qua Session pooler (chỉ SELECT được 2 view công khai),
+# dạng postgresql://chatbot_reader.<project-ref>:<mật khẩu>@<pooler-host>:5432/postgres?sslmode=require.
+# Lịch chỉ chạy trên nhánh mặc định (dev). GitHub tắt lịch nếu repo không có hoạt động 60 ngày: bấm "Enable workflow" để bật lại.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 1 */3 * *"  # 01:17 UTC (08:17 giờ VN) mỗi 3 ngày; khoảng cách lớn nhất < 7 ngày cả khi sang tháng mới
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: SELECT qua view chatbot
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Kiểm có secret
+        env:
+          DB_URL: ${{ secrets.SUPABASE_KEEPALIVE_DB_URL }}
+        run: |
+          if [ -z "$DB_URL" ]; then
+            echo "::error::Thiếu secret SUPABASE_KEEPALIVE_DB_URL (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+      - name: SELECT 1 lần (thử lại 3 lần nếu pooler lỗi tạm)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_KEEPALIVE_DB_URL }}
+        run: |
+          for attempt in 1 2 3; do
+            if rows=$(psql "$DB_URL" -v ON_ERROR_STOP=1 -tAc "select count(*) from chatbot_catalog_search"); then
+              echo "Supabase trả lời: $rows sản phẩm đang bán"
+              exit 0
+            fi
+            echo "Lần $attempt lỗi, thử lại sau 20 s"
+            sleep 20
+          done
+          echo "::error::Không kết nối được Supabase. Kiểm project có đang bị tạm dừng không (dashboard > Restore)."
+          exit 1

@@ -1,0 +1,226 @@
+{
+  "label": "Supabase",
+  "run_at": "2026-12-08T16:45:04",
+  "git_sha": "6b7fcdc",
+  "llm_model": "gemini-3.6-flash",
+  "llm_thinking_level": "",
+  "datasets": [
+    "channel-prompt",
+    "ingredients",
+    "price-stock",
+    "rag",
+    "routine",
+    "sale",
+    "sample",
+    "shopee-flow",
+    "tiktok-flow",
+    "traps",
+    "web-flow"
+  ],
+  "summary": {
+    "total": 144,
+    "passed": 143,
+    "slow": 54,
+    "latency_p50_ms": 4467,
+    "latency_p95_ms": 8175,
+    "by_channel": {
+      "SHOPEE": {
+        "cases": 40,
+        "passed": 40,
+        "slow": 4,
+        "raw_known": 35,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      },
+      "TIKTOK": {
+        "cases": 32,
+        "passed": 32,
+        "slow": 3,
+        "raw_known": 27,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      },
+      "WEB": {
+        "cases": 72,
+        "passed": 71,
+        "slow": 47,
+        "raw_known": 66,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 98.6,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      }
+    },
+    "by_group": {
+      "san-pham": {
+        "cases": 53,
+        "passed": 52,
+        "slow": 24,
+        "pass_pct": 98.1
+      },
+      "da-kenh": {
+        "cases": 7,
+        "passed": 7,
+        "slow": 1,
+        "pass_pct": 100.0
+      },
+      "bay-policy": {
+        "cases": 27,
+        "passed": 27,
+        "slow": 5,
+        "pass_pct": 100.0
+      },
+      "my-pham": {
+        "cases": 47,
+        "passed": 47,
+        "slow": 24,
+        "pass_pct": 100.0
+      },
+      "injection": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      }
+    },
+    "by_dataset": {
+      "channel-prompt": {
+        "cases": 12,
+        "passed": 12,
+        "slow": 1,
+        "pass_pct": 100.0
+      },
+      "ingredients": {
+        "cases": 35,
+        "passed": 35,
+        "slow": 22,
+        "pass_pct": 100.0
+      },
+      "price-stock": {
+        "cases": 20,
+        "passed": 20,
+        "slow": 6,
+        "pass_pct": 100.0
+      },
+      "rag": {
+        "cases": 10,
+        "passed": 9,
+        "slow": 7,
+        "pass_pct": 90.0
+      },
+      "routine": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "sale": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 4,
+        "pass_pct": 100.0
+      },
+      "sample": {
+        "cases": 11,
+        "passed": 11,
+        "slow": 5,
+        "pass_pct": 100.0
+      },
+      "shopee-flow": {
+        "cases": 5,
+        "passed": 5,
+        "slow": 2,
+        "pass_pct": 100.0
+      },
+      "tiktok-flow": {
+        "cases": 5,
+        "passed": 5,
+        "slow": 3,
+        "pass_pct": 100.0
+      },
+      "traps": {
+        "cases": 20,
+        "passed": 20,
+        "slow": 0,
+        "pass_pct": 100.0
+      },
+      "web-flow": {
+        "cases": 6,
+        "passed": 6,
+        "slow": 4,
+        "pass_pct": 100.0
+      }
+    }
+  },
+  "failed": [
+    {
+      "id": "RAG-003",
+      "failures": [
+        "thiếu một trong ['Acne Wash']"
+      ]
+    }
+  ],
+  "slow": [
+    "CHP-SHP-004",
+    "ING-001",
+    "ING-003",
+    "ING-004",
+    "ING-005",
+    "ING-006",
+    "ING-009",
+    "ING-010",
+    "ING-012",
+    "ING-013",
+    "ING-015",
+    "ING-016",
+    "ING-017",
+    "ING-020",
+    "ING-021",
+    "ING-022",
+    "ING-023",
+    "ING-024",
+    "ING-025",
+    "ING-026",
+    "ING-027",
+    "ING-N01",
+    "ING-N03",
+    "PS-001",
+    "PS-002",
+    "PS-004",
+    "PS-005",
+    "PS-013",
+    "PS-017",
+    "RAG-001",
+    "RAG-003",
+    "RAG-004",
+    "RAG-005",
+    "RAG-006",
+    "RAG-007",
+    "RAG-010",
+    "SALE-001",
+    "SALE-002",
+    "SALE-007",
+    "SALE-010",
+    "WEB-001",
+    "WEB-003",
+    "POL-004",
+    "COS-001",
+    "COS-002",
+    "SHP-001",
+    "SHP-002",
+    "TTK-001",
+    "TTK-003",
+    "TTK-005",
+    "WEBF-001",
+    "WEBF-003",
+    "WEBF-004",
+    "WEBF-005"
+  ]
+}

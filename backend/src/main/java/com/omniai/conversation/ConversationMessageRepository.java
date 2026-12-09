@@ -10,8 +10,6 @@ import java.util.Optional;
 
 public interface ConversationMessageRepository extends JpaRepository<ConversationMessage, Long> {
 
-    boolean existsByConversationIdAndDirectionAndMessageId(Long conversationId, Direction direction, String messageId);
-
     Optional<ConversationMessage> findByConversationIdAndDirectionAndMessageId(Long conversationId, Direction direction,
                                                                                String messageId);
 

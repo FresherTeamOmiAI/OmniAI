@@ -19,7 +19,7 @@ PUBLIC_COLUMNS = frozenset(
 )
 ALLOWED_COLUMNS = {
     "chatbot_catalog": PUBLIC_COLUMNS,
-    "chatbot_catalog_search": PUBLIC_COLUMNS | {"sku", "embedding", "description", "ingredients_inci"},
+    "chatbot_catalog_search": PUBLIC_COLUMNS | {"sku", "embedding", "description", "ingredients_inci", "in_stock"},
 }
 MAX_ROWS = 100
 # Hàm được phép (T-24.6): đủ cho câu SELECT viết sẵn (CAST embedding) và lọc đơn giản. Hàm khác (pg_sleep, set_config,
@@ -28,6 +28,12 @@ MAX_ROWS = 100
 ALLOWED_FUNCTIONS = frozenset({"cast", "lower", "upper", "coalesce", "count", "trim", "length"})
 
 SEARCH_SQL = (
+    "SELECT sku, brand, name, category, skin_types, skin_concerns, usage_time, "
+    "price_web, price_shopee, price_tiktok, description, CAST(embedding AS TEXT) AS embedding, ingredients_inci, "
+    "in_stock FROM chatbot_catalog_search ORDER BY sku LIMIT 100"
+)
+# DB chưa chạy V42 (view chưa có cột in_stock, T-58.2): đọc như trước và coi mọi sản phẩm là còn hàng.
+LEGACY_SEARCH_SQL = (
     "SELECT sku, brand, name, category, skin_types, skin_concerns, usage_time, "
     "price_web, price_shopee, price_tiktok, description, CAST(embedding AS TEXT) AS embedding, ingredients_inci "
     "FROM chatbot_catalog_search ORDER BY sku LIMIT 100"

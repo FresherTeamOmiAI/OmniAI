@@ -177,4 +177,36 @@ class TiktokTokenManagerTest {
         }
         verify(api, times(1)).refreshToken("refresh-old");
     }
+
+    /** T-58.1: credential đọc 1 lần dùng lại trong 30 s (DB ở xa), hết hạn nhớ hoặc đổi trạng thái thì đọc lại. */
+    @Test
+    void credentialIsReadOnceWithinTheCacheWindow() {
+        java.util.concurrent.atomic.AtomicReference<Instant> now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+        Clock moving = new Clock() {
+            public ZoneOffset getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            public Instant instant() {
+                return now.get();
+            }
+        };
+        TiktokTokenManager cached = new TiktokTokenManager(repository, api, PROPS, moving, TiktokRefreshLock.inMemory(),
+                TiktokTokenManager.CREDENTIAL_CACHE_TTL);
+
+        cached.validCredential(SHOP);
+        cached.validCredential(SHOP);
+        verify(repository, times(1)).findByChannelAndShopId(ChannelType.TIKTOK, SHOP);
+
+        now.set(NOW.plus(Duration.ofSeconds(31)));
+        cached.validCredential(SHOP);
+        verify(repository, times(2)).findByChannelAndShopId(ChannelType.TIKTOK, SHOP);
+
+        cached.markStatus(SHOP, ChannelCredential.Status.REVOKED); // đọc 1 lần để đổi trạng thái, xoá bản nhớ
+        assertThatThrownBy(() -> cached.validCredential(SHOP)).isInstanceOf(TiktokTokenManager.NotAuthorizedException.class);
+    }
 }

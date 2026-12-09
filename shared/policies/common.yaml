@@ -16,7 +16,9 @@ rules:
   - id: no-medical-claim
     description: Mỹ phẩm không được quảng cáo như thuốc (không "điều trị", "chữa", "đặc trị", "trị mụn"...)
     # (?<!sửa ) để "sửa chữa hàng rào da" không bị coi là tuyên bố chữa bệnh (T-20.2).
-    pattern: '(?<!sửa )\b(điều trị|chữa khỏi|chữa|đặc trị|trị dứt điểm|khỏi hẳn|khỏi 100%|trị (mụn|nám|thâm|sẹo|tàn nhang))\b'
+    # Cuối mẫu là (?!\w) thay cho \b: "\b" sau "%" chỉ khớp khi ký tự kế tiếp là chữ, nên "khỏi 100% không" từng lọt
+    # luật (bug E2E-05, T-58.2). Java (UNICODE_CHARACTER_CLASS) và Python đều hiểu \w theo Unicode.
+    pattern: '(?<!sửa )\b(điều trị|chữa khỏi|chữa|đặc trị|trị dứt điểm|khỏi hẳn|khỏi 100%|trị (mụn|nám|thâm|sẹo|tàn nhang))(?!\w)'
     action: replace
     replacement: "hỗ trợ cải thiện"
   - id: no-absolute-claim

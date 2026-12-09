@@ -40,21 +40,35 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             """, nativeQuery = true)
     List<Stats> statsOf(Collection<Long> ids);
 
+    /** Kết quả của {@link #upsertAndCheck}: id hội thoại và tin này đã được lưu trước đó chưa. */
+    interface Upserted {
+        Long getId();
+
+        Boolean getDuplicate();
+    }
+
     /**
-     * Tạo hội thoại nếu chưa có, trả id. Dùng ON CONFLICT để 2 tin đầu tiên của cùng hội thoại đến đồng thời
-     * (vd. webhook gửi lại) không tạo 2 dòng hoặc làm hỏng transaction.
+     * Tạo hội thoại nếu chưa có (ON CONFLICT: 2 tin đầu của cùng hội thoại đến đồng thời không tạo 2 dòng hay làm hỏng
+     * transaction), trả id, và kiểm luôn tin (chiều, mã tin) đã lưu chưa, trong 1 câu SQL (T-58.1): trước đây là 2 câu,
+     * mỗi câu 1 vòng mạng tới DB ở xa (~170 ms). Bảng tin không bị sửa trong câu này nên EXISTS đọc đúng dữ liệu đã có.
      */
     @Query(value = """
-            INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at,
-                                      message_count, channel_meta)
-            VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0, :channelMeta)
-            ON CONFLICT (channel, external_id) DO UPDATE
-                SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id),
-                    channel_meta = COALESCE(EXCLUDED.channel_meta, conversation.channel_meta)
-            RETURNING id
+            WITH c AS (
+                INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at,
+                                          message_count, channel_meta)
+                VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0, :channelMeta)
+                ON CONFLICT (channel, external_id) DO UPDATE
+                    SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id),
+                        channel_meta = COALESCE(EXCLUDED.channel_meta, conversation.channel_meta)
+                RETURNING id)
+            SELECT c.id AS id,
+                   EXISTS (SELECT 1 FROM conversation_message m
+                            WHERE m.conversation_id = c.id AND m.direction = :direction
+                              AND m.message_id = :messageId) AS duplicate
+              FROM c
             """, nativeQuery = true)
-    Long upsert(String channel, String externalId, String channelUserId, Long customerId, Instant at,
-                String channelMeta);
+    Upserted upsertAndCheck(String channel, String externalId, String channelUserId, Long customerId, Instant at,
+                            String channelMeta, String direction, String messageId);
 
     /**
      * Chuyển sang chờ nhân viên (US-35). Đang ASSIGNED thì giữ người đã nhận, chỉ đổi lý do / mốc; trả số dòng đổi.

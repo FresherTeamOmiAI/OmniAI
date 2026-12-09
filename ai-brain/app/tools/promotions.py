@@ -21,7 +21,9 @@ from app.tools.internal_api import _base
 
 UPCOMING_DAYS = 7
 WAIT_THRESHOLD = 0.10
-TIMEOUT_S = 2.0
+# 2 s → 5 s (T-58.1): backend trên Supabase (Sydney, ~170 ms mỗi câu SQL) trả API public mất 1–2 s; 2 s làm
+# brain báo "chưa xem được khuyến mãi" (bench 08/12). Hub chờ brain tối đa 10 s.
+TIMEOUT_S = 5.0
 VN = timezone(timedelta(hours=7))
 CHANNEL_LABELS = {"WEB": "web", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop"}
 OWNED_CHANNELS = ("WEB", "SHOPEE", "TIKTOK")

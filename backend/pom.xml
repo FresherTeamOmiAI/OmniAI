@@ -157,6 +157,8 @@
                     <systemPropertyVariables>
                         <omniai.idempotency.store>memory</omniai.idempotency.store>
                         <management.health.redis.enabled>false</management.health.redis.enabled>
+                        <!-- T-58.17: test không đọc .env của máy dev (vd. SPRING_PROFILES_ACTIVE=supabase). -->
+                        <omniai.dotenv>false</omniai.dotenv>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

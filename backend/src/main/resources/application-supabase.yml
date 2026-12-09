@@ -5,12 +5,14 @@
 spring:
   datasource:
     # Session pooler (cổng 5432) giữ 1 kết nối / client nên dùng được prepared statement như Postgres thường.
-    url: jdbc:postgresql://${SUPABASE_DB_HOST}:${SUPABASE_DB_PORT:5432}/${SUPABASE_DB_NAME:postgres}?sslmode=require
+    # reWriteBatchedInserts: lô INSERT (hibernate.jdbc.batch_size) thành 1 câu nhiều dòng, bớt vòng mạng (T-58.1).
+    url: jdbc:postgresql://${SUPABASE_DB_HOST}:${SUPABASE_DB_PORT:5432}/${SUPABASE_DB_NAME:postgres}?sslmode=require&reWriteBatchedInserts=true
     username: ${SUPABASE_DB_USER}
     password: ${SUPABASE_DB_PASSWORD}
     hikari:
-      # Gói Free giới hạn số kết nối của pooler; chừa chỗ cho ai-brain (chatbot_reader) và tools/catalog.
-      maximum-pool-size: 5
+      # Pooler gói Free giữ tối đa 15 kết nối cho mỗi cặp user + database. ai-brain dùng user chatbot_reader (pool
+      # riêng); chừa 5 cho tools/catalog và máy khác. 10 đủ cho request web + worker đồng bộ gửi song song (T-58.1).
+      maximum-pool-size: 10
   flyway:
     # db/supabase/afterMigrate.sql chạy sau MỖI lần migrate: thu quyền của anon/authenticated trên schema public,
     # để Data API (REST) của Supabase không đọc được bảng customer, hội thoại, token kênh.

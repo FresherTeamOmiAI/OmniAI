@@ -20,7 +20,7 @@ from app.catalog_access import run_select
 from app.llm.embeddings import EmbeddingError, dot
 from app.rag import semantic
 from app.rag.embed import cosine, embed
-from app.rules.sql_guard import SEARCH_PAGE_SIZE, SEARCH_SQL, SqlRejected
+from app.rules.sql_guard import LEGACY_SEARCH_SQL, SEARCH_PAGE_SIZE, SEARCH_SQL, SqlRejected
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +91,11 @@ _state_lock = threading.Lock()  # giữ _cache và _refreshing, nắm rất ng�
 _load_lock = threading.Lock()  # chỉ 1 lần đọc database tại một thời điểm
 _cache: "tuple[float, tuple[ProductRow, ...]] | None" = None
 _refreshing = False
+# Thời điểm (monotonic) phát hiện view chưa có cột in_stock (DB chưa chạy V42): đọc bằng câu SELECT cũ, mọi sản phẩm
+# coi là còn hàng. Sau LEGACY_RETRY_S giây thử lại câu mới, vì backend có thể vừa chạy migration xong (brain khởi động
+# trước backend).
+_legacy_since: float | None = None
+LEGACY_RETRY_S = 600.0
 
 
 def _spawn(task) -> None:
@@ -116,6 +121,8 @@ class ProductRow:
     embedding: tuple[float, ...] | None = None
     # INCI theo thứ tự bao bì, cách nhau ", " (V35, T-27.2). Rỗng khi DB cũ chưa có cột hoặc sản phẩm chưa khai.
     ingredients: str = ""
+    # Còn hàng hay không (V42, T-58.2): chỉ là cờ, view không lộ số tồn. DB cũ chưa có cột thì coi là còn hàng.
+    in_stock: bool = True
 
     def vector(self) -> tuple[float, ...]:
         return self.embedding if self.embedding is not None else embed(product_text(self))
@@ -284,7 +291,9 @@ def _semantic_score(question: str, products: list[ProductRow]):
     embedder = scope.current_embedder()
     if embedder is None or not products:
         return None
-    vectors = semantic.catalog_vectors(embedder, {row.sku: product_text(row) for row in products})
+    # Vector tính cho cả catalog đang nhớ (ổn định), không cho riêng tập con của câu này (T-58.2): tập con đổi theo hồ sơ,
+    # tồn kho, hoạt chất nên trước đây mỗi tập con là 1 lượt nhúng lại.
+    vectors = semantic.catalog_vectors(embedder, {row.sku: product_text(row) for row in _rows_for_vectors(products)})
     if vectors is None:
         return None
     query = scope.last_query_vector()
@@ -294,6 +303,18 @@ def _semantic_score(question: str, products: list[ProductRow]):
         except EmbeddingError:
             return None
     return lambda row: dot(query, vectors[row.sku]) if row.sku in vectors else -1.0
+
+
+def _rows_for_vectors(products: list[ProductRow]) -> list[ProductRow]:
+    """Cả catalog đang nhớ nếu nó chứa mọi sản phẩm của câu này (đúng nội dung), không thì chính các sản phẩm đó."""
+    with _state_lock:
+        cached = _cache
+    if cached is None:
+        return products
+    by_sku = {row.sku: row for row in cached[1]}
+    if all(by_sku.get(row.sku) is not None and product_text(by_sku[row.sku]) == product_text(row) for row in products):
+        return list(cached[1])
+    return products
 
 
 def _price_order(question: str) -> int:
@@ -345,9 +366,18 @@ def search_page_sql(offset: int) -> str:
     """Một trang 100 SKU, thứ tự sku cố định để ghép đủ catalog."""
     if offset < 0 or offset % SEARCH_PAGE_SIZE != 0:
         raise ValueError("offset trang search phải là bội số của 100")
+    base = LEGACY_SEARCH_SQL if _use_legacy_sql() else SEARCH_SQL
     if offset == 0:
-        return SEARCH_SQL
-    return f"{SEARCH_SQL} OFFSET {offset}"
+        return base
+    return f"{base} OFFSET {offset}"
+
+
+def in_stock_only(rows: list[ProductRow]) -> list[ProductRow]:
+    """Bỏ món đang hết hàng khỏi gợi ý, routine và dòng sản phẩm trong prompt (bug E2E-04, T-58.2).
+
+    Hỏi thẳng giá / tồn của 1 món vẫn dùng cả catalog để trả lời đúng "hết hàng".
+    """
+    return [row for row in rows if row.in_stock]
 
 
 def cache_ttl() -> float:
@@ -360,10 +390,15 @@ def cache_ttl() -> float:
 
 
 def clear_cache() -> None:
-    global _cache, _refreshing
+    global _cache, _refreshing, _legacy_since
     with _state_lock:
         _cache = None
         _refreshing = False
+        _legacy_since = None
+
+
+def _use_legacy_sql() -> bool:
+    return _legacy_since is not None and time.monotonic() - _legacy_since < LEGACY_RETRY_S
 
 
 def load_search_rows() -> list[ProductRow] | None:
@@ -446,11 +481,21 @@ def _refresh_in_background() -> None:
 
 
 def _read_all_rows() -> list[ProductRow] | None:
+    global _legacy_since
     loaded: list[ProductRow] = []
     offset = 0
     while offset <= SEARCH_PAGE_SIZE * 20:
         try:
             rows = run_select(search_page_sql(offset))
+        except psycopg.errors.UndefinedColumn:
+            if _use_legacy_sql():
+                log.warning("Không đọc được chatbot_catalog_search: UndefinedColumn")
+                return None
+            log.warning("View chatbot_catalog_search chưa có cột in_stock (DB chưa chạy V42): coi mọi món là còn hàng,"
+                        " thử lại sau %.0f giây", LEGACY_RETRY_S)
+            _legacy_since = time.monotonic()
+            loaded, offset = [], 0
+            continue
         except (SqlRejected, psycopg.Error, OSError) as error:
             log.warning("Không đọc được chatbot_catalog_search: %s", error.__class__.__name__)
             return None
@@ -469,6 +514,7 @@ def optional_price(value) -> int | None:
 def _row_from_record(record: tuple) -> ProductRow:
     sku, brand, name, category, skin_types, concerns, usage_time, web, shopee, tiktok, description, raw_vector = record[:12]
     inci = record[12] if len(record) > 12 else None
+    in_stock = record[13] if len(record) > 13 and record[13] is not None else True
     row = ProductRow(
         sku=sku,
         brand=brand,
@@ -483,6 +529,7 @@ def _row_from_record(record: tuple) -> ProductRow:
         description=description or "",
         embedding=_parse_vector(raw_vector),
         ingredients=inci or "",
+        in_stock=bool(in_stock),
     )
     # Vector có sẵn trong DB thì parse 1 lần lúc nạp; sản phẩm chưa index thì nhúng 1 lần ở đây, không mỗi câu chat.
     return row if row.embedding is not None else replace(row, embedding=embed(product_text(row)))

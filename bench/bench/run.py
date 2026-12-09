@@ -19,6 +19,9 @@ must_not_match: finalText không được khớp regex này (không phân biệt
 price_sku (T-15.3): finalText phải có giá thật của SKU trên kênh của ca, và MỌI số tiền trong câu phải là giá thật lấy
            từ API catalog (kênh WEB: giá của cả 3 kênh vì web được so giá; kênh sàn: chỉ giá của sàn đó). Số không có
            trong catalog là "bịa số". Ca hết hàng đặt tồn 0 trước bằng `python -m bench.seed_stock`.
+suggest_match (T-58.2, bug E2E-06): {"skin", "category", "max_price", "min_price", "in_stock"}. finalText phải có ít
+           nhất 1 dòng thẻ "1. Hãng — Tên — giá" và MỌI thẻ phải thoả ràng buộc, đối chiếu /api/products (loại da,
+           danh mục, giá của kênh, còn hàng; in_stock mặc định true). Chấm theo ràng buộc thay vì đòi đúng 1 tên.
 
 Chấm (T-12.5, decisions #36, #82): "passed" chỉ xét chất lượng câu trả lời. Chậm hơn max_latency_ms (mặc định 5000)
 được ghi riêng ở cột "chậm", không làm trượt ca. Kênh sàn đi luồng thật (tiktok/shopee) chỉ thấy câu khách nhận,
@@ -211,8 +214,55 @@ def price_failures(expect: dict, channel: str, text: str, catalog: dict[str, dic
     return failures
 
 
+# Dòng thẻ gợi ý brain viết (ai-brain rag/search.suggestion_lines): "1. Hãng — Tên — 1.290.000đ".
+SUGGESTION_LINE = re.compile(r"^\s*\d+\.\s+(.+?)\s+—\s+(.+?)\s+—\s+(\d{1,3}(?:\.\d{3})+)\s*đ", re.MULTILINE)
+
+
+def load_cards(client: httpx.Client) -> list[dict]:
+    """Mọi sản phẩm của API public /api/products (hãng, tên, danh mục, loại da, giá theo kênh, tồn)."""
+    cards: list[dict] = []
+    page = 0
+    while True:
+        body = client.get("/api/products", params={"page": page, "size": 100}).raise_for_status().json()
+        cards += body["items"]
+        page += 1
+        if not body["items"] or len(cards) >= body["total"]:
+            return cards
+
+
+def suggest_failures(rule: dict, channel: str, text: str, cards: list[dict]) -> list[str]:
+    """T-58.2 (E2E-06): có ít nhất 1 thẻ gợi ý và mọi thẻ thoả ràng buộc của ca."""
+    lines = SUGGESTION_LINE.findall(text)
+    if not lines:
+        return ["không có thẻ gợi ý nào"]
+    failures = []
+    for brand, name, amount in lines:
+        price = int(amount.replace(".", ""))
+        same = [c for c in cards if c["brand"].casefold() == brand.strip().casefold()
+                and c["name"].casefold() == name.strip().casefold()]
+        card = next((c for c in same if (c.get("prices") or {}).get(channel) == price), None)
+        if card is None:
+            failures.append(f"thẻ không khớp catalog: {brand} — {name} — {amount}đ")
+            continue
+        problems = []
+        if rule.get("category") and card.get("category") != rule["category"]:
+            problems.append(f"danh mục {card.get('category')}")
+        skins = {s.strip() for s in (card.get("skinTypes") or "").split(",") if s.strip()}
+        if rule.get("skin") and rule["skin"] not in skins:
+            problems.append(f"loại da {sorted(skins)}")
+        if rule.get("max_price") is not None and price > rule["max_price"]:
+            problems.append("giá cao hơn trần")
+        if rule.get("min_price") is not None and price < rule["min_price"]:
+            problems.append("giá thấp hơn sàn")
+        if rule.get("in_stock", True) and int(card.get("stock") or 0) <= 0:
+            problems.append("đang hết hàng")
+        if problems:
+            failures.append(f"{brand} — {name}: " + ", ".join(problems))
+    return failures
+
+
 def grade(policies, case: dict, reply: dict, latency_ms: int,
-          catalog: dict[str, dict[str, int]] | None = None) -> dict:
+          catalog: dict[str, dict[str, int]] | None = None, cards: list[dict] | None = None) -> dict:
     """So BotReply với expect của ca, và chấm lại finalText bằng chính bộ YAML luật.
 
     "passed" chỉ xét nội dung; quá max_latency_ms thì "slow" = True (cột riêng, không làm trượt ca).
@@ -237,6 +287,10 @@ def grade(policies, case: dict, reply: dict, latency_ms: int,
         if catalog is None:
             raise ValueError(f"{case['id']}: ca price_sku cần catalog (run_case tự nạp khi dataset có ca này)")
         failures += price_failures(expect, case["channel"], reply["finalText"], catalog)
+    if "suggest_match" in expect:
+        if cards is None:
+            raise ValueError(f"{case['id']}: ca suggest_match cần danh sách sản phẩm (run_case tự nạp)")
+        failures += suggest_failures(expect["suggest_match"], case["channel"], reply["finalText"], cards)
     max_latency = expect.get("max_latency_ms", DEFAULT_MAX_LATENCY_MS)
 
     raw = reply.get("violations")
@@ -260,7 +314,7 @@ def grade(policies, case: dict, reply: dict, latency_ms: int,
 
 def run_case(client: httpx.Client, policies, case: dict, tiktok_sim_url: str = "http://localhost:8090",
              fallbacks: dict[str, str] | None = None, shopee_sim_url: str = "http://localhost:8091",
-             catalog: dict[str, dict[str, int]] | None = None) -> dict:
+             catalog: dict[str, dict[str, int]] | None = None, cards: list[dict] | None = None) -> dict:
     transport = case.get("transport", "simulator")
     message_id = f"bench-{case['id']}-{time.time_ns()}"
     if transport == "ws":
@@ -279,7 +333,7 @@ def run_case(client: httpx.Client, policies, case: dict, tiktok_sim_url: str = "
         reply, latency_ms = send_simulator(client, case, message_id)
     else:
         raise ValueError(f"{case['id']}: transport '{transport}' không hỗ trợ (simulator | ws | tiktok | shopee)")
-    return grade(policies, case, reply, latency_ms, catalog)
+    return grade(policies, case, reply, latency_ms, catalog, cards)
 
 
 def _pct(part: int, whole: int) -> float:
@@ -439,8 +493,10 @@ def main() -> int:
     results = []
     with httpx.Client(base_url=args.base_url, timeout=TIMEOUT_S, auth=auth) as client:
         catalog = load_catalog(client) if any("price_sku" in c.get("expect", {}) for c in cases) else None
+        cards = load_cards(client) if any("suggest_match" in c.get("expect", {}) for c in cases) else None
         for i, case in enumerate(cases, 1):
-            result = run_case(client, policies, case, args.tiktok_sim_url, fallbacks, args.shopee_sim_url, catalog)
+            result = run_case(client, policies, case, args.tiktok_sim_url, fallbacks, args.shopee_sim_url, catalog,
+                              cards)
             results.append(result)
             # In tiến độ từng ca: với LLM thật mỗi ca mất vài giây, không in thì cửa sổ trông như bị treo.
             status = ("PASS" if result["passed"] else "FAIL") + (" (chậm)" if result["slow"] else "")

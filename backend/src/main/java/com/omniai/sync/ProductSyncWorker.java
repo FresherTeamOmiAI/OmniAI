@@ -6,6 +6,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 /** Quét hàng đợi product_channel_sync mỗi {@code omniai.sync.poll-interval-ms} và gửi các dòng đến hạn. */
 @Component
@@ -35,10 +38,39 @@ public class ProductSyncWorker {
         }
     }
 
-    /** 1 lượt: nhận các dòng đến hạn rồi gửi lần lượt. Trả số dòng đã xử lý. */
+    /**
+     * 1 lượt: nhận các dòng đến hạn rồi gửi, tối đa {@code omniai.sync.concurrency} dòng cùng lúc (T-58.1). Trả về khi
+     * mọi dòng của lượt đã xử lý xong. Mỗi dòng có transaction riêng; 1 dòng lỗi không làm dừng các dòng khác.
+     */
     public int runOnce() {
         List<ProductSyncRepository.Claimed> due = service.claimDue();
-        due.forEach(service::deliver);
+        if (props.concurrency() <= 1 || due.size() <= 1) {
+            due.forEach(this::deliverQuietly);
+            return due.size();
+        }
+        Semaphore permits = new Semaphore(props.concurrency());
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (ProductSyncRepository.Claimed claimed : due) {
+                pool.submit(() -> {
+                    permits.acquireUninterruptibly();
+                    try {
+                        deliverQuietly(claimed);
+                    } finally {
+                        permits.release();
+                    }
+                });
+            }
+        }
         return due.size();
+    }
+
+    private void deliverQuietly(ProductSyncRepository.Claimed claimed) {
+        try {
+            service.deliver(claimed);
+        } catch (RuntimeException e) {
+            // Dòng giữ lease: hết lease thì lượt sau nhận lại (giống trước đây khi lỗi làm dừng cả lượt).
+            log.error("Gửi đồng bộ {} {} {} lỗi: {}", claimed.getProductId(), claimed.getChannelCode(),
+                    claimed.getAspect(), e.toString());
+        }
     }
 }

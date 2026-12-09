@@ -91,7 +91,7 @@ Danh sách dữ liệu đi/về do team chốt ngày 11/11 (decisions #23) và b
 | Kênh ngoài | Simulator Shopee và TikTok Shop theo schema của Shopee Open Platform, TikTok Shop API (gửi webhook về hub, nhận dữ liệu từ hub) | |
 
 ### 2.5 Môi trường vận hành
-Máy dev Windows chạy bằng `tools/systembat/*.bat`. Cần JDK 21, Maven 3.9+, Python 3.11+, Node 20.19+, Docker Desktop. Hạ tầng (Postgres 16 + pgvector, Redis, RabbitMQ) chạy bằng Docker Compose. Cổng: web 5173, backend 8080, AI Brain 8000.
+Máy dev Windows chạy bằng `tools/systembat/*.bat`. Cần JDK 21, Maven 3.9+, Python 3.11+, Node 20.19+, Docker Desktop. Hạ tầng (Postgres 16 + pgvector, Redis) chạy bằng Docker Compose; DB chính chạy trên Supabase (decisions #33, #97). Cổng: web 5173, backend 8080, AI Brain 8000.
 
 ### 2.6 Ràng buộc
 | # | Ràng buộc | Nguồn |
@@ -503,7 +503,7 @@ Mỗi UC gồm: tiền điều kiện → hậu điều kiện, luồng chính, 
 ## 5. Yêu cầu giao diện ngoài
 - **Người dùng:** store `/` (danh sách, lọc, chi tiết, đặt hàng demo, banner demo); chat widget trên mọi trang của store; trang admin (`/admin/policy`, `/admin/products` đã có; khuyến mãi, inbox, đơn sàn, trạng thái đồng bộ, danh tính, báo cáo bench sẽ thêm theo sprint).
 - **Kênh:** WEB qua WebSocket `/ws/chat`; SHOPEE, TIKTOK qua simulator theo schema thật (S2), gồm webhook về hub và API nhận dữ liệu từ hub (trụ E); simulator chung `POST /api/simulator/{channel}/messages` cho bench và trang thử luật.
-- **Phần mềm:** backend gọi AI Brain qua `POST /chat` (JSON snake_case, timeout 10 s, lỗi thì handoff); AI Brain gọi LLM miễn phí qua interface `LLMProvider`; PostgreSQL 16 + pgvector; Redis và RabbitMQ dùng từ S7.
+- **Phần mềm:** backend gọi AI Brain qua `POST /chat` (JSON snake_case, timeout 10 s, lỗi thì handoff); AI Brain gọi LLM miễn phí qua interface `LLMProvider`; PostgreSQL 16 + pgvector; Redis dùng từ S7. RabbitMQ dự kiến ban đầu nhưng không cần: hàng đợi webhook là bảng `inbound_event` (decisions #94), đã bỏ khỏi hạ tầng ngày 08/12 (decisions #98).
 - Hợp đồng chi tiết: [api-contracts.md](../specs/api-contracts.md).
 
 ## 6. Yêu cầu phi chức năng

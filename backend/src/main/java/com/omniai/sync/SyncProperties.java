@@ -14,6 +14,8 @@ import java.time.Duration;
  * @param retryBackoff chờ trước lần thử lại đầu, các lần sau gấp đôi
  * @param lease        thời gian giữ dòng đang gửi để worker khác không nhận trùng
  * @param batchSize    số dòng nhận mỗi lượt quét
+ * @param concurrency  số dòng gửi song song trong 1 lượt (T-58.1). DB ở xa (Supabase ~170 ms mỗi vòng) thì mỗi dòng mất
+ *                     ~2 s chủ yếu là chờ mạng; gửi song song vài dòng cho lượt đồng bộ đầu nhanh hơn. 1 = tuần tự như cũ
  */
 @ConfigurationProperties(prefix = "omniai.sync")
 public record SyncProperties(
@@ -22,5 +24,6 @@ public record SyncProperties(
         @DefaultValue("4") int maxAttempts,
         @DefaultValue("2s") Duration retryBackoff,
         @DefaultValue("60s") Duration lease,
-        @DefaultValue("20") int batchSize) {
+        @DefaultValue("20") int batchSize,
+        @DefaultValue("4") int concurrency) {
 }

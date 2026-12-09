@@ -1,12 +1,13 @@
 # Kịch bản demo OmniAI (≤ 15 phút)
 
-> Cập nhật: 2026-12-07 · mục F diễn tập 2 trên code cuối (11/11); 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
+> Cập nhật: 2026-12-08 · mục A, E: chạy trên Supabase (decisions #97), bước làm ấm, dự phòng DB local; 2026-12-07 · mục F diễn tập 2 trên code cuối (11/11); 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
 > Diễn tập: ghi kết quả ở mục F (AC: diễn tập 2 lần).
 
 ## A. Chuẩn bị (trước giờ demo 30 phút)
-1. Docker Desktop chạy; `.env` có `LLM_API_KEY`, cùng `INTERNAL_API_TOKEN` cho backend và ai-brain, `LLM_THINKING_LEVEL=minimal`, `OTP_SENDER=log`, **không** đặt `SPRING_PROFILES_ACTIVE=supabase` (dùng DB local).
-   - Ảnh sản phẩm: project Supabase cũ đã ngừng, nên tải ảnh 1 lần bằng `python tools\catalog\local_images.py fetch` và đặt `SUPABASE_URL=http://localhost:8093` (run-all tự bật server ảnh, decisions #92).
-2. `tools\systembat\run-all.bat`; kiểm `http://localhost:8080/actuator/health`, `http://localhost:8000/health`.
+1. Docker Desktop chạy (Redis + DB của simulator Shopee); `.env` có `LLM_API_KEY`, cùng `INTERNAL_API_TOKEN` cho backend và ai-brain, `LLM_THINKING_LEVEL=minimal`, `OTP_SENDER=log`, `SPRING_PROFILES_ACTIVE=supabase` + `SUPABASE_DB_*`, `CHATBOT_DB_URL` trỏ pooler, `SUPABASE_URL=https://<project-ref>.supabase.co` (DB và ảnh trên Supabase, decisions #97).
+   - Supabase gói Free tự dừng sau 7 ngày không dùng: trước demo mở dashboard kiểm project đang chạy (dừng thì bấm Restore, chờ ~2 phút). Workflow keep-alive chạy 3 ngày/lần.
+   - Không vào được Supabase: để trống `SPRING_PROFILES_ACTIVE`, dùng 2 URL local của ai-brain, ảnh local (`python tools\catalog\local_images.py fetch`, `SUPABASE_URL=http://localhost:8093`, decisions #92).
+2. `tools\systembat\run-all.bat`; kiểm `http://localhost:8080/actuator/health`, `http://localhost:8000/health`. Gửi 1 tin chat thử trên store để **làm ấm** (tin đầu sau khởi động mất ~10 s vì mở kết nối tới Supabase; các tin sau ~4 s).
 3. `python -m bench.seed_sale` (khuyến mãi mẫu). Ủy quyền TikTok 1 lần (`/api/admin/channels/tiktok/authorize`).
 4. Mở sẵn các tab: store `:5173`, `/account/profile`, `/account/link`, simulator Shopee `:8091/ui`, simulator TikTok `:8090/ui`, `/admin/conversations`, `/admin/products`, `/admin/policy`.
 5. Chạy trước 1 lượt bench để có số: `run-bench.bat --dataset datasets --history Demo`.
@@ -37,6 +38,7 @@
 ## E. Phương án dự phòng
 - Gemini chậm / hết quota: chuyển `LLM_PROVIDER=groq` (cần key), hoặc trình chiếu video ghi trước và báo cáo bench đã lưu.
 - Simulator lỗi: dùng `/admin/policy` (thử luật 3 kênh cùng lúc) để minh hoạ luật sàn.
+- Supabase không vào được (bị dừng, mất mạng): đổi `.env` sang DB local như bước A.1 (tin chat ~1,5 s), chạy lại `run-all.bat`, ủy quyền TikTok và `resync` 2 sàn.
 
 ## F. Diễn tập
 | Lần | Ngày | Thời lượng | Cảnh lỗi | Sửa |

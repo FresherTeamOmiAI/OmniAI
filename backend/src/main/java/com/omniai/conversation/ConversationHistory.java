@@ -29,6 +29,12 @@ public class ConversationHistory implements TurnHistory {
         Conversation conversation = conversations
                 .findByChannelAndExternalId(message.channel(), message.conversationId())
                 .orElse(null);
+        return turnsOf(conversation, message, messages);
+    }
+
+    /** Lượt trước của đúng cuộc chat này (dùng chung với {@link ConversationTurnContext}, T-58.1). */
+    static List<BrainTurn> turnsOf(Conversation conversation, CanonicalMessage message,
+                                   ConversationMessageRepository messages) {
         if (conversation == null || !message.channelUserId().equals(conversation.getChannelUserId())) {
             return List.of();
         }

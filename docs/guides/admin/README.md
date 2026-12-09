@@ -227,6 +227,7 @@ vd. câu "Web shop có rẻ hơn không? cho mình xin link" thì Shopee, TikTok
 
 Mục tiêu T-46.4: **người ngoài team tự làm theo tài liệu này được**. Người diễn tập chỉ đọc tài liệu, không được hỏi
 nhóm; người quan sát ghi lại chỗ vướng.
+Cách tổ chức buổi diễn tập và phiếu ghi kết quả in được: [../dien-tap/README.md](../dien-tap/README.md) (T-58.16).
 
 | # | Việc | Đạt khi |
 |---|---|---|

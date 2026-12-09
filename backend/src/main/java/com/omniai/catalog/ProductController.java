@@ -20,10 +20,12 @@ public class ProductController {
 
     private final ProductRepository repository;
     private final ProductService service;
+    private final CatalogReadCache cache;
 
-    public ProductController(ProductRepository repository, ProductService service) {
+    public ProductController(ProductRepository repository, ProductService service, CatalogReadCache cache) {
         this.repository = repository;
         this.service = service;
+        this.cache = cache;
     }
 
     /**
@@ -44,12 +46,18 @@ public class ProductController {
 
     /**
      * Giá theo kênh và tồn kho của một SKU đang bán (US-15). AI Brain gọi endpoint này, không đọc cột stock
-     * trên view chatbot. Sản phẩm ẩn trả 404.
+     * trên view chatbot. Sản phẩm ẩn trả 404. T-58.1: nhớ ngắn hạn trong {@link CatalogReadCache}, xoá ngay sau khi
+     * sản phẩm / giá / tồn đổi (sự kiện sau commit), nên câu trả lời giá / tồn vẫn đúng DB.
      */
     @GetMapping("/sku/{sku}")
     public ResponseEntity<PriceStockView> bySku(@PathVariable String sku) {
-        return repository.findBySkuAndActiveTrue(sku)
-                .map(product -> ResponseEntity.ok(PriceStockView.from(product)))
+        return cache.priceStock().get(sku)
+                .or(() -> repository.findBySkuAndActiveTrue(sku).map(PriceStockView::from)
+                        .map(view -> {
+                            cache.priceStock().put(sku, view);
+                            return view;
+                        }))
+                .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
