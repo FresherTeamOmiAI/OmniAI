@@ -71,7 +71,7 @@ public class AgentReplyService {
         ChannelSender sender = senders.stream().filter(s -> s.channel() == c.getChannel()).findFirst()
                 .orElseThrow(() -> new IllegalStateException("Chưa gửi được ra kênh " + c.getChannel()));
         try {
-            sender.sendText(c.getChannelUserId(), metadataOf(c), checked.finalText());
+            sender.sendAgentText(c.getChannelUserId(), metadataOf(c), checked.finalText());
         } catch (RuntimeException e) {
             log.warn("Admin {} gửi tin vào hội thoại {} lỗi: {}", admin, conversationId, e.toString());
             throw new NotDelivered("Không gửi được tới khách: " + e.getMessage(), e);

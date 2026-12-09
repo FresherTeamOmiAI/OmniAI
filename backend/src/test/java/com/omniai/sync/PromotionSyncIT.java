@@ -201,6 +201,30 @@ class PromotionSyncIT {
         assertThat(row(id)).containsEntry("desired", "OFF").containsEntry("status", "SYNCED");
     }
 
+    /** T-58.4 (TC-52-04): bật lại sau khi tắt → activity mới với tiêu đề khác activity cũ (TikTok cấm trùng tiêu đề). */
+    @Test
+    void reEnableCreatesNewActivityWithDistinctTitle() throws Exception {
+        long id = create(promotion("TIKTOK", "FLASH_SALE", now().plus(Duration.ofHours(1)), now().plus(Duration.ofDays(1))));
+        worker.runOnce();
+        mvc.perform(patch("/api/admin/promotions/" + id + "/enabled").with(ADMIN).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false}")).andExpect(status().isOk());
+        worker.runOnce();
+
+        when(tiktok.getActivity(anyString(), eq("act-1"))).thenReturn(new TiktokModels.Activity("act-1", "t", "DEACTIVATED", 1, 2));
+        when(tiktok.createActivity(anyString(), any())).thenReturn(new TiktokModels.ActivityResult("act-2", "t", "NOT_START", 1, 1));
+        mvc.perform(patch("/api/admin/promotions/" + id + "/enabled").with(ADMIN).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":true}")).andExpect(status().isOk());
+        worker.runOnce();
+
+        ArgumentCaptor<TiktokModels.ActivityBody> bodies = ArgumentCaptor.forClass(TiktokModels.ActivityBody.class);
+        verify(tiktok, times(2)).createActivity(eq("shop-1"), bodies.capture());
+        String first = bodies.getAllValues().get(0).title();
+        String second = bodies.getAllValues().get(1).title();
+        assertThat(first).endsWith(" #" + id);
+        assertThat(second).isNotEqualTo(first).matches(".* #" + id + "-[0-9a-z]{1,5}").hasSizeLessThanOrEqualTo(50);
+        assertThat(row(id)).containsEntry("desired", "LIVE").containsEntry("status", "SYNCED").containsEntry("external_id", "act-2");
+    }
+
     @Test
     void voucherOnTiktokAndShopeePromotionsAreUnsupportedWebIsIgnored() throws Exception {
         long voucher = create(promotion("TIKTOK", "VOUCHER", now(), now().plus(Duration.ofDays(1))));

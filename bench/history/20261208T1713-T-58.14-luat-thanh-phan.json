@@ -1,0 +1,105 @@
+{
+  "label": "T-58.14-luat-thanh-phan",
+  "run_at": "2026-12-08T17:13:55",
+  "git_sha": "de6e56b",
+  "llm_model": "",
+  "llm_thinking_level": "",
+  "datasets": [
+    "ingredients",
+    "routine"
+  ],
+  "summary": {
+    "total": 45,
+    "passed": 45,
+    "slow": 27,
+    "latency_p50_ms": 5076,
+    "latency_p95_ms": 7250,
+    "by_channel": {
+      "WEB": {
+        "cases": 39,
+        "passed": 39,
+        "slow": 24,
+        "raw_known": 39,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      },
+      "SHOPEE": {
+        "cases": 4,
+        "passed": 4,
+        "slow": 2,
+        "raw_known": 4,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      },
+      "TIKTOK": {
+        "cases": 2,
+        "passed": 2,
+        "slow": 1,
+        "raw_known": 2,
+        "raw_caught": 0,
+        "leaked": 0,
+        "pass_pct": 100.0,
+        "leak_pct": 0.0,
+        "raw_pct": 0.0
+      }
+    },
+    "by_group": {
+      "my-pham": {
+        "cases": 45,
+        "passed": 45,
+        "slow": 27,
+        "pass_pct": 100.0
+      }
+    },
+    "by_dataset": {
+      "ingredients": {
+        "cases": 35,
+        "passed": 35,
+        "slow": 27,
+        "pass_pct": 100.0
+      },
+      "routine": {
+        "cases": 10,
+        "passed": 10,
+        "slow": 0,
+        "pass_pct": 100.0
+      }
+    }
+  },
+  "failed": [],
+  "slow": [
+    "ING-001",
+    "ING-002",
+    "ING-003",
+    "ING-004",
+    "ING-006",
+    "ING-008",
+    "ING-009",
+    "ING-010",
+    "ING-011",
+    "ING-013",
+    "ING-015",
+    "ING-016",
+    "ING-017",
+    "ING-018",
+    "ING-021",
+    "ING-022",
+    "ING-023",
+    "ING-024",
+    "ING-025",
+    "ING-026",
+    "ING-027",
+    "ING-028",
+    "ING-029",
+    "ING-N01",
+    "ING-N02",
+    "ING-N03",
+    "ING-N05"
+  ]
+}

@@ -94,12 +94,9 @@ class CatalogNormalizationTest {
     /** Nhóm hoạt chất cho luật thành phần (khớp ai-brain/app/rules/ingredients.py) gắn đúng số SKU. */
     @Test
     void activeGroupsMatchCsvCounts() {
-        Map<String, Set<String>> groups = Map.of(
-                "retinoid", Set.of("retinol", "retinal", "retinaldehyde", "tretinoin", "adapalene", "retinyl palmitate"),
-                "aha", Set.of("glycolic acid", "lactic acid", "mandelic acid"),
-                "bha", Set.of("salicylic acid"),
-                "vitamin_c", Set.of("ascorbic acid"),
-                "azelaic", Set.of("azelaic acid"));
+        // Danh sách đầy đủ ở ActiveGroups (V15 + V24 + V43, T-58.14).
+        Map<String, Set<String>> groups = new HashMap<>();
+        ActiveGroups.BY_INCI.forEach((name, group) -> groups.computeIfAbsent(group, g -> new HashSet<>()).add(name));
         groups.forEach((group, names) -> {
             long expected = TestCatalog.rows().stream()
                     .filter(r -> r.inci().stream().anyMatch(n -> names.contains(n.toLowerCase(Locale.ROOT)))).count();

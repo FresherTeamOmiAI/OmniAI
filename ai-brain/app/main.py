@@ -24,6 +24,12 @@ if not _app_log.handlers:
     _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     _app_log.addHandler(_handler)
     _app_log.setLevel(logging.INFO)
+    # BRAIN_LOG_FILE: ghi thêm ra file (run-brain.bat đặt logs/brain.log) để bộ test trình duyệt đối chiếu token với log
+    # backend (T-58.4, TC-42-01). Không đặt thì chỉ in ra stderr như trước.
+    if os.environ.get("BRAIN_LOG_FILE"):
+        _file = logging.FileHandler(os.environ["BRAIN_LOG_FILE"], encoding="utf-8")
+        _file.setFormatter(_handler.formatter)
+        _app_log.addHandler(_file)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):

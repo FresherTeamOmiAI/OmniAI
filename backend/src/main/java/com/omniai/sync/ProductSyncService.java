@@ -292,7 +292,12 @@ public class ProductSyncService {
             tx.executeWithoutResult(s -> markSynced(key, attempt, sentId));
         } catch (RuntimeException e) {
             boolean retryable = !(e instanceof SyncException se) || se.retryable();
-            tx.executeWithoutResult(s -> markFailed(key, attempt, e, retryable));
+            tx.executeWithoutResult(s -> {
+                markFailed(key, attempt, e, retryable);
+                if (e instanceof ListingGoneException && aspect != SyncAspect.PRODUCT) {
+                    requeueProduct(key);
+                }
+            });
         }
     }
 
@@ -353,6 +358,20 @@ public class ProductSyncService {
             st.setUpdatedAt(at);
             states.save(st);
         }
+    }
+
+    /** Mã sàn không còn: gửi lại PRODUCT ngay, connector sẽ tạo lại sản phẩm và lưu mã mới (T-58.4). */
+    private void requeueProduct(ProductSyncState.Key key) {
+        states.findById(new ProductSyncState.Key(key.getProductId(), key.getChannel(), SyncAspect.PRODUCT))
+                .filter(s -> s.getStatus() != SyncStatus.PENDING)
+                .ifPresent(s -> {
+                    Instant now = clock.instant();
+                    s.setStatus(SyncStatus.PENDING);
+                    s.setAttempts(0);
+                    s.setNextAttemptAt(now);
+                    s.setUpdatedAt(now);
+                    log.warn("Mã {} của sản phẩm #{} không còn trên sàn: xếp lại để tạo lại", key.getChannel(), key.getProductId());
+                });
     }
 
     private void markFailed(ProductSyncState.Key key, Attempt attempt, RuntimeException error, boolean retryable) {

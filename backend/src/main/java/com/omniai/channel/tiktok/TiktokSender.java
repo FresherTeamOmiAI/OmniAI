@@ -26,11 +26,27 @@ public class TiktokSender implements ChannelSender {
 
     @Override
     public void sendText(String channelUserId, Map<String, Object> metadata, String text) {
-        Object shopId = metadata.get("shopId");
-        Object conversationId = metadata.get("tiktokConversationId");
-        if (shopId == null || conversationId == null) {
+        client.sendText(shopId(metadata), conversationId(metadata), text);
+    }
+
+    @Override
+    public void sendAgentText(String channelUserId, Map<String, Object> metadata, String text) {
+        client.sendAgentText(shopId(metadata), conversationId(metadata), text);
+    }
+
+    private static String shopId(Map<String, Object> metadata) {
+        return required(metadata, "shopId");
+    }
+
+    private static String conversationId(Map<String, Object> metadata) {
+        return required(metadata, "tiktokConversationId");
+    }
+
+    private static String required(Map<String, Object> metadata, String key) {
+        Object value = metadata.get(key);
+        if (value == null) {
             throw new IllegalArgumentException("Thiếu shopId hoặc tiktokConversationId để gửi tin TikTok");
         }
-        client.sendText(shopId.toString(), conversationId.toString(), text);
+        return value.toString();
     }
 }

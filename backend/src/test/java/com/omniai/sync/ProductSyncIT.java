@@ -62,6 +62,8 @@ class ProductSyncIT {
         final List<String> stocks = Collections.synchronizedList(new ArrayList<>());
         final Deque<RuntimeException> script = new ArrayDeque<>();
         RuntimeException always;
+        /** Lỗi 1 lần cho lần gửi giá kế tiếp (T-58.4). */
+        RuntimeException priceFailure;
         volatile boolean ready = true;
         volatile Set<SyncAspect> aspects = ALL;
 
@@ -89,6 +91,11 @@ class ProductSyncIT {
         /** Ghi "externalId=giá" để kiểm đúng sản phẩm, đúng giá của kênh. */
         @Override
         public synchronized void pushPrice(ProductSnapshot product, String externalId) {
+            RuntimeException failure = priceFailure;
+            priceFailure = null;
+            if (failure != null) {
+                throw failure;
+            }
             prices.add(externalId + "=" + product.price());
         }
 
@@ -118,6 +125,7 @@ class ProductSyncIT {
             stocks.clear();
             script.clear();
             always = null;
+            priceFailure = null;
             ready = true;
             aspects = ALL;
         }
@@ -400,6 +408,27 @@ class ProductSyncIT {
         mvc.perform(post("/api/admin/sync/products/" + p.getId() + "/web/link").with(httpBasic("admin", "admin"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"externalId\":\"1\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** T-58.4: sàn báo mã sản phẩm không còn khi gửi giá → dòng PRODUCT được xếp lại để tạo lại, giá gửi lại sau. */
+    @Test
+    void listingGoneOnPriceRequeuesProduct() throws Exception {
+        shopee.ready = false;
+        Product p = create("Serum bị xoá trên sàn");
+        drain(5);
+        assertThat(tiktok.pushes).hasSize(1);
+        assertThat(state(p, "TIKTOK").getStatus()).isEqualTo(SyncStatus.SYNCED);
+
+        tiktok.priceFailure = new ListingGoneException("The product ID does not exist", null);
+        ProductRequest cheaper = request(p.getSku(), "Serum bị xoá trên sàn", null);
+        cheaper.prices().put("TIKTOK", 199_000L);
+        productService.update(p.getId(), cheaper);
+        drain(10);
+
+        assertThat(tiktok.pushes).hasSize(2); // PRODUCT gửi lại (connector thật sẽ tạo mới)
+        assertThat(tiktok.pushes.get(1).price()).isEqualTo(199_000L);
+        assertThat(state(p, "TIKTOK").getStatus()).isEqualTo(SyncStatus.SYNCED);
+        assertThat(state(p, "TIKTOK", SyncAspect.PRICE).getStatus()).isEqualTo(SyncStatus.SYNCED);
     }
 
     // ---------- hết lượt, lỗi không thử lại, admin ----------

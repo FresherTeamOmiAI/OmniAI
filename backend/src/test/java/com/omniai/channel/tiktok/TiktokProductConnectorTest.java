@@ -145,6 +145,32 @@ class TiktokProductConnectorTest {
         assertThatThrownBy(() -> connector.push(unknownCategory, null)).hasMessageContaining("shampoo");
     }
 
+    /** T-58.4: sản phẩm bị xoá trên sàn (simulator khởi động lại) thì sửa lỗi "không tồn tại" → tạo lại, trả mã mới. */
+    @Test
+    void recreatesProductGoneFromPlatform() {
+        expectImageDownload();
+        when(client.editProduct(eq(SHOP), eq("OLD"), any()))
+                .thenThrow(new TiktokApiException(TiktokErrorCode.PRODUCT_NOT_EXIST.code(), "The product does not exist", "R", 200));
+        when(client.createProduct(eq(SHOP), any())).thenReturn(new ProductResult("NEW", List.of(new ProductSkuRef("NS", "CERA-SER-01"))));
+
+        assertThat(connector.push(snapshot("CeraVe Serum", true), "OLD:OS")).isEqualTo("NEW:NS");
+
+        ArgumentCaptor<ProductBody> body = ArgumentCaptor.forClass(ProductBody.class);
+        verify(client).createProduct(eq(SHOP), body.capture());
+        assertThat(body.getValue().skus().get(0).id()).isNull(); // SKU mới, không mang sku_id cũ
+        assertThat(body.getValue().idempotencyKey()).isEqualTo("omniai-product-42");
+        verify(client, never()).setProductActive(anyString(), anyString(), anyBoolean());
+    }
+
+    /** Giá / tồn gửi lên mã đã mất: báo ListingGone (thử lại được) để service xếp lại dòng PRODUCT. */
+    @Test
+    void priceOnGoneProductReportsListingGone() {
+        org.mockito.Mockito.doThrow(new TiktokApiException(TiktokErrorCode.PRODUCT_ID_NOT_FOUND.code(), "The product ID does not exist", "R", 200))
+                .when(client).updatePrice(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyLong());
+        assertThatThrownBy(() -> connector.pushPrice(snapshot("x", true), "OLD:OS"))
+                .isInstanceOfSatisfying(com.omniai.sync.ListingGoneException.class, e -> assertThat(e.retryable()).isTrue());
+    }
+
     @Test
     void notReadyWithoutAuthorizedShop() {
         when(tokens.activeShopId()).thenReturn(Optional.empty());

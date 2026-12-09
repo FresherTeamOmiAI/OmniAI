@@ -26,7 +26,9 @@ import java.util.Set;
  *   <li>Bắt đầu: TikTok không nhận {@code begin_time} trong quá khứ, nên khuyến mãi đã bắt đầu trên hub được tạo với
  *       {@code begin_time} = bây giờ + {@link #BEGIN_LEAD_SECONDS}; activity đang chạy thì giữ nguyên giờ bắt đầu.</li>
  *   <li>SKU chưa có trên TikTok (chưa đồng bộ sản phẩm) bị bỏ qua; không SKU nào lên sàn thì lỗi không thử lại.</li>
- *   <li>Activity đã bị tắt / hết hạn trên sàn mà admin bật lại trên hub thì tạo activity mới.</li>
+ *   <li>Activity đã bị tắt / hết hạn trên sàn mà admin bật lại trên hub thì tạo activity mới. Tiêu đề activity cũ vẫn
+ *       còn trên sàn (docv2 báo {@code 17029004 Duplicate activity title}) nên bản tạo lại thêm hậu tố
+ *       {@code -<giờ tạo base36>} (T-58.4, US-52 TC-52-04).</li>
  * </ul>
  */
 @Component
@@ -96,17 +98,20 @@ public class TiktokPromotionConnector implements PromotionChannelConnector {
 
         String activityId = externalId;
         Long keepBegin = null;
+        boolean recreated = false;
         if (activityId != null) {
             TiktokModels.Activity current = call(() -> client.getActivity(shopId, externalId));
             if (current == null || "DEACTIVATED".equals(current.status()) || "EXPIRED".equals(current.status())) {
                 activityId = null; // bật lại sau khi đã tắt / hết hạn: tạo activity mới
+                recreated = true;
                 pushedSkus = Set.of();
             } else if ("ONGOING".equals(current.status())) {
                 keepBegin = current.beginTime();
             }
         }
 
-        TiktokModels.ActivityBody body = new TiktokModels.ActivityBody(title(p), "FLASHSALE", "VARIATION", "NORMAL",
+        String title = recreated ? recreatedTitle(p, clock.instant()) : title(p);
+        TiktokModels.ActivityBody body = new TiktokModels.ActivityBody(title, "FLASHSALE", "VARIATION", "NORMAL",
                 keepBegin != null ? keepBegin : begin(p.startsAt()), p.endsAt().getEpochSecond());
         if (activityId == null) {
             activityId = call(() -> client.createActivity(shopId, body)).activityId();
@@ -153,11 +158,18 @@ public class TiktokPromotionConnector implements PromotionChannelConnector {
     }
 
     static String title(PromotionSnapshot p) {
+        return name(p, MAX_NAME) + " #" + p.promotionId();
+    }
+
+    /** Tiêu đề cho activity tạo lại: khác mọi activity cũ của cùng khuyến mãi, vẫn ≤ 50 ký tự (tên ≤ 34). */
+    static String recreatedTitle(PromotionSnapshot p, Instant now) {
+        String stamp = Long.toString(now.getEpochSecond(), 36);
+        return name(p, MAX_NAME - 6) + " #" + p.promotionId() + "-" + stamp.substring(Math.max(0, stamp.length() - 5));
+    }
+
+    private static String name(PromotionSnapshot p, int max) {
         String name = p.name() == null ? "Khuyến mãi" : p.name().trim();
-        if (name.length() > MAX_NAME) {
-            name = name.substring(0, MAX_NAME).trim();
-        }
-        return name + " #" + p.promotionId();
+        return name.length() > max ? name.substring(0, max).trim() : name;
     }
 
     private long begin(Instant startsAt) {

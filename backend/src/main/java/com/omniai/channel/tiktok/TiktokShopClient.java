@@ -12,8 +12,11 @@ import java.util.List;
  */
 public interface TiktokShopClient {
 
-    /** Send Message (202606), type TEXT, sender_role ROBOT. Trả message_id. */
+    /** Send Message (202606), type TEXT, sender_role ROBOT (câu bot). Trả message_id. */
     String sendText(String shopId, String conversationId, String text);
+
+    /** Send Message (202606), type TEXT, sender_role CUSTOMER_SERVICE: câu nhân viên gõ (US-35, T-58.4). Trả message_id. */
+    String sendAgentText(String shopId, String conversationId, String text);
 
     /** Get Conversation Messages, đi hết các trang, sắp tăng dần theo index. */
     List<Message> listMessages(String shopId, String conversationId);
