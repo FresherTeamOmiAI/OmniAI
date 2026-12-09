@@ -81,4 +81,13 @@ public class Conversation {
     /** Metadata (JSON) của tin khách gần nhất, để admin gửi lại đúng hội thoại trên sàn. */
     @Column(name = "channel_meta", columnDefinition = "text")
     private String channelMeta;
+
+    /**
+     * Bot có phải im không (US-35): admin đã nhận, hoặc đang chờ vì khách xin gặp người / gửi lỗi. Chờ chỉ vì Brain
+     * lỗi mà chưa ai nhận thì bot vẫn thử trả lời, trả lời được thì {@code MessageRouter} gỡ khỏi hàng chờ.
+     */
+    public boolean botSilenced() {
+        return handoffStatus == HandoffStatus.ASSIGNED
+                || handoffStatus == HandoffStatus.WAITING && handoffReason != HandoffReason.BRAIN_ERROR;
+    }
 }

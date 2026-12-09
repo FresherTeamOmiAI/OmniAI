@@ -45,6 +45,13 @@ class Usage(BaseModel):
     output_tokens: int = 0
 
 
+class OrderRequest(BaseModel):
+    """Khách nhờ lên đơn trong chat sàn (T-59.3). Hub lên đơn trên sàn rồi tự ghép câu tóm tắt đơn (decisions #110)."""
+
+    sku: str
+    quantity: int = Field(default=1, ge=1, le=20)
+
+
 class ChatResponse(BaseModel):
     reply: str
     provider: str
@@ -54,6 +61,10 @@ class ChatResponse(BaseModel):
     handoff: bool = False
     # Sản phẩm có dòng thẻ trong reply, đúng thứ tự xuất hiện. Kênh nào cũng trả; backend chỉ gửi xuống widget WEB.
     products: list[SuggestedProduct] = []
+    # SKU duy nhất khách nêu trong câu này (T-59.2). Hub ghi vào "sản phẩm khách quan tâm" để kênh khác nhớ được.
+    focus_sku: str | None = None
+    # Có khi khách nhờ lên đơn trên kênh sàn và brain chọn được sản phẩm (T-59.3).
+    order_request: OrderRequest | None = None
 
 
 class RewriteRequest(BaseModel):

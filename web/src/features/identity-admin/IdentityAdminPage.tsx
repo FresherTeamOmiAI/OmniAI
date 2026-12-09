@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { formatVnDateTime } from '../../shared/lib/format'
 import { ApiError } from '../../shared/lib/http'
 import type { Page } from '../../shared/types'
 import { LoginForm, loadToken, saveToken } from '../product-admin'
 import {
-  approveSuggestion, getCustomer, getSuggestion, listAudit, listSuggestions, rejectSuggestion, scanCustomer,
+  approveSuggestion, getCustomer, getInterests, getSuggestion, listAudit, listSuggestions, rejectSuggestion, scanCustomer,
   searchCustomers, unlinkIdentity,
-  type AuditRow, type Channel, type CustomerDetail, type CustomerSummary, type MarketChannel, type ProfileView,
+  type AuditRow, type Channel, type CustomerDetail, type CustomerSummary, type InterestRow, type MarketChannel, type ProfileView,
   type SuggestionDetail, type SuggestionRow, type SuggestionView,
 } from './api'
 
@@ -456,7 +456,10 @@ function CustomerPanel({ id, session }: { id: number; session: Session }) {
         <h2>{c.email ?? c.displayName ?? `Khách #${c.id}`}</h2>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={scan}>Tính gợi ý</button>
       </div>
-      <p className="muted">Mã khách #{c.id} · tạo lúc {formatVnDateTime(c.createdAt)}</p>
+      <p className="muted">
+        Mã khách #{c.id} · tạo lúc {formatVnDateTime(c.createdAt)} ·{' '}
+        <Link to={`/admin/conversations?customer=${c.id}`}>Xem hội thoại mọi kênh</Link>
+      </p>
       {status && <p className="notice" role="status">{status}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
@@ -501,6 +504,8 @@ function CustomerPanel({ id, session }: { id: number; session: Session }) {
         </table>
       </div>
 
+      <InterestList session={session} customerId={id} />
+
       <h3>Gợi ý của khách</h3>
       {detail.suggestions.length === 0 ? <p className="muted">Chưa có gợi ý nào. Bấm "Tính gợi ý" để hub tính ngay.</p> : (
         <ul className="identity-suggestion-list">
@@ -518,6 +523,42 @@ function CustomerPanel({ id, session }: { id: number; session: Session }) {
       <h3>Nhật ký của khách</h3>
       <AuditTable session={session} customerId={id} />
     </div>
+  )
+}
+
+// ---------- Sản phẩm quan tâm (T-59.2) ----------
+
+const INTEREST_KIND: Record<InterestRow['kind'], string> = { ASKED: 'hỏi', ORDERED: 'bot lên đơn' }
+
+/** Món khách hỏi / đặt gần đây ở mọi kênh: kênh này nhớ được món khách hỏi ở kênh kia. Lỗi tải thì ẩn khối, không chặn trang. */
+function InterestList({ session, customerId }: { session: Session; customerId: number }) {
+  const [rows, setRows] = useState<InterestRow[] | null>(null)
+  const { token } = session
+
+  useEffect(() => {
+    let current = true
+    getInterests(token, customerId)
+      .then((r) => { if (current) setRows(r.interests) })
+      .catch(() => { if (current) setRows([]) })
+    return () => { current = false }
+  }, [token, customerId])
+
+  return (
+    <>
+      <h3>Sản phẩm quan tâm gần đây</h3>
+      {rows === null ? <p className="muted">Đang tải…</p> : rows.length === 0
+        ? <p className="muted">Chưa có. Khi khách đã liên kết hỏi về đúng 1 sản phẩm ở bất kỳ kênh nào, hub ghi lại ở đây.</p>
+        : (
+          <ul className="identity-suggestion-list">
+            {rows.map((r) => (
+              <li key={r.sku}>
+                <code>{r.sku}</code> {r.name ?? <span className="muted">(đã ẩn)</span>} · {CHANNEL_LABEL[r.channel]} ·{' '}
+                {INTEREST_KIND[r.kind]} lúc {formatVnDateTime(r.at)}
+              </li>
+            ))}
+          </ul>
+        )}
+    </>
   )
 }
 

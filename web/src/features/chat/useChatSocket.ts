@@ -11,6 +11,8 @@ export interface ChatLine {
   /** Câu nhân viên shop gõ (admin trả lời thay bot, US-35), không phải bot. */
   agent?: boolean
   error?: boolean
+  /** Dòng hệ thống (không phải câu bot): đang chờ nhân viên nên bot không trả lời. */
+  notice?: boolean
   /** Thẻ sản phẩm của các dòng gợi ý trong câu (T-43.3); widget không tải catalog nữa. */
   products?: ProductCard[]
 }
@@ -22,6 +24,7 @@ const RECONNECT_INTERVAL_MS = 3000
 const REPLY_TIMEOUT_MS = 35_000
 const TIMEOUT_TEXT = 'Shop đang bận, bạn thử lại sau nhé.'
 const INVALID_MESSAGE_TEXT = 'Tin nhắn không hợp lệ, bạn gửi lại giúp shop nhé.'
+export const WAITING_AGENT_TEXT = 'Nhân viên shop đã nhận tin của bạn và sẽ trả lời ngay trong khung chat này.'
 
 function isErrorReply(data: unknown): data is WsErrorReply {
   return typeof data === 'object' && data !== null && 'error' in data
@@ -126,8 +129,14 @@ export function useChatSocket() {
           return
         }
         const reply = data as BotReply & { agent?: boolean }
-        // US-35: nhân viên đang lo hội thoại thì bot không trả lời (finalText rỗng): chỉ tắt trạng thái chờ.
-        if (!reply.finalText) return
+        // US-35: nhân viên đang lo hội thoại thì bot không trả lời (finalText rỗng). Báo khách 1 dòng (không lặp nếu
+        // dòng cuối đã là báo này) để khách không thấy loading rồi im lặng.
+        if (!reply.finalText) {
+          setLines((prev) => prev.at(-1)?.notice
+            ? prev
+            : [...prev, { id: reply.messageId + '-notice', from: 'bot', text: WAITING_AGENT_TEXT, notice: true }])
+          return
+        }
         setLines((prev) => [
           ...prev,
           {

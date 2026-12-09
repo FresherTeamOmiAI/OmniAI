@@ -128,6 +128,14 @@ omniai:
     webhook-max-skew: 5m
     max-concurrent: 40
     timeout: 10s
+  # Khách nhắn "tạo đơn mua cho tôi" trong chat sàn: hub lên đơn qua API riêng của simulator (T-59.4, decisions #110).
+  # Phí ship và số ngày giao là số giả định cho simulator; sàn thật tự tính và không có API tạo đơn thay người mua.
+  demo-order:
+    enabled: ${DEMO_ORDER_ENABLED:true}
+    shipping-fee: 30000
+    free-ship-from: 300000
+    tiktok-days: 3
+    shopee-days: 4
   # Đọc đánh giá sản phẩm từ sàn (US-55, T-55.3): job ProductRatingJob
   rating:
     enabled: ${RATING_ENABLED:true}

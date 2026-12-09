@@ -145,16 +145,19 @@ public class TiktokWebhookProcessor implements DisposableBean {
             return;
         }
         // Đã có câu trả lời: từ đây không forget nữa, việc gửi lại do deliver() lo để khách không nhận 2 tin.
-        deliver(new Outgoing(envelope.shopId(), event.conversationId(), message, reply.finalText()), 1);
+        deliver(new Outgoing(envelope.shopId(), event.conversationId(), message, reply.finalText(), reply.orderId()), 1);
     }
 
-    private record Outgoing(String shopId, String conversationId, CanonicalMessage message, String text) {
+    /** {@code orderId}: bot vừa lên đơn thay khách, gửi thêm thẻ đơn sau câu chữ (T-59.4); null thì không. */
+    private record Outgoing(String shopId, String conversationId, CanonicalMessage message, String text,
+                            String orderId) {
     }
 
     private void deliver(Outgoing out, int attempt) {
         try {
             String sent = send(out);
             recordDelivery(out, DeliveryStatus.SENT, attempt, null, sent.equals(out.text()) ? null : sent);
+            sendOrderCard(out);
         } catch (RuntimeException e) {
             boolean retry = isTransient(e) && attempt < maxAttempts;
             if (retry) {
@@ -168,6 +171,19 @@ public class TiktokWebhookProcessor implements DisposableBean {
                         out.message().messageId(), out.conversationId(), attempt, e.getMessage());
                 recordDelivery(out, DeliveryStatus.FAILED, attempt, e.getMessage(), null);
             }
+        }
+    }
+
+    /** Thẻ đơn sau câu chữ đã gửi xong. Lỗi chỉ ghi log: câu tóm tắt đã có mã đơn, không gửi lại câu chữ. */
+    private void sendOrderCard(Outgoing out) {
+        if (out.orderId() == null || out.orderId().isBlank()) {
+            return;
+        }
+        try {
+            client.sendOrderCard(out.shopId(), out.conversationId(), out.orderId());
+        } catch (RuntimeException e) {
+            log.warn("TikTok: không gửi được thẻ đơn {} vào hội thoại {}: {}", out.orderId(), out.conversationId(),
+                    e.getMessage());
         }
     }
 

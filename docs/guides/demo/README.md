@@ -1,6 +1,6 @@
 # Kịch bản demo OmniAI (≤ 15 phút)
 
-> Cập nhật: 2026-12-08 · mục A, E: chạy trên Supabase (decisions #97), bước làm ấm, dự phòng DB local; 2026-12-07 · mục F diễn tập 2 trên code cuối (11/11); 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
+> Cập nhật: 2026-12-09 · cảnh 5b: thanh "Đăng nhập như" + ô gửi mã OMNI ở 2 simulator; cảnh 5b: cùng 1 khách trên 3 kênh, "tạo đơn mua cho tôi" ở TikTok lên đơn sản phẩm đã hỏi ở Shopee (US-59); 2026-12-08 · mục A, E: chạy trên Supabase (decisions #97), bước làm ấm, dự phòng DB local; 2026-12-07 · mục F diễn tập 2 trên code cuối (11/11); 2026-12-07 · T-46.2 (HungDQ). Dựa trên `docs/guides/ai/README.md` mục 4, `docs/guides/admin/README.md`, kịch bản "Lan" (`docs/testcases/US-45.md`).
 > Diễn tập: ghi kết quả ở mục F (AC: diễn tập 2 lần).
 
 ## A. Chuẩn bị (trước giờ demo 30 phút)
@@ -23,6 +23,7 @@
 | 3 | 3:30 | Liên kết sang Shopee | Lấy mã OMNI ở `/account/link`, gõ mã trong `:8091/ui`, xác nhận trên web | Liên kết chỉ khi khách đồng ý (Luật 91/2025); bot tự báo "đã liên kết" trong chat Shopee |
 | 4 | 5:00 | Luật sàn | Trên Shopee hỏi "web có rẻ hơn không, cho mình xin zalo" | Câu trả lời không nhắc web/zalo, không link/SĐT: câu vi phạm bị bỏ bằng code hoặc viết lại 1 lần. Mở `/admin/conversations`: thấy rawText (AI nói gì) và finalText (khách nhận gì), luật đã bắt |
 | 5 | 6:30 | Nhớ xuyên kênh + cảnh báo thành phần | Trên TikTok (`:8090/ui`) hỏi "dùng retinol chung với BHA đã mua được không" | Bot dùng hồ sơ khai ở web; cảnh báo xung đột từ INCI thật, gồm đồ đã mua ở kênh khác |
+| 5b | 7:15 | Một khách, ba kênh: lên đơn từ chat | Ở 2 simulator chọn **Đăng nhập như: Lan** ở thanh trên cùng, dán mã OMNI lấy ở web `/account/link` vào ô "Gửi mã liên kết", xác nhận trên web; nhãn chuyển thành "✓ Đã liên kết OmniAI". Làm cho cả 2 sàn. Shopee `:8091/ui`: "CeraVe Foaming Cleanser giá bao nhiêu?". TikTok `:8090/ui`: "Tạo đơn mua cho tôi" → bấm thẻ đơn. Mở `/admin/identities` → khách Lan: "Sản phẩm quan tâm gần đây", "Xem hội thoại mọi kênh"; `/admin/orders` có đơn TikTok mới | Bot ở TikTok không được nói "bên Shopee" (luật sàn) nhưng vẫn biết Lan đang nhắm món nào nhờ hub nhớ sản phẩm quan tâm theo **khách**, không theo kênh. Câu tóm tắt đơn (giá TikTok, khuyến mãi đang chạy, phí ship, ngày giao) do hub ghép từ số thật rồi qua luật kênh; link đơn đi bằng thẻ đơn vì sàn cấm URL. Tạo đơn thay khách chỉ làm được trên simulator, sàn thật không có API này |
 | 6 | 8:00 | Hub ↔ sàn | `/admin/products`: sửa mô tả thành "kem chống nắng tốt nhất" | Cột đồng bộ sàn báo Lỗi `no-absolute-claim`: hub chặn trước khi sàn khoá sản phẩm (Luật Quảng cáo). Sửa lại thì đẩy thành công |
 | 7 | 9:30 | Bảo mật | Gọi API simulator không đăng nhập (Postman) → 401; gửi 15 tin liên tiếp → tin 13 "nhắn chậm lại" | Lỗ tìm được khi rà soát đã vá: endpoint simulator, chống trùng gắn người gửi, rate limit, token ngữ cảnh khách |
 | 8 | 10:30 | Bench | Mở `bench/history/*-Demo.json` hoặc báo cáo mới nhất | Số theo kênh: còn lọt tới khách = 0, p95; bench là test hồi quy mỗi lần đổi prompt/luật |

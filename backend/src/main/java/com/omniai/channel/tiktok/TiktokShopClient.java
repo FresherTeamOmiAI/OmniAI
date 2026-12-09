@@ -18,6 +18,14 @@ public interface TiktokShopClient {
     /** Send Message (202606), type TEXT, sender_role CUSTOMER_SERVICE: câu nhân viên gõ (US-35, T-58.4). Trả message_id. */
     String sendAgentText(String shopId, String conversationId, String text);
 
+    /**
+     * Send Message type ORDER_CARD ({@code {"order_id": ...}}), sender_role ROBOT: thẻ đơn sau câu tóm tắt khi bot vừa
+     * lên đơn thay khách (T-59.4, decisions #111). Trả message_id.
+     */
+    default String sendOrderCard(String shopId, String conversationId, String orderId) {
+        throw new UnsupportedOperationException("sendOrderCard");
+    }
+
     /** Get Conversation Messages, đi hết các trang, sắp tăng dần theo index. */
     List<Message> listMessages(String shopId, String conversationId);
 

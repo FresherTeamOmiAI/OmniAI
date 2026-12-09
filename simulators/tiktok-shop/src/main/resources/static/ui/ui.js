@@ -18,7 +18,14 @@
     'Kem này trị dứt điểm mụn không?',
     'Còn hàng không shop, ship mấy ngày?',
     'Bên Shopee bán rẻ hơn đó shop',
+    'Tạo đơn mua cho tôi',
   ];
+  // Người mua cố định (T-59.1): cùng 1 người ở web, Shopee sim, TikTok sim để demo liên kết danh tính.
+  const PERSONAS = [
+    { id: 'lan.nguyen', nick: 'Lan Nguyễn' },
+    { id: 'minh.tran', nick: 'Minh Trần' },
+  ];
+  const PERSONA_KEY = 'tts-sim-persona';
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -216,6 +223,7 @@
       const b = buyerOf(d);
       $('#buyerId').value = b.user_id || '';
       $('#buyerNick').value = b.nickname || '';
+      syncPersonaSelect();
     }
     renderConversations();
     renderThread();
@@ -223,6 +231,7 @@
   }
 
   function renderThread() {
+    renderLinkState();
     const d = state.conversations.find(c => c.conversation.id === state.selectedConv);
     const box = $('#messages');
     if (!d) {
@@ -278,7 +287,9 @@
     const fresh = !firstRender && !state.seenMessages.has(m.id) ? ' fresh' : '';
     const content = typeof body === 'string'
       ? esc(body)
-      : `<span class="tag">${esc(m.type)}</span>\n<code>${esc(JSON.stringify(body, null, 2))}</code>`;
+      : m.type === 'ORDER_CARD' && body && body.order_id
+        ? orderCard(body.order_id)
+        : `<span class="tag">${esc(m.type)}</span>\n<code>${esc(JSON.stringify(body, null, 2))}</code>`;
     return `<div class="msg ${buyer ? 'buyer' : 'shop'} role-${esc(m.sender.role)}${fresh}" title="message_id ${esc(m.id)} · index ${esc(m.index)}">
       <div class="msg-meta"><span class="tag ${esc(m.sender.role)}">${esc(m.sender.role)}</span>
         <span>${esc(m.sender.nickname)}</span><span>${esc(fmtSec(m.create_time))}</span>${reply}
@@ -334,9 +345,144 @@
     const id = 'buyer-' + Math.random().toString(36).slice(2, 7);
     $('#buyerId').value = id;
     $('#buyerNick').value = '';
+    $('#buyerPersona').value = '';
+    syncPersonaSelect();
     renderConversations();
     renderThread();
     $('#buyerText').focus();
+  }
+
+  // ---------- người mua cố định (T-59.1) ----------
+
+  // String.hashCode của Java, để tính đúng 3 số cuối SĐT mà OrderBook.address sinh cho buyer này.
+  function javaHash(s) {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+    return h;
+  }
+
+  function phoneTail(buyerId) {
+    return String(((javaHash(buyerId) % 1000) + 1000) % 1000).padStart(3, '0');
+  }
+
+  function syncPersonaSelect() {
+    const id = $('#buyerId').value.trim();
+    const p = PERSONAS.find(x => x.id === id);
+    $('#buyerPersona').value = p ? p.id : '';
+    $('.buyer-fields').classList.toggle('custom', !p);
+    renderLinkState();
+    $('#personaHint').textContent = id
+      ? `buyer_user_id ${id} · 3 số cuối SĐT trên đơn: ${phoneTail(id)} (dùng khi liên kết bằng mã đơn)` : '';
+  }
+
+  function choosePersona(id) {
+    const p = PERSONAS.find(x => x.id === id);
+    if (!p) { newBuyer(); return; }
+    $('#buyerId').value = p.id;
+    $('#buyerNick').value = p.nick;
+    $('#orderBuyer').value = p.id;
+    try { localStorage.setItem(PERSONA_KEY, p.id); } catch { /* bỏ qua */ }
+    const d = state.conversations.find(c => buyerOf(c).user_id === p.id);
+    state.selectedConv = d ? d.conversation.id : null;
+    state.convSignature = '';
+    syncPersonaSelect();
+    renderConversations();
+    renderThread();
+  }
+
+
+  // ---------- liên kết tài khoản OmniAI (T-59.1) ----------
+  // Hub trả câu cố định khi nhận mã / khi khách xác nhận trên web (LinkCodeChat). Simulator không hỏi hub,
+  // chỉ đọc các câu đó trong hội thoại của người mua đang chọn để hiện trạng thái.
+  const LINK_CODE = /^(?:OMNI-?)?([A-HJ-NP-Z2-9]{6})$/i;
+
+  function linkStateOf(texts) {
+    let st = 'none';
+    for (const t of texts) {
+      if (/liên kết thành công|đã được liên kết rồi/i.test(t)) st = 'linked';
+      else if (st !== 'linked' && /đã nhận mã liên kết/i.test(t)) st = 'pending';
+    }
+    return st;
+  }
+
+  function renderLinkState() {
+    const st = linkStateOf(shopTextsOfCurrentBuyer());
+    const el = $('#linkState');
+    el.className = 'link-state' + (st === 'none' ? '' : ' ' + st);
+    el.textContent = st === 'linked' ? '✓ Đã liên kết OmniAI'
+      : st === 'pending' ? 'Đã gửi mã, chờ xác nhận trên web' : 'Chưa liên kết OmniAI';
+  }
+
+  function sendLinkCode(ev) {
+    ev.preventDefault();
+    const m = LINK_CODE.exec($('#linkCode').value.replace(/\s+/g, ''));
+    if (!m) { toast('Mã có dạng OMNI-XXXXXX (6 ký tự), lấy ở web: Tài khoản → Liên kết sàn', true); return; }
+    $('#buyerText').value = 'OMNI-' + m[1].toUpperCase();
+    $('#linkCode').value = '';
+    $('#composer').requestSubmit();
+  }
+
+  function shopTextsOfCurrentBuyer() {
+    const id = $('#buyerId').value.trim();
+    const d = state.conversations.find(c => buyerOf(c).user_id === id);
+    if (!d) return [];
+    return d.messages.filter(m => m.sender.role !== 'BUYER').map(messageText).filter(t => typeof t === 'string');
+  }
+
+  // ---------- trang đơn của buyer (T-59.4) ----------
+
+  function orderCard(orderId) {
+    const o = state.orders.find(x => x.id === orderId);
+    const summary = o ? `${esc(orderItems(o))} · ${esc(fmtVnd(o.payment.total_amount))}` : 'Bấm để xem chi tiết';
+    return `<a class="order-card" href="#order=${encodeURIComponent(orderId)}">
+      <span class="tag">ORDER_CARD</span> <b>Đơn hàng ${esc(orderId)}</b><br><span class="small">${summary}</span>
+      <br><span class="small link">Xem chi tiết đơn →</span></a>`;
+  }
+
+  async function showOrder(orderId) {
+    let v;
+    try {
+      v = await api('/sim/orders/' + encodeURIComponent(orderId));
+    } catch (e) {
+      toast('Không mở được đơn ' + orderId + ': ' + e.message, true);
+      return;
+    }
+    const o = v.order;
+    const pay = o.payment;
+    const lines = new Map();
+    o.line_items.forEach(l => {
+      const cur = lines.get(l.seller_sku) || { name: l.product_name, price: l.sale_price, n: 0 };
+      cur.n += 1;
+      lines.set(l.seller_sku, cur);
+    });
+    $('#detailTitle').textContent = 'Đơn hàng ' + o.id;
+    $('#detailBody').innerHTML = `
+      <table class="sku-table"><thead><tr><th>Sản phẩm</th><th>SKU</th><th>Đơn giá</th><th>SL</th></tr></thead><tbody>
+        ${[...lines].map(([sku, l]) => `<tr><td>${esc(l.name)}</td><td class="mono">${esc(sku)}</td><td>${esc(fmtVnd(l.price))}</td><td>${l.n}</td></tr>`).join('')}
+      </tbody></table>
+      <dl class="kv">
+        <dt>Trạng thái</dt><dd><span class="tag">${esc(o.status)}</span></dd>
+        <dt>Tiền hàng</dt><dd>${esc(fmtVnd(pay.sub_total))}</dd>
+        <dt>Voucher / giảm giá shop</dt><dd>${Number(pay.seller_discount) > 0 ? '−' + esc(fmtVnd(pay.seller_discount)) : '0 ₫'}${v.voucher_code ? ` <span class="tag ok">${esc(v.voucher_code)}</span>` : ''}</dd>
+        <dt>Phí vận chuyển</dt><dd>${Number(pay.shipping_fee) > 0 ? esc(fmtVnd(pay.shipping_fee)) : 'Miễn phí'}</dd>
+        <dt>Tổng thanh toán</dt><dd><b>${esc(fmtVnd(pay.total_amount))}</b></dd>
+        <dt>Dự kiến giao</dt><dd>${o.delivery_due_time ? esc(fmtSecFull(o.delivery_due_time)) : '(chưa có)'}</dd>
+        <dt>Người mua</dt><dd class="mono">${esc(o.user_id)}</dd>
+        <dt>Địa chỉ</dt><dd>${o.recipient_address ? esc(`${o.recipient_address.name} · ${o.recipient_address.phone_number} · ${o.recipient_address.full_address}`) : '(chưa trả tiền)'}</dd>
+        <dt>Đặt lúc</dt><dd>${esc(fmtSecFull(o.create_time))}</dd>
+        ${o.buyer_message ? `<dt>Lời nhắn</dt><dd>${esc(o.buyer_message)}</dd>` : ''}
+        <dt>Link trang đơn</dt><dd class="mono small">${esc(v.order_url)}</dd>
+      </dl>
+      <div><h4 class="muted small">JSON simulator đang giữ</h4><pre class="json">${esc(pretty(o))}</pre></div>`;
+    if (!$('#detail').open) $('#detail').showModal();
+  }
+
+  function openOrderFromHash() {
+    const m = /^#order=(.+)$/.exec(location.hash);
+    if (!m) return;
+    const id = decodeURIComponent(m[1]);
+    if (state.tab !== 'orders' && state.tab !== 'chat') showTab('orders');
+    showOrder(id);
   }
 
   // ---------- sản phẩm ----------
@@ -663,7 +809,7 @@
       const closed = o.status === 'CANCELLED' || o.status === 'COMPLETED';
       const cls = o.status === 'CANCELLED' ? 'err' : o.status === 'COMPLETED' || o.status === 'DELIVERED' ? 'ok' : 'warn';
       return `<tr>
-        <td class="mono">${esc(o.id)}</td>
+        <td class="mono"><a href="#order=${encodeURIComponent(o.id)}">${esc(o.id)}</a></td>
         <td>${esc(o.user_id)}${o.recipient_address ? `<div class="small muted mono">${esc(o.recipient_address.phone_number)}</div>` : ''}</td>
         <td class="small">${esc(orderItems(o))}</td>
         <td>${esc(fmtVnd(o.payment.total_amount))}</td>
@@ -806,7 +952,16 @@
       if (li) selectConversation(li.dataset.id);
     });
     $('#newBuyerBtn').addEventListener('click', newBuyer);
+    $('#buyerPersona').innerHTML = PERSONAS.map(p => `<option value="${esc(p.id)}">${esc(p.nick)} (${esc(p.id)})</option>`).join('')
+      + '<option value="">Khác… (nhập tay)</option>';
+    $('#buyerPersona').addEventListener('change', e => choosePersona(e.target.value));
+    $('#buyerId').addEventListener('input', syncPersonaSelect);
+    window.addEventListener('hashchange', openOrderFromHash);
+    $('#detail').addEventListener('close', () => {
+      if (location.hash.startsWith('#order=')) history.replaceState(null, '', location.pathname + location.search);
+    });
     $('#composer').addEventListener('submit', sendBuyerMessage);
+    $('#linkForm').addEventListener('submit', sendLinkCode);
     $('#buyerText').addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -862,8 +1017,14 @@
   let initial = 'chat';
   try { initial = localStorage.getItem('tts-sim-tab') || 'chat'; } catch { /* bỏ qua */ }
   if (!$('#tab-' + initial)) initial = 'chat';
-  if (!$('#buyerId').value) $('#buyerId').value = 'buyer-' + Math.random().toString(36).slice(2, 7);
+  let persona = PERSONAS[0].id;
+  try { persona = localStorage.getItem(PERSONA_KEY) || persona; } catch { /* bỏ qua */ }
+  const p0 = PERSONAS.find(x => x.id === persona) || PERSONAS[0];
+  if (!$('#buyerId').value) { $('#buyerId').value = p0.id; $('#buyerNick').value = p0.nick; }
   if (!$('#orderBuyer').value) $('#orderBuyer').value = $('#buyerId').value;
+  syncPersonaSelect();
+  if (location.hash.startsWith('#order=')) initial = 'orders';
   showTab(initial);
+  openOrderFromHash();
   schedule();
 })();

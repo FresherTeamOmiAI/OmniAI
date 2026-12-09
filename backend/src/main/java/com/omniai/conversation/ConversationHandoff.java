@@ -20,9 +20,16 @@ public interface ConversationHandoff {
         }
     };
 
-    /** true khi hội thoại của tin này đang WAITING hoặc ASSIGNED: nhân viên lo, bot im. */
+    /**
+     * true khi nhân viên lo hội thoại này, bot im: ASSIGNED, hoặc WAITING vì khách xin gặp người / gửi lỗi.
+     * WAITING chỉ vì Brain lỗi (chưa ai nhận) thì false: bot vẫn thử trả lời.
+     */
     boolean humanInCharge(CanonicalMessage message);
 
     /** Đưa hội thoại vào hàng chờ (NONE → WAITING; đang ASSIGNED thì giữ người nhận). */
     void request(CanonicalMessage message, Conversation.HandoffReason reason);
+
+    /** Brain đã trả lời được: hội thoại đang WAITING vì BRAIN_ERROR (chưa ai nhận) thì về NONE. */
+    default void brainRecovered(CanonicalMessage message) {
+    }
 }

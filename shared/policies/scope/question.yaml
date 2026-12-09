@@ -57,7 +57,7 @@ refuse:
 # Từ ngữ chắc chắn thuộc shop mỹ phẩm: khớp thì không cần embedding (tiết kiệm lượt gọi). Chỉ ghi cụm rõ nghĩa: "da"
 # đứng một mình không có ở đây vì "giày da", "ghế da" không phải mỹ phẩm.
 allow_fast:
-  pattern: '(mỹ phẩm|chăm sóc da|skincare|serum|toner|nước hoa hồng|nước cân bằng|sữa rửa mặt|kem chống nắng|chống nắng|tẩy trang|tẩy tế bào chết|dưỡng ẩm|kem dưỡng|mặt nạ (giấy|ngủ|dưỡng|đất sét)|son (môi|dưỡng|kem|lì|tint)|\bspf\b|retinol|retinoid|niacinamide|\bbha\b|\baha\b|vitamin c|hyaluronic|ceramide|loại da|da (dầu|khô|hỗn hợp|nhạy cảm|thường|mụn)\b|mụn|thâm|\bnám\b|lỗ chân lông|kích ứng|thành phần|\binci\b|đơn hàng|lịch sử (đơn|mua|giá)|giao hàng|còn hàng|hết hàng|voucher|mã giảm|khuyến mãi|flash sale|\bomni-[a-z0-9]{4,}|\b[a-z]{2,8}-[a-z]{2,8}-\d{2}\b|mang thai|cho con bú|dị ứng|routine)'
+  pattern: '(mỹ phẩm|chăm sóc da|skincare|serum|toner|nước hoa hồng|nước cân bằng|sữa rửa mặt|kem chống nắng|chống nắng|tẩy trang|tẩy tế bào chết|dưỡng ẩm|kem dưỡng|mặt nạ (giấy|ngủ|dưỡng|đất sét)|son (môi|dưỡng|kem|lì|tint)|\bspf\b|retinol|retinoid|niacinamide|\bbha\b|\baha\b|vitamin c|hyaluronic|ceramide|loại da|da (dầu|khô|hỗn hợp|nhạy cảm|thường|mụn)\b|mụn|thâm|\bnám\b|lỗ chân lông|kích ứng|thành phần|\binci\b|đơn hàng|tạo đơn|lên đơn|chốt đơn|đặt (hàng|mua|đơn)|mua (luôn|giúp|hộ|cho (mình|tôi|em|tui))|lịch sử (đơn|mua|giá)|giao hàng|còn hàng|hết hàng|voucher|mã giảm|khuyến mãi|flash sale|\bomni-[a-z0-9]{4,}|\b[a-z]{2,8}-[a-z]{2,8}-\d{2}\b|mang thai|cho con bú|dị ứng|routine)'
 
 semantic:
   examples: examples.yaml

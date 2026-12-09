@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 3 chuỗi filter:
@@ -69,6 +70,8 @@ public class SecurityConfig {
 
     public static final String ROLE_CUSTOMER = "CUSTOMER";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+    /** Đường dùng phiên nhân viên (cookie omniai_staff): chỉ ở đây request ghi bằng cookie mới cần CSRF. */
+    static final Pattern STAFF_PATHS = Pattern.compile("^/api/(admin|conversations|simulator)(/.*)?$");
 
     /** Request không có header Authorization mà có cookie phiên: thêm {@code Authorization: Bearer <cookie>} (T-58.5). */
     static final class SessionCookieBearerFilter extends OncePerRequestFilter {
@@ -170,8 +173,11 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, StaffSessions staffSessions, StaffService staff) throws Exception {
         // T-58.6 (decisions #105): màn admin đăng nhập bằng cookie HttpOnly omniai_staff (JWT nhân viên); bench / Postman
         // vẫn dùng Basic. CSRF chỉ khi request ghi đi bằng cookie (đăng nhập POST /api/admin/session thì chưa có phiên).
+        // Chỉ đòi CSRF ở đường cần phiên nhân viên (khớp STAFF_API ở web/src/shared/lib/http.ts). Đường công khai như
+        // POST /api/auth/otp không dùng phiên nhân viên: nếu đòi thì trình duyệt còn cookie admin sẽ không đăng nhập khách được.
         RequestMatcher staffCookieWrite = request -> !SAFE_METHODS.contains(request.getMethod())
                 && request.getHeader(HttpHeaders.AUTHORIZATION) == null && StaffSessions.hasCookie(request)
+                && STAFF_PATHS.matcher(request.getRequestURI()).matches()
                 && !("POST".equals(request.getMethod()) && "/api/admin/session".equals(request.getRequestURI()));
         http
                 .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())

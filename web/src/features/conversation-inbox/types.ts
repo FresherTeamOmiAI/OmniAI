@@ -57,6 +57,8 @@ export interface InboxFilter {
   to: string
   hasViolation: boolean
   handoff: boolean
+  /** Chỉ hội thoại của 1 khách ở mọi kênh đã liên kết (T-59.1); null = mọi khách. */
+  customerId: number | null
   /** true: xem hàng chờ nhân viên (/queue) thay cho danh sách có lọc. */
   queue: boolean
   page: number

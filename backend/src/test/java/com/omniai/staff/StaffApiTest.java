@@ -96,6 +96,15 @@ class StaffApiTest {
         createAgent(admin, agentName());
     }
 
+    /** Trình duyệt còn cookie admin vẫn đăng nhập khách được: đường công khai không đòi CSRF của phiên nhân viên. */
+    @Test
+    void staffCookieDoesNotBlockPublicWrites() throws Exception {
+        Cookie admin = login("admin", "admin");
+        mvc.perform(post("/api/auth/otp").cookie(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + agentName() + "@example.com\",\"consent\":true}"))
+                .andExpect(status().isAccepted());
+    }
+
     @Test
     void agentOnlyReachesConversationsAndAuditUsesOwnName() throws Exception {
         Cookie admin = login("admin", "admin");

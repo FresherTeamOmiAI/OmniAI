@@ -11,6 +11,7 @@ import com.omniai.sim.tiktok.order.OrderModels.Order;
 import com.omniai.sim.tiktok.order.OrderModels.OrderPage;
 import com.omniai.sim.tiktok.order.OrderModels.OrderStatusChange;
 import com.omniai.sim.tiktok.order.OrderModels.Payment;
+import com.omniai.sim.tiktok.order.OrderModels.Pricing;
 import com.omniai.sim.tiktok.order.OrderModels.RecipientAddress;
 import com.omniai.sim.tiktok.order.OrderModels.SearchRequest;
 import com.omniai.sim.tiktok.product.ProductCatalog;
@@ -52,6 +53,7 @@ public class OrderBook {
     private final SimProperties props;
     private final Clock clock;
     private final Map<String, Order> orders = new ConcurrentHashMap<>();
+    private final Map<String, String> vouchers = new ConcurrentHashMap<>();
 
     public OrderBook(ProductCatalog products, WebhookDispatcher webhooks, SimProperties props, Clock clock) {
         this.products = products;
@@ -65,6 +67,19 @@ public class OrderBook {
      * {@link IllegalArgumentException} (400 ở API /sim), không trừ tồn phần nào.
      */
     public synchronized Order place(String buyerUserId, List<Item> items, String buyerMessage, String status) {
+        return place(buyerUserId, items, buyerMessage, status, Pricing.NONE);
+    }
+
+    /**
+     * Như trên, kèm phí ship, giảm giá của shop và hạn giao (T-59.4). {@code total = sub_total - seller_discount +
+     * shipping_fee}; giảm giá không vượt tiền hàng.
+     */
+    public synchronized Order place(String buyerUserId, List<Item> items, String buyerMessage, String status,
+                                    Pricing pricing) {
+        Pricing p = pricing == null ? Pricing.NONE : pricing;
+        if (p.shippingFee() < 0 || p.sellerDiscount() < 0) {
+            throw new IllegalArgumentException("shipping_fee và seller_discount không được âm");
+        }
         if (buyerUserId == null || buyerUserId.isBlank()) {
             throw new IllegalArgumentException("buyer_user_id là bắt buộc");
         }
@@ -112,14 +127,19 @@ public class OrderBook {
                 subTotal += parseAmount(sku.priceAmount());
             }
         }
-        String total = Long.toString(subTotal);
-        Payment payment = new Payment(VND, total, "0", "0", "0", total, total);
+        long discount = Math.min(p.sellerDiscount(), subTotal);
+        String sub = Long.toString(subTotal);
+        Payment payment = new Payment(VND, sub, Long.toString(p.shippingFee()), Long.toString(discount), "0",
+                Long.toString(subTotal - discount + p.shippingFee()), sub);
         boolean paid = !"UNPAID".equals(initial);
         Order order = new Order(Ids.next(), initial, buyerUserId.trim(),
                 buyerMessage == null ? "" : buyerMessage, anonymizedEmail(buyerUserId), now, paid ? now : null, now,
                 payment, paid ? address(buyerUserId) : null, List.copyOf(lines),
-                List.of(new OrderModels.OrderPackage(Ids.next())), null, null, null);
+                List.of(new OrderModels.OrderPackage(Ids.next())), null, null, null, p.deliveryDueTime());
         orders.put(order.id(), order);
+        if (p.voucherCode() != null && !p.voucherCode().isBlank()) {
+            vouchers.put(order.id(), p.voucherCode().trim());
+        }
         notifyChange(order);
         return order;
     }
@@ -194,7 +214,7 @@ public class OrderBook {
                 paid && !"ON_HOLD".equals(status) ? address(old.userId()) : null, lines, old.packages(),
                 "AWAITING_COLLECTION".equals(status) ? Long.valueOf(now) : old.rtsTime(),
                 "CANCELLED".equals(status) ? (initiator != null ? initiator : "SYSTEM") : null,
-                "CANCELLED".equals(status) ? cancelReason : null);
+                "CANCELLED".equals(status) ? cancelReason : null, old.deliveryDueTime());
         orders.put(orderId, updated);
         notifyChange(updated);
         return updated;
@@ -233,6 +253,11 @@ public class OrderBook {
         return Optional.ofNullable(orders.get(orderId));
     }
 
+    /** Mã voucher lúc đặt (chỉ simulator giữ, docv2 không có trường này ở đơn). */
+    public Optional<String> voucherCode(String orderId) {
+        return Optional.ofNullable(vouchers.get(orderId));
+    }
+
     public List<Order> all() {
         return orders.values().stream().sorted(Comparator.comparingLong(Order::createTime).reversed()
                 .thenComparing(Order::id, Comparator.reverseOrder())).toList();
@@ -240,6 +265,7 @@ public class OrderBook {
 
     public void clear() {
         orders.clear();
+        vouchers.clear();
     }
 
     private void notifyChange(Order order) {

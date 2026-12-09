@@ -66,9 +66,18 @@ public class HttpTiktokShopClient implements TiktokShopClient {
         return send(shopId, conversationId, text, "CUSTOMER_SERVICE");
     }
 
+    @Override
+    public String sendOrderCard(String shopId, String conversationId, String orderId) {
+        String content = TiktokModels.JSON.writeValueAsString(Map.of("order_id", orderId));
+        return send(shopId, conversationId, new SendMessageRequest("ORDER_CARD", content, "ROBOT"));
+    }
+
     private String send(String shopId, String conversationId, String text, String senderRole) {
         String content = TiktokModels.JSON.writeValueAsString(Map.of("content", text));
-        SendMessageRequest body = new SendMessageRequest("TEXT", content, senderRole);
+        return send(shopId, conversationId, new SendMessageRequest("TEXT", content, senderRole));
+    }
+
+    private String send(String shopId, String conversationId, SendMessageRequest body) {
         return tokens.withCredential(shopId, c -> api.call(HttpMethod.POST, SEND_MESSAGE.formatted(conversationId),
                 Map.of(), body, c.getAccessToken(), c.getShopCipher(), SendMessageResponse.class)).messageId();
     }

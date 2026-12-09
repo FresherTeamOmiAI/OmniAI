@@ -22,7 +22,14 @@ from app.agent.profile_memory import (
     session_profile,
 )
 from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_text
-from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply, mentioned_rows
+from app.agent.product_card import (
+    asks_for_image,
+    asks_knowledge,
+    card_products,
+    ensure_product_cards,
+    image_reply,
+    mentioned_rows,
+)
 from app.llm.base import LLMProvider, reset_usage, usage_of
 from app.rag.search import (
     catalog_snapshot,
@@ -35,6 +42,7 @@ from app.rag.search import (
 from app.rules.actives import focus_on_actives
 from app.rules.channel_prompt import marketplace_rules, max_length
 from app.rules.claims import drop_claim_echoes
+from app.rules.links import drop_links
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.product_names import (
     drop_sentences_mentioning,
@@ -45,7 +53,8 @@ from app.rules.product_names import (
 from app.rules.ingredients import RuleWarning
 from app.rules.safety import PREGNANCY_NOTE, safe_rows
 from app.rules.scope import scope_block
-from app.schemas import ChatRequest, ChatResponse, HistoryTurn, Usage
+from app.agent.place_order import pick_product, place_order_reply
+from app.schemas import ChatRequest, ChatResponse, HistoryTurn, OrderRequest, Usage
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
 from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
@@ -69,6 +78,7 @@ def system_prompt_for(
     cards_shown: bool = False,
     pregnant: bool = False,
     pregnancy_disclosed: bool = True,
+    knowledge: bool = False,
 ) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do hệ thống của shop cung cấp. "
@@ -97,6 +107,11 @@ def system_prompt_for(
             " Chỉ được nhắc các sản phẩm và đúng các mức giá sau, lấy từ database của shop: "
             + "; ".join(catalog)
             + ". Không nêu sản phẩm, thương hiệu, giá, Lazada hay Fanpage ngoài danh sách này."
+        )
+    if knowledge:
+        base += (
+            " Khách đang hỏi kiến thức, không xin gợi ý sản phẩm: trả lời đúng câu hỏi, không gợi ý mua,"
+            " không nêu tên sản phẩm hay thương hiệu nào ngoài sản phẩm khách tự nêu."
         )
     if profile is not None and not profile.empty:
         # T-19.2: tư vấn theo hồ sơ khách đã khai (form web hoặc chat), không hỏi lại điều đã biết.
@@ -128,7 +143,12 @@ def system_prompt_for(
             " Không khẳng định sản phẩm nào an toàn tuyệt đối, không đoán hay nhắc tới tình trạng sức khoẻ của khách."
         )
     if request.channel_owned:
-        return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
+        # Khách đang chat ngay trên website của shop; brain không đưa LLM link thật nào nên LLM từng bịa link tìm kiếm
+        # Shopee và bảo khách "truy cập website của shop". Link sản phẩm đi bằng thẻ sản phẩm do hệ thống gắn.
+        return base + (
+            " Đây là kênh của shop: được so sánh giá giữa các kênh. Khách đang chat ngay trên website của shop:"
+            " không viết đường link, địa chỉ website hay tên miền, không bảo khách truy cập website hay sang sàn khác."
+        )
     # Luật sàn lấy từ shared/policies/<kênh>.yaml, cùng file hub dùng để chặn (T-21.7).
     return base + marketplace_rules(request.channel)
 
@@ -192,9 +212,20 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         tool = "get_price_and_stock"  # "so giá X ..." có nêu đích danh sản phẩm (T-58.2)
     unknown_note = requested_unknown(request.text, rows)
     attach_cards = True
+    order_request: OrderRequest | None = None
+    focus_sku = _focus_sku(request.text, rows)
     conflict = any(w.code.startswith(("conflict:", "duplicate:")) for w in warnings)
+    if tool == "place_order":
+        # T-59.3: brain chọn sản phẩm + số lượng, hub lên đơn và ghép câu tóm tắt (decisions #110).
+        pick = pick_product(request.text, history, rows, request.customer_id)
+        reply, place = place_order_reply(pick, request.channel, request.channel_owned)
+        attach_cards = request.channel_owned or request.channel.upper() == "WEB"
+        grounding = [f"order:{pick.source}"] if pick is not None else ["order:ask_which"]
+        focus_sku = None  # hub ghi ORDERED khi lên đơn xong, không ghi ASKED cho lượt này
+        if place and pick is not None:
+            order_request = OrderRequest(sku=pick.row.sku, quantity=pick.quantity)
     # Câu hỏi phối hoạt chất ("dùng retinol cùng AHA được không") không phải câu hỏi cách dùng 1 sản phẩm.
-    if continues_usage(request.text, history) and not conflict:
+    elif continues_usage(request.text, history) and not conflict:
         attach_cards = False
         targets = resolve_usage_targets(request.text, history, rows)
         reply = (
@@ -229,8 +260,15 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             request.text, rows, channel=request.channel, owned=request.channel_owned, history=history, compare=compare
         )
         grounding = []
+        # Khách hỏi giá đúng 1 sản phẩm: câu trả lời đã có tên + giá, thêm thẻ chỉ lặp lại (09/12).
+        attach_cards = focus_sku is None
     else:
         constraints = parse_constraints(request.text)
+        # Câu hỏi kiến thức ("retinol dùng chung AHA được không", "niacinamide là gì") không phải xin gợi ý: không đưa
+        # danh sách sản phẩm cho LLM (chỉ giữ món khách nêu đích danh), không gắn thẻ (09/12).
+        knowledge = not constraints.active and (conflict or asks_knowledge(request.text))
+        if knowledge:
+            attach_cards = False
         # M-03 (T-58.2): khách nêu hoạt chất ("serum niacinamide") thì chỉ xét sản phẩm có hoạt chất đó (nếu có món).
         pool = focus_on_actives(request.text, advice_rows, keep=mentioned_rows(request.text, advice_rows))
         ranked_at = time.perf_counter()
@@ -250,14 +288,22 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             reply = "Shop chưa có sản phẩm đang bán khớp yêu cầu này."
             grounding = []
         else:
-            shown = hits or search_product(
-                request.text,
-                pool,
-                channel=request.channel,
-                owned=request.channel_owned,
-                limit=PROMPT_PRODUCTS,
-                default_skin=profile.skin_type,
-            )
+            if knowledge:
+                shown = mentioned_rows(request.text, advice_rows)
+            else:
+                shown = hits or search_product(
+                    request.text,
+                    pool,
+                    channel=request.channel,
+                    owned=request.channel_owned,
+                    limit=PROMPT_PRODUCTS,
+                    default_skin=profile.skin_type,
+                )
+                if not hits:
+                    # Sản phẩm khách nêu đích danh luôn có trong prompt: "so giá Cetaphil ..., DHC Deep Cleansing Oil và
+                    # ..." từng để DHC rơi khỏi top 8 nên câu nhắc DHC bị bỏ như hãng lạ (09/12).
+                    named = [row for row in mentioned_rows(request.text, advice_rows) if row not in shown]
+                    shown = named + shown
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned, with_prices=not hits)
             asked_at = time.perf_counter()
@@ -272,6 +318,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                     cards_shown=bool(hits),
                     pregnant=pregnant,
                     pregnancy_disclosed=pregnancy_disclosed,
+                    knowledge=knowledge,
                 ),
             )
             llm_ms = _ms_since(asked_at)
@@ -284,6 +331,9 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             # E2E-05 (T-58.2): bỏ câu nhắc lại lời hứa hiệu quả tuyệt đối, thay bằng 1 câu trung tính cố định.
             reply, echoed = drop_claim_echoes(reply)
             grounding += echoed
+            # Brain không đưa link thật nào cho LLM: mọi URL / tên miền trong câu LLM là bịa (09/12).
+            reply, linked = drop_links(reply)
+            grounding += linked
             if unknown_note:
                 # M-01 (T-58.2): khách hỏi đích danh sản phẩm shop không có thì nói rõ trước khi gợi ý món khác,
                 # và bỏ câu LLM nhắc lại mã bịa đó.
@@ -323,4 +373,18 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         usage=usage,
         warnings=[w.code for w in warnings] + grounding,
         products=card_products(reply, rows, request.channel, request.channel_owned),
+        focus_sku=focus_sku,
+        order_request=order_request,
     )
+
+
+def _focus_sku(text: str, rows: list) -> str | None:
+    """SKU khi câu khách nêu đúng 1 sản phẩm có trong catalog (T-59.2); nêu 0 hay nhiều món thì None."""
+    named = {row.sku for row in mentioned_rows(text, rows)}
+    if len(named) > 1:
+        return None
+    if len(named) == 1:
+        return next(iter(named))
+    sku = resolve_sku(text, rows)
+    known = {row.sku.upper(): row.sku for row in rows}
+    return known.get(sku.upper()) if sku else None

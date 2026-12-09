@@ -74,6 +74,14 @@ public class ShopeePushProcessor {
         }
         long buyerId = push.path("data").path("content").path("from_id").asLong();
         send(buyerId, reply.finalText());
+        if (reply.orderId() != null && !reply.orderId().isBlank()) {
+            // T-59.4: thẻ đơn sau câu tóm tắt. Lỗi chỉ ghi log, câu chữ đã có mã đơn.
+            try {
+                chat.sendOrder(buyerId, reply.orderId());
+            } catch (RuntimeException e) {
+                log.warn("Shopee: không gửi được thẻ đơn {}: {}", reply.orderId(), e.getMessage());
+            }
+        }
         return reply.finalText();
     }
 

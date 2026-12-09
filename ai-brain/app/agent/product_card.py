@@ -55,6 +55,24 @@ def mentioned_rows(text: str, rows: list[ProductRow]) -> list[ProductRow]:
     return [row for row in rows if mentions(row, folded, compact)]
 
 
+# Câu hỏi kiến thức / cách phối (09/12): không phải xin gợi ý nên không gắn thẻ sản phẩm. So trên bản bỏ dấu.
+_KNOWLEDGE = re.compile(
+    r"\b(la gi|la sao|tac dung|cong dung|dung (chung|cung|ket hop|xen ke)|ket hop|phoi|vi sao|tai sao"
+    r"|khac (nhau|gi)|co hai|co an toan|co gay|co bi|bao lau|thu tu|truoc hay sau|hoat dong the nao)\b"
+)
+# Khách vẫn đang xin gợi ý / hỏi mua thì không tính là câu hỏi kiến thức.
+_ASKS_PRODUCTS = re.compile(
+    r"\b(goi y|de xuat|recommend|nen (dung|mua|chon) (gi|san pham|loai|mon|hang|cai)|san pham nao|loai nao|mon nao"
+    r"|hang nao|mua (gi|loai|san pham)|tu van (san pham|giup|cho)|shop co (san pham|loai|mon))\b"
+)
+
+
+def asks_knowledge(text: str) -> bool:
+    """Câu hỏi kiến thức ("retinol dùng chung AHA được không", "niacinamide là gì"), không kèm ý xin gợi ý."""
+    folded = fold(text)
+    return bool(_KNOWLEDGE.search(folded)) and not _ASKS_PRODUCTS.search(folded)
+
+
 def asks_for_image(text: str) -> bool:
     lowered = text.lower()
     return any(phrase in lowered for phrase in _IMAGE)
@@ -101,8 +119,19 @@ def ensure_product_cards(reply: str, rows: list[ProductRow], channel: str, owned
     folded, compact = fold(reply), _compact(reply)
     # T-45.5: catalog có nhiều SKU cùng / gần trùng tên mà khác giá ("Bioderma Sébium Sensitive" 399k và "Sébium
     # sensitive" 326k; 5 SKU "Nivea Creme"). Câu có nêu giá thì chỉ lấy SKU có giá đó, để thẻ khớp đúng giá trong câu.
-    amounts = {int(raw.replace(".", "")) for raw in _AMOUNT.findall(reply)}
-    for row in sorted(rows, key=lambda item: len(item.name), reverse=True):
+    first_at: dict[int, int] = {}
+    for match in _AMOUNT.finditer(reply):
+        first_at.setdefault(int(match.group(1).replace(".", "")), match.start())
+    amounts = set(first_at)
+
+    def mentioned_at(row: ProductRow) -> int:
+        """Vị trí giá đầu tiên của SKU này trong câu (không có thì cuối cùng)."""
+        prices = (row.price_web, row.price_shopee, row.price_tiktok)
+        return min((first_at[p] for p in prices if p in first_at), default=len(reply))
+
+    # Cùng tên (dài trước), SKU có giá được nhắc sớm nhất trước: câu nêu giá cả 3 SKU "Cetaphil Gentle Skin Cleanser"
+    # (420k, 328k, 289k) thì thẻ theo SKU câu nói đầu tiên, không theo thứ tự catalog (09/12).
+    for row in sorted(rows, key=lambda item: (-len(item.name), mentioned_at(item))):
         if not mentions(row, folded, compact):
             continue
         if amounts and not amounts & {row.price_web, row.price_shopee, row.price_tiktok}:

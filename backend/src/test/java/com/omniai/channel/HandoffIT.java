@@ -150,6 +150,39 @@ class HandoffIT {
     }
 
     @Test
+    void brainBackAfterFailureAnswersAgainAndLeavesTheQueue() {
+        when(brain.ask(any(), any())).thenReturn(BrainResponse.unavailable());
+        long buyerId = buyer();
+        router.handle(shopee(buyerId, "Serum này dùng sao?"));
+        assertThat(conversation(ChannelType.SHOPEE, "shopee:" + buyerId).getHandoffStatus())
+                .isEqualTo(Conversation.HandoffStatus.WAITING);
+
+        // Brain chạy lại: không ai nhận hội thoại thì bot vẫn hỏi Brain, trả lời được thì tự rời hàng chờ.
+        when(brain.ask(any(), any())).thenReturn(new BrainResponse("Dạ shop tư vấn ạ", "test", List.of(), false));
+        BotReply again = router.handle(shopee(buyerId, "Alo shop ơi"));
+        assertThat(again.finalText()).isEqualTo("Dạ shop tư vấn ạ");
+        assertThat(again.handoff()).isFalse();
+        assertThat(conversation(ChannelType.SHOPEE, "shopee:" + buyerId).getHandoffStatus())
+                .isEqualTo(Conversation.HandoffStatus.NONE);
+    }
+
+    @Test
+    void brainFailureClaimedByAdminKeepsBotSilent() throws Exception {
+        when(brain.ask(any(), any())).thenReturn(BrainResponse.unavailable());
+        long buyerId = buyer();
+        router.handle(shopee(buyerId, "Serum này dùng sao?"));
+        Conversation c = conversation(ChannelType.SHOPEE, "shopee:" + buyerId);
+        mvc.perform(post("/api/conversations/" + c.getId() + "/claim").with(ADMIN)).andExpect(status().isOk());
+
+        reset(brain);
+        BotReply reply = router.handle(shopee(buyerId, "Alo shop ơi"));
+        assertThat(reply.isSilent()).isTrue();
+        verify(brain, never()).ask(any(), any());
+        assertThat(conversation(ChannelType.SHOPEE, "shopee:" + buyerId).getHandoffStatus())
+                .isEqualTo(Conversation.HandoffStatus.ASSIGNED);
+    }
+
+    @Test
     void replyBlockedByChannelPolicyIsNotSent() throws Exception {
         long buyerId = buyer();
         router.handle(shopee(buyerId, "cho tôi nói chuyện với người thật"));

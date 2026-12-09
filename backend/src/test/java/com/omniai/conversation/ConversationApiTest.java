@@ -53,6 +53,9 @@ class ConversationApiTest {
     @Autowired
     ConversationMessageRepository messages;
 
+    @Autowired
+    com.omniai.customer.CustomerRepository customers;
+
     @MockitoBean
     BrainClient brainClient;
 
@@ -103,6 +106,28 @@ class ConversationApiTest {
     }
 
     // --- Danh sách ---
+
+    @Test
+    void filtersByCustomerAcrossChannels() throws Exception {
+        com.omniai.customer.Customer lan = new com.omniai.customer.Customer();
+        lan.setEmail("conv-lan-" + UUID.randomUUID() + "@example.com");
+        long lanId = customers.saveAndFlush(lan).getId();
+        Conversation shopee = seed(ChannelType.SHOPEE, FUTURE);
+        Conversation tiktok = seed(ChannelType.TIKTOK, FUTURE.plusSeconds(1));
+        Conversation other = seed(ChannelType.TIKTOK, FUTURE.plusSeconds(2));
+        shopee.setCustomerId(lanId);
+        tiktok.setCustomerId(lanId);
+        conversations.saveAndFlush(shopee);
+        conversations.saveAndFlush(tiktok);
+
+        mvc.perform(get("/api/conversations").param("customerId", Long.toString(lanId)).with(ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(tiktok.getId()))
+                .andExpect(jsonPath("$.items[1].id").value(shopee.getId()))
+                .andExpect(jsonPath("$.items[*].customerId", everyItem(is((int) lanId))))
+                .andExpect(jsonPath("$.items[*].id", not(hasItem(other.getId().intValue()))));
+    }
 
     @Test
     void filtersByChannelCaseInsensitive() throws Exception {

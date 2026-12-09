@@ -9,6 +9,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agent.place_order import asks_place_order
 from app.rag.search import parse_constraints
 from app.tools.orders import asks_for_orders
 from app.tools.promotions import asks_promotions
@@ -35,10 +36,13 @@ class TurnState(TypedDict, total=False):
 
 
 def route_tool(text: str) -> str:
-    """Một trong get_orders_all_channels, get_promotions, get_price_and_stock, search_product, none.
+    """Một trong place_order, get_orders_all_channels, get_promotions, get_price_and_stock, search_product, none.
 
     "giá bao nhiêu" là hỏi giá một món. "dưới 300k" là điều kiện tìm, nên vẫn đi search_product.
     """
+    # T-59.3: "tạo đơn / chốt đơn / mua luôn" xét trước hết: "chốt đơn có voucher không" vẫn là nhờ lên đơn.
+    if asks_place_order(text):
+        return "place_order"
     if asks_for_orders(text):
         return "get_orders_all_channels"
     # Hỏi khuyến mãi / nên đợi sale (US-34) xét trước giá: "đang sale giá bao nhiêu" cần giá sau khuyến mãi.

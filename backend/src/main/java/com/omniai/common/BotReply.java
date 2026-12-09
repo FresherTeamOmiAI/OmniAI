@@ -17,6 +17,8 @@ import java.util.List;
  * @param handoff    true nếu cần chuyển nhân viên (vd. AI Brain lỗi)
  * @param products   thẻ sản phẩm (ảnh, SKU, giá các kênh) cho các dòng gợi ý trong câu. Chỉ kênh WEB và chỉ khi
  *                   câu không bị chặn; kênh sàn luôn rỗng (T-43.3)
+ * @param orderId    mã đơn hub vừa lên thay khách trên sàn (T-59.4): kênh gửi thêm thẻ đơn sau câu chữ (TikTok
+ *                   ORDER_CARD, Shopee {@code message_type=order}). Null khi không có (decisions #111).
  */
 public record BotReply(
         String messageId,
@@ -26,11 +28,17 @@ public record BotReply(
         List<PolicyViolation> violations,
         boolean blocked,
         boolean handoff,
-        List<ProductCard> products) {
+        List<ProductCard> products,
+        String orderId) {
 
     @JsonCreator
     public BotReply {
         products = products == null ? List.of() : List.copyOf(products);
+    }
+
+    public BotReply(String messageId, ChannelType channel, String rawText, String finalText,
+                    List<PolicyViolation> violations, boolean blocked, boolean handoff, List<ProductCard> products) {
+        this(messageId, channel, rawText, finalText, violations, blocked, handoff, products, null);
     }
 
     public BotReply(String messageId, ChannelType channel, String rawText, String finalText,
