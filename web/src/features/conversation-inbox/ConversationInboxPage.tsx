@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../shared/lib/http'
 import type { ChannelType, Page, PolicyViolation } from '../../shared/types'
 import { LoginForm, loadToken, saveToken } from '../product-admin'
@@ -30,12 +30,14 @@ const formatTime = (iso: string) =>
 
 function readFilter(params: URLSearchParams): InboxFilter {
   const channel = params.get('channel')
+  const customer = Number(params.get('customer'))
   return {
     channel: CHANNELS.some((c) => c.code === channel) ? (channel as ChannelType) : '',
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
     hasViolation: params.get('violation') === '1',
     handoff: params.get('handoff') === '1',
+    customerId: Number.isInteger(customer) && customer > 0 ? customer : null,
     queue: params.get('view') === 'queue',
     page: Math.max(0, Number(params.get('page')) || 0),
   }
@@ -43,6 +45,7 @@ function readFilter(params: URLSearchParams): InboxFilter {
 
 function toParams(filter: InboxFilter, selectedId: number | null): URLSearchParams {
   const p = new URLSearchParams()
+  if (filter.customerId != null) p.set('customer', String(filter.customerId))
   if (filter.channel) p.set('channel', filter.channel)
   if (filter.from) p.set('from', filter.from)
   if (filter.to) p.set('to', filter.to)
@@ -130,7 +133,8 @@ function Inbox({ token, onLogout, onUnauthorized }: InboxProps) {
   const update = (change: Partial<InboxFilter>, keepSelection = false) =>
     setParams(toParams({ ...filter, page: 0, ...change }, keepSelection ? selectedId : null))
   const select = (id: number | null) => setParams(toParams(filter, id))
-  const filtered = !filter.queue && Boolean(filter.channel || filter.from || filter.to || filter.hasViolation || filter.handoff)
+  const filtered = !filter.queue && Boolean(filter.channel || filter.from || filter.to || filter.hasViolation || filter.handoff
+    || filter.customerId != null)
   const refresh = useCallback(() => setReload((n) => n + 1), [])
   const totalPages = data ? Math.max(1, Math.ceil(data.total / LIST_SIZE)) : 1
   const selected = data?.items.find((c) => c.id === selectedId) ?? null
@@ -183,6 +187,12 @@ function Inbox({ token, onLogout, onUnauthorized }: InboxProps) {
           <input type="checkbox" checked={filter.handoff} onChange={(e) => update({ handoff: e.target.checked })} />
           Cần nhân viên
         </label>
+        {filter.customerId != null && (
+          <span className="chip chip-active">
+            Khách #{filter.customerId} (mọi kênh)
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="Bỏ lọc theo khách" onClick={() => update({ customerId: null })}>×</button>
+          </span>
+        )}
         {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setParams(new URLSearchParams())}>Bỏ lọc</button>}
         <span className="muted toolbar-count" aria-live="polite">{loading ? 'Đang tải…' : data ? `${data.total} hội thoại` : ''}</span>
       </form>}
@@ -303,7 +313,16 @@ function ConversationDetail({ token, id, conversation, onClose, onError, onChang
           {conversation && (
             <p className="muted thread-meta">
               <code>{conversation.conversationId}</code> · bắt đầu {formatTime(conversation.startedAt)}
-              {conversation.customerId != null && <> · khách #{conversation.customerId}</>}
+              {conversation.customerId != null && (
+                <>
+                  {' · '}
+                  <Link to={`/admin/conversations?customer=${conversation.customerId}`} title="Xem hội thoại của khách này ở mọi kênh">
+                    khách #{conversation.customerId}
+                  </Link>
+                  {' · '}
+                  <Link to={`/admin/identities?tab=customers&customer=${conversation.customerId}`}>danh tính</Link>
+                </>
+              )}
             </p>
           )}
         </div>

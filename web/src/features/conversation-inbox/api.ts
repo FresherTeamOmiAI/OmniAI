@@ -21,6 +21,7 @@ export function listConversations(token: string, filter: InboxFilter): Promise<P
   if (filter.to) params.set('to', filter.to)
   if (filter.hasViolation) params.set('hasViolation', 'true')
   if (filter.handoff) params.set('handoff', 'true')
+  if (filter.customerId != null) params.set('customerId', String(filter.customerId))
   return call(token, `${BASE}?${params}`)
 }
 

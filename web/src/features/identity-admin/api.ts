@@ -129,6 +129,19 @@ export const scanCustomer = (token: string, id: number): Promise<CustomerDetail>
 export const unlinkIdentity = (token: string, identityId: number, note: string): Promise<AuditRow> =>
   call(token, `${BASE}/${identityId}/unlink`, { method: 'POST', body: { note } })
 
+/** Sản phẩm khách quan tâm gần đây ở mọi kênh (T-59.2): hỏi đúng 1 sản phẩm, hoặc bot lên đơn thay khách. */
+export interface InterestRow {
+  sku: string
+  /** null nếu sản phẩm đã ẩn. */
+  name: string | null
+  channel: Channel
+  kind: 'ASKED' | 'ORDERED'
+  at: string
+}
+
+export const getInterests = (token: string, customerId: number): Promise<{ interests: InterestRow[] }> =>
+  call(token, `/api/admin/customers/${customerId}/interests`)
+
 export function listAudit(token: string, page: number, customerId?: number): Promise<Page<AuditRow>> {
   const params = new URLSearchParams({ page: String(page), size: String(PAGE_SIZE) })
   if (customerId) params.set('customerId', String(customerId))
