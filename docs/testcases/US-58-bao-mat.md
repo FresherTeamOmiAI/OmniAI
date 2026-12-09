@@ -25,3 +25,4 @@
 ## Kết quả các lần chạy
 | Ngày | Người chạy | Code | Tự động | Trình duyệt | Ghi chú |
 |---|---|---|---|---|---|
+| 2026-12-09 | HungDQ (agent) | nhánh `feature/hungdq-w7-bao-mat-t3` | backend 619/619, ai-brain 322, bench 187, web Vitest 34 + lint + build + `e2e:typecheck` | Playwright toàn bộ **65/65** trên Supabase + Gemini (64 + TC-35-07 khi tắt ai-brain), gồm TC-58-05, TC-58-06, TC-58-09 | Lượt 08/12 có 2 TC lỗi do test chờ chưa đúng (dòng "đang trả lời" khớp `.chat-line-bot`; log webhook ghi bất đồng bộ), đã sửa test |
