@@ -231,6 +231,7 @@
   }
 
   function renderThread() {
+    renderLinkState();
     const d = state.conversations.find(c => c.conversation.id === state.selectedConv);
     const box = $('#messages');
     if (!d) {
@@ -369,6 +370,7 @@
     const p = PERSONAS.find(x => x.id === id);
     $('#buyerPersona').value = p ? p.id : '';
     $('.buyer-fields').classList.toggle('custom', !p);
+    renderLinkState();
     $('#personaHint').textContent = id
       ? `buyer_user_id ${id} · 3 số cuối SĐT trên đơn: ${phoneTail(id)} (dùng khi liên kết bằng mã đơn)` : '';
   }
@@ -386,6 +388,45 @@
     syncPersonaSelect();
     renderConversations();
     renderThread();
+  }
+
+
+  // ---------- liên kết tài khoản OmniAI (T-59.1) ----------
+  // Hub trả câu cố định khi nhận mã / khi khách xác nhận trên web (LinkCodeChat). Simulator không hỏi hub,
+  // chỉ đọc các câu đó trong hội thoại của người mua đang chọn để hiện trạng thái.
+  const LINK_CODE = /^(?:OMNI-?)?([A-HJ-NP-Z2-9]{6})$/i;
+
+  function linkStateOf(texts) {
+    let st = 'none';
+    for (const t of texts) {
+      if (/liên kết thành công|đã được liên kết rồi/i.test(t)) st = 'linked';
+      else if (st !== 'linked' && /đã nhận mã liên kết/i.test(t)) st = 'pending';
+    }
+    return st;
+  }
+
+  function renderLinkState() {
+    const st = linkStateOf(shopTextsOfCurrentBuyer());
+    const el = $('#linkState');
+    el.className = 'link-state' + (st === 'none' ? '' : ' ' + st);
+    el.textContent = st === 'linked' ? '✓ Đã liên kết OmniAI'
+      : st === 'pending' ? 'Đã gửi mã, chờ xác nhận trên web' : 'Chưa liên kết OmniAI';
+  }
+
+  function sendLinkCode(ev) {
+    ev.preventDefault();
+    const m = LINK_CODE.exec($('#linkCode').value.replace(/\s+/g, ''));
+    if (!m) { toast('Mã có dạng OMNI-XXXXXX (6 ký tự), lấy ở web: Tài khoản → Liên kết sàn', true); return; }
+    $('#buyerText').value = 'OMNI-' + m[1].toUpperCase();
+    $('#linkCode').value = '';
+    $('#composer').requestSubmit();
+  }
+
+  function shopTextsOfCurrentBuyer() {
+    const id = $('#buyerId').value.trim();
+    const d = state.conversations.find(c => buyerOf(c).user_id === id);
+    if (!d) return [];
+    return d.messages.filter(m => m.sender.role !== 'BUYER').map(messageText).filter(t => typeof t === 'string');
   }
 
   // ---------- trang đơn của buyer (T-59.4) ----------
@@ -920,6 +961,7 @@
       if (location.hash.startsWith('#order=')) history.replaceState(null, '', location.pathname + location.search);
     });
     $('#composer').addEventListener('submit', sendBuyerMessage);
+    $('#linkForm').addEventListener('submit', sendLinkCode);
     $('#buyerText').addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();

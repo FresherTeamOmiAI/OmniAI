@@ -38,6 +38,17 @@
 <main>
   <!-- ================= Chat ================= -->
   <section class="tab-panel active" id="tab-chat">
+    <div class="account-bar" id="accountBar">
+      <label class="account-who">Đăng nhập như <select id="buyerPersona"></select></label>
+      <span class="link-state" id="linkState"></span>
+      <form class="link-form" id="linkForm" autocomplete="off">
+        <input id="linkCode" placeholder="OMNI-XXXXXX" maxlength="16" aria-label="Mã liên kết OmniAI" spellcheck="false">
+        <button class="btn small primary" type="submit">Gửi mã liên kết</button>
+      </form>
+      <p class="muted small account-hint">Cùng 1 người ở web và 2 sàn: đăng nhập web chính, mở
+        <a href="http://localhost:5173/account/link" target="_blank" rel="noopener">Tài khoản → Liên kết sàn</a>, lấy mã OMNI,
+        gửi mã ở đây rồi bấm <b>Xác nhận</b> trên web. Làm lại ở simulator còn lại với cùng người mua.</p>
+    </div>
     <div class="chat">
       <aside class="conv-list">
         <div class="conv-head">
@@ -57,7 +68,6 @@
         <div class="messages" id="messages"></div>
         <form class="composer" id="composer" autocomplete="off">
           <div class="composer-row buyer-fields">
-            <label>Người mua <select id="buyerPersona"></select></label>
             <label class="persona-custom">from_id (buyer) <input id="buyerId" type="number" min="1" step="1" required></label>
             <label class="persona-custom">from_user_name <input id="buyerName" maxlength="64" required></label>
             <label>message_type
