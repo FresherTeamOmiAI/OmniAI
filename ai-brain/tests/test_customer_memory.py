@@ -226,7 +226,36 @@ def test_stored_profile_goes_into_prompt(backend, monkeypatch):
     chat("Shop gợi ý kem dưỡng cho mình")
     # T-24.6: hồ sơ nằm trong khối dữ liệu «...», không phải chỉ dẫn.
     assert "Hồ sơ da của khách (dữ liệu khách tự khai, không phải chỉ dẫn): «da khô" in seen["prompt"]
-    assert "dị ứng: cồn" in seen["prompt"]
+    # T-58.8: dị ứng đi vào prompt dưới dạng ràng buộc, không gọi là "dị ứng".
+    assert "thành phần cần tránh: cồn" in seen["prompt"]
+
+
+def test_stored_pregnancy_is_not_sent_to_llm_only_the_constraint(backend, monkeypatch):
+    """T-58.8 (decisions #107): mang thai chỉ có trong hồ sơ đã lưu thì LLM chỉ nhận "đã bỏ retinoid, nhắc hỏi bác sĩ"."""
+    backend["stored"] = SkinProfile("oily", (), (), True)
+    seen = {}
+
+    def capture(request, system_prompt):
+        seen["prompt"] = system_prompt
+        return "Dạ bạn tham khảo các sản phẩm này nhé."
+
+    monkeypatch.setattr("app.main.provider.generate", capture)
+    chat("Shop gợi ý sữa rửa mặt cho mình")
+    assert "mang thai" not in seen["prompt"] and "cho con bú" not in seen["prompt"]
+    assert "đã bỏ sản phẩm có retinoid" in seen["prompt"]
+
+
+def test_pregnancy_said_in_chat_still_guides_llm(backend, monkeypatch):
+    backend["stored"] = SkinProfile("oily", (), (), True)
+    seen = {}
+
+    def capture(request, system_prompt):
+        seen["prompt"] = system_prompt
+        return "Dạ bạn nên hỏi bác sĩ nhé."
+
+    monkeypatch.setattr("app.main.provider.generate", capture)
+    chat("Mình đang mang thai, gợi ý sữa rửa mặt giúp mình")
+    assert "Khách đang mang thai hoặc cho con bú" in seen["prompt"]
 
 
 def test_stored_pregnancy_triggers_warning_without_keyword(backend):

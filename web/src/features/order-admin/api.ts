@@ -1,5 +1,6 @@
 import { requestJson, type RequestOptions } from '../../shared/lib/http'
 import type { Page } from '../../shared/types'
+import { adminHeaders } from '../product-admin/auth'
 
 // Admin đơn sàn (US-53, T-53.1): khớp com.omniai.order.AdminMarketplaceOrderController, api-contracts.md mục "Đơn sàn".
 const BASE = '/api/admin/orders'
@@ -38,7 +39,7 @@ export interface OrderQuery {
 }
 
 function call<T>(token: string, path: string, options: RequestOptions = {}): Promise<T> {
-  return requestJson(path, { ...options, headers: { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' } })
+  return requestJson(path, { ...options, headers: adminHeaders(token) })
 }
 
 export function listOrders(token: string, q: OrderQuery): Promise<Page<AdminOrder>> {

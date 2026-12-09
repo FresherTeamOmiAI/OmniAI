@@ -1,5 +1,6 @@
 import { requestJson, type RequestOptions } from '../../shared/lib/http'
 import type { Page, PriceHistoryEntry, Product, SalesChannel } from '../../shared/types'
+import { adminHeaders } from './auth'
 
 // API admin sản phẩm (docs/specs/api-contracts.md, mục "Admin sản phẩm").
 const BASE = '/api/admin/products'
@@ -32,7 +33,7 @@ export interface ListQuery {
 
 function call<T>(token: string, path: string, options: RequestOptions = {}): Promise<T> {
   // X-Requested-With: backend trả 401 không kèm WWW-Authenticate nên trình duyệt không bật hộp đăng nhập riêng.
-  return requestJson(path, { ...options, headers: { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' } })
+  return requestJson(path, { ...options, headers: adminHeaders(token) })
 }
 
 export function listProducts(token: string, query: ListQuery): Promise<Page<Product>> {

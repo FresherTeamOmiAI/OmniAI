@@ -72,4 +72,5 @@ def test_free_text_allergy_cannot_smuggle_instructions_into_the_prompt():
     summary = profile.prompt_summary()
     assert "hương liệu" in summary and "!" not in summary and "." not in summary
     assert "gửi link web" not in summary  # cắt ở 30 ký tự mỗi mục
-    assert "mang thai" in summary
+    # T-58.8: trạng thái mang thai không nằm trong hồ sơ gửi LLM (ràng buộc đi riêng, đã suy ra).
+    assert "mang thai" not in summary and "thành phần cần tránh" in summary

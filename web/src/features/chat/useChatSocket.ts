@@ -27,15 +27,39 @@ function isErrorReply(data: unknown): data is WsErrorReply {
   return typeof data === 'object' && data !== null && 'error' in data
 }
 
-/** Đổi JWT lấy vé 1 lần (30 s) để mở WebSocket: JWT không còn nằm trên URL /ws/chat (T-24.7). */
-function fetchTicket(token: string): Promise<{ ticket: string }> {
-  return requestJson('/api/me/ws-ticket', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+/** Vé 1 lần (30 s) để mở WebSocket (T-24.7), đổi bằng cookie phiên HttpOnly (T-58.5): không có JWT trong JS / URL. */
+function fetchTicket(): Promise<{ ticket: string }> {
+  return requestJson('/api/me/ws-ticket', { method: 'POST' })
+}
+
+interface HistoryLine {
+  from: 'user' | 'bot'
+  text: string
+  agent: boolean
+  handoff: boolean
+  at: string
+}
+
+/**
+ * Tin cũ của hội thoại web (T-58.9): khách đăng nhập theo cookie phiên, khách vãng lai theo cookie omniai_guest (lần
+ * đầu backend cấp cookie này, nên gọi trước khi mở WebSocket). Lỗi thì coi như chưa có tin.
+ */
+function fetchHistory(): Promise<ChatLine[]> {
+  return requestJson<HistoryLine[]>('/api/chat/history')
+    .then((items) => items.map((h, i) => ({
+      id: `history-${i}-${h.at}`,
+      from: h.from === 'user' ? 'me' as const : 'bot' as const,
+      text: h.text,
+      agent: h.agent,
+      handoff: h.handoff,
+    })))
+    .catch(() => [])
 }
 
 // Kết nối kênh WEB qua WebSocket /ws/chat. Có tự kết nối lại và báo trạng thái rõ ràng.
 // Đã đăng nhập (US-13) thì lấy vé ở /api/me/ws-ticket rồi mở ?ticket= để backend gắn hội thoại vào tài khoản.
 export function useChatSocket() {
-  const token = useCustomerSession()?.token ?? null
+  const customerId = useCustomerSession()?.customer.id ?? null
   const [lines, setLines] = useState<ChatLine[]>([])
   const [status, setStatus] = useState<ChatStatus>('connecting')
   const [isPending, setIsPending] = useState(false)
@@ -46,6 +70,14 @@ export function useChatSocket() {
   const replyTimerRef = useRef<number | null>(null)
   // Lần nối đang chờ vé: bỏ kết quả của lần cũ nếu đã nối lại / đóng widget trong lúc chờ.
   const attemptRef = useRef(0)
+  // Tin cũ chỉ tải 1 lần cho mỗi widget (widget dựng lại khi đổi tài khoản).
+  const historyRef = useRef<Promise<void> | null>(null)
+  const loadHistory = useCallback(() => {
+    historyRef.current ??= fetchHistory().then((old) => {
+      if (old.length) setLines((prev) => [...old, ...prev])
+    })
+    return historyRef.current
+  }, [])
 
   const clearReplyTimer = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -129,8 +161,9 @@ export function useChatSocket() {
 
     setStatus('connecting')
     const attempt = ++attemptRef.current
-    if (token) {
-      fetchTicket(token)
+    if (customerId) {
+      void loadHistory()
+      fetchTicket()
         .then(({ ticket }) => {
           if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
           open(wsUrl(`/ws/chat?ticket=${encodeURIComponent(ticket)}`))
@@ -143,8 +176,12 @@ export function useChatSocket() {
         })
       return
     }
-    open(wsUrl('/ws/chat'))
-  }, [token, open])
+    // Khách vãng lai: tải tin cũ trước để có cookie omniai_guest, WebSocket mới gắn đúng hội thoại cũ (T-58.9).
+    void loadHistory().then(() => {
+      if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+      open(wsUrl('/ws/chat'))
+    })
+  }, [customerId, open, loadHistory])
 
   useEffect(() => {
     connectRef.current = connect

@@ -1,4 +1,5 @@
 import { requestJson } from '../../shared/lib/http'
+import { adminHeaders } from '../product-admin/auth'
 
 // Độ trễ & chi phí của bot (US-42, T-42.2): khớp com.omniai.metrics.AdminMetricsController, api-contracts.md mục
 // "Độ trễ & chi phí".
@@ -44,5 +45,5 @@ export interface MetricsReport {
 export function fetchMetrics(token: string, from: string, to: string, channel: '' | MetricsChannel): Promise<MetricsReport> {
   const params = new URLSearchParams({ from, to })
   if (channel) params.set('channel', channel)
-  return requestJson(`/api/admin/metrics?${params}`, { headers: { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' } })
+  return requestJson(`/api/admin/metrics?${params}`, { headers: adminHeaders(token) })
 }

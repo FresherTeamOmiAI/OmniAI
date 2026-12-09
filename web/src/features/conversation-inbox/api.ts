@@ -1,6 +1,7 @@
 import { requestJson } from '../../shared/lib/http'
 import type { Page } from '../../shared/types'
 import type { ConversationView, InboxFilter, MessageView } from './types'
+import { adminHeaders } from '../product-admin/auth'
 
 // API xem hội thoại (US-11, T-14.2). Cần Basic ADMIN như /api/admin/**.
 const BASE = '/api/conversations'
@@ -9,7 +10,7 @@ export const MESSAGE_SIZE = 100
 
 function call<T>(token: string, path: string, body?: unknown): Promise<T> {
   // X-Requested-With: backend trả 401 không kèm WWW-Authenticate nên trình duyệt không bật hộp đăng nhập riêng.
-  const headers = { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' }
+  const headers = adminHeaders(token)
   return body === undefined ? requestJson(path, { headers }) : requestJson(path, { method: 'POST', headers, body })
 }
 

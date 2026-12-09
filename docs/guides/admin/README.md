@@ -40,7 +40,7 @@ Cần máy Windows đã cài **JDK 21, Maven 3.9+, Python 3.11+, Node.js 20.19+,
 
 ## 1. Đăng nhập
 
-Tài khoản admin mặc định: **`admin` / `admin`** (đổi bằng `ADMIN_USERNAME`, `ADMIN_PASSWORD` trong `.env`).
+Mỗi người một tài khoản nhân viên (từ 08/12, T-58.6). Lần đầu chạy, hệ thống tạo ADMIN **`admin` / `admin`** từ `ADMIN_USERNAME`, `ADMIN_PASSWORD` trong `.env`; sau đó ADMIN tạo thêm tài khoản ở **Admin · Nhân viên** (`/admin/staff`): vai trò **ADMIN** vào mọi màn, **AGENT** chỉ vào **Admin · Hội thoại** để trả lời thay bot. Phiên đăng nhập là cookie, sống 12 giờ; bấm **Đăng xuất** là hết hiệu lực ngay.
 
 1. Bấm một mục **Admin · …** trên menu.
 2. Nhập tên đăng nhập, mật khẩu → **Đăng nhập**.

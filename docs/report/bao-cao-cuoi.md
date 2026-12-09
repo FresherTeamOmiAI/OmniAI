@@ -161,10 +161,19 @@ Ngoài test tự động còn có:
 | T-57.5 | CHECK trạng thái đơn sàn trong DB làm mất cập nhật khi sàn có trạng thái mới | V38 bỏ CHECK; `MarketplaceOrderStatuses` chuẩn hoá trong code, trạng thái lạ vẫn lưu + log |
 | T-42.1 bổ sung | Token của lượt `/rewrite` (US-28) chưa tính vào chi phí | `/rewrite` trả `usage`, hub cộng vào token của câu trả lời |
 
-**Để sau khi nộp (cần thêm hạ tầng hoặc rủi ro hỏng demo):**
-- Phiên WebSocket chỉ nằm trên 1 instance → dùng Redis pub/sub cho tin nhân viên gửi xuống widget.
-- Token khách ở `localStorage`, admin dùng Basic chung 1 tài khoản → cookie HttpOnly + CSRF, tài khoản nhân viên riêng / OIDC.
-- `OpenApiController` của simulator dài 1.702 dòng → tách theo miền (đây là simulator, không phải code sản phẩm).
+**Đã làm thêm 08/12 (US-58, T-58.5–T-58.9, decisions #104–#108):**
+- Phiên khách web là cookie HttpOnly + CSRF, đăng xuất thu hồi `jti`, xoá tài khoản thu hồi mọi phiên; web không còn giữ JWT (`SessionCookieApiTest`).
+- Tài khoản nhân viên ADMIN / AGENT trong DB (V44), màn admin đăng nhập bằng cookie thay chuỗi Basic, màn `/admin/staff` (`StaffApiTest`). OIDC để sau khi có tổ chức thật.
+- Tin nhân viên tới widget ở instance khác qua Redis pub/sub (`WebPushBusIT`: 2 instance chung 1 Redis).
+- Token OAuth của sàn mã hoá AES-256-GCM khi lưu (V45); hồ sơ gửi LLM không còn trạng thái mang thai; câu đồng ý nêu rõ Google Gemini.
+- Khách vãng lai có id ổn định, widget tải lại tin cũ, khách tự xoá từng hội thoại.
+
+**Để sau khi nộp (PO chốt 09/12 chuyển thành hướng phát triển, issue #388–#391, #393 đóng `not planned`):**
+- T-58.10 độ bền: Redis lỗi thì chống trùng về bộ nhớ (nhiều instance có thể trả lời trùng); DB lỗi lúc lưu hội thoại thì mất lượt đó; gửi lại tin TikTok có thể trùng (Send Message không có idempotency key); `add_item` Shopee thử lại có thể tạo trùng; cache ảnh sàn chỉ trong bộ nhớ.
+- T-58.11 simulator + màn admin: danh mục / kho TikTok, danh mục / vận chuyển Shopee còn là giả định trong code; simulator trả địa chỉ người mua cố định; chưa có tab khuyến mãi trên `:8090/ui` và cột đồng bộ ở `/admin/promotions`; `OpenApiController` simulator Shopee dài 1.702 dòng.
+- T-58.12: chưa đối chiếu lại tài liệu công khai TikTok / Shopee cho ký, webhook, mã lỗi, huỷ đơn, push 16, `get_comment`, cách che SĐT.
+- T-58.13: một số tên sản phẩm `auto` còn tiếng Pháp / Đức / Thổ; bench / llm-eval còn hãng hư cấu.
+- T-58.15: store chưa có giỏ nhiều sản phẩm (API `/api/orders` đã nhận nhiều dòng).
 
 **Giới hạn khác:**
 - Luật thành phần và nhóm dị ứng là bản mẫu, cần chuyên gia review (decisions #78).
@@ -175,10 +184,11 @@ Ngoài test tự động còn có:
 - ~~Còn 3 lỗi Minor phần AI~~: đã sửa 08/12 (T-58.2, decisions #100).
 
 ## 9. Hướng phát triển
-1. Chạy 2 instance backend sau load balancer, đo `bench.faults` với LLM thật trên bản có inbox bền (05/12 đạt 20/20 trên 1 instance); làm tiếp phần "để sau khi nộp" ở mục 8 (Redis pub/sub cho WebSocket).
+1. Chạy 2 instance backend sau load balancer, đo `bench.faults` với LLM thật trên bản có inbox bền (05/12 đạt 20/20 trên 1 instance); Redis pub/sub cho WebSocket đã có (08/12), cần đo trên 2 instance thật.
 2. Thêm tập giữ riêng cho lọc phạm vi; đo precision / recall theo tháng trên log thật (đã ẩn danh).
 3. Kết nối API sàn thật khi có tài khoản đối tác. Adapter và hợp đồng đã theo schema thật, nên chủ yếu đổi cấu hình và xác thực.
 4. Bộ nhớ hội thoại dài hạn theo khách, có xoá theo quyền dữ liệu.
+5. Làm 5 việc "để sau khi nộp" ở mục 8 (T-58.10, T-58.11, T-58.12, T-58.13, T-58.15), ưu tiên độ bền (T-58.10) trước khi chạy nhiều instance thật.
 
 ## 10. Phụ lục
 - Kịch bản demo: `docs/guides/demo/README.md` · Test plan E2E: `docs/testcases/US-45.md`

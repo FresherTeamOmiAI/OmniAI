@@ -97,6 +97,9 @@ omniai:
   auth:
     jwt-secret: ${JWT_SECRET:omniai-dev-jwt-secret-change-me-32bytes!}
     token-ttl: 7d
+    # Cookie phiên HttpOnly của khách web chỉ gửi qua HTTPS (T-58.5). Dev chạy http://localhost nên mặc định false;
+    # profile prod bắt buộc true (StartupSafetyCheck).
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
   # Job dọn OTP, mã liên kết (trừ CONFIRMED), lần gõ sai mã cũ hơn retention (IdentityCleanup, decisions #51).
   identity:
     cleanup:
@@ -104,6 +107,8 @@ omniai:
       cron: "0 0 3 * * *"   # giờ Asia/Ho_Chi_Minh
   # Khóa test của simulator Shopee, phải trùng với simulators/shopee. Không dùng khóa sàn thật.
   channels:
+    # Khoá AES-256 mã hoá token OAuth của sàn khi lưu DB (T-58.8): base64 của 32 byte. Prod bắt buộc.
+    token-key: ${CHANNEL_TOKEN_KEY:}
     shopee:
       partner-id: ${SHOPEE_PARTNER_ID:2000001}
       partner-key: ${SHOPEE_PARTNER_KEY:test-partner-key}

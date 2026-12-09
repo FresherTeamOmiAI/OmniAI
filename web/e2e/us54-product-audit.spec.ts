@@ -75,8 +75,9 @@ test('TC-54-01 hub đẩy mô tả sạch: AUDITING rồi APPROVED, có webhook 
   await eventually(async () => seen.has('AUDITING') && (await simProduct(request)).audit?.status === 'APPROVED', 20_000, 'AUDITING rồi APPROVED')
   watching = false
   await watch
-  const fresh = [...(await deliveryIds(request)).entries()].filter(([id]) => !hooks.has(id))
-  expect(fresh.some(([, type]) => type === 'PRODUCT_AUDIT_STATUS_CHANGE')).toBe(true)
+  // Webhook được ghi log bất đồng bộ ngay sau khi trạng thái đổi: chờ tối đa 10 s.
+  await expect.poll(async () => [...(await deliveryIds(request)).entries()]
+    .some(([id, type]) => !hooks.has(id) && type === 'PRODUCT_AUDIT_STATUS_CHANGE'), { timeout: 10_000 }).toBe(true)
 
   const sim = await page.context().newPage()
   await sim.goto(`${TIKTOK_SIM}/ui`)

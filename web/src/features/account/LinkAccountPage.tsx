@@ -90,7 +90,8 @@ export function LinkAccountPage() {
 }
 
 function LinkPanel({ session }: { session: CustomerSession }) {
-  const token = session.token
+  // Đổi tài khoản thì tải lại (phiên nằm trong cookie HttpOnly, T-58.5).
+  const customerId = session.customer.id
   const [code, setCode] = useState<StoredCode | null>(() => loadCode(session.customer.id))
   const [requests, setRequests] = useState<LinkRequest[]>([])
   const [linked, setLinked] = useState<LinkedView[]>([])
@@ -105,7 +106,7 @@ function LinkPanel({ session }: { session: CustomerSession }) {
   const codeLeft = code ? secondsLeft(code.expiresAt, now) : 0
   const codeActive = codeLeft > 0
 
-  /** Lỗi 401 ở bất kỳ request nào: token hết hạn hoặc khách đã bị xoá, đăng xuất. */
+  /** Lỗi 401 ở bất kỳ request nào: phiên hết hạn hoặc khách đã bị xoá, đăng xuất. */
   const handle401 = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       logout()
@@ -116,23 +117,23 @@ function LinkPanel({ session }: { session: CustomerSession }) {
 
   const refresh = useCallback(async () => {
     try {
-      setRequests(await fetchLinkRequests(token))
+      setRequests(await fetchLinkRequests())
       setLoadError(null)
     } catch (err) {
       if (!handle401(err)) setLoadError('Chưa tải được yêu cầu liên kết, trang sẽ thử lại.')
     }
-  }, [token, handle401])
+  }, [customerId, handle401])
 
   // Tải lần đầu khi mở trang; bỏ kết quả nếu đã rời trang.
   useEffect(() => {
     let alive = true
-    fetchLinkRequests(token)
+    fetchLinkRequests()
       .then((list) => alive && setRequests(list))
       .catch((err: unknown) => alive && !handle401(err) && setLoadError('Chưa tải được yêu cầu liên kết, trang sẽ thử lại.'))
     return () => {
       alive = false
     }
-  }, [token, handle401])
+  }, [customerId, handle401])
 
   // Hỏi lại backend mỗi 5 giây khi đang chờ khách gõ mã trong chat, và khi quay lại tab.
   const waiting = codeActive || requests.length > 0
@@ -166,7 +167,7 @@ function LinkPanel({ session }: { session: CustomerSession }) {
     setError(null)
     setCopied(false)
     try {
-      const issued = await issueLinkCode(token)
+      const issued = await issueLinkCode()
       const stored = { customerId: session.customer.id, code: issued.code, expiresAt: issued.expiresAt }
       saveCode(stored)
       setCode(stored)
@@ -213,7 +214,7 @@ function LinkPanel({ session }: { session: CustomerSession }) {
         </p>
       ))}
 
-      <LinkSuggestionCard token={token} reloadKey={linkCount} onLinked={onLinked} onUnauthorized={handle401} />
+      <LinkSuggestionCard reloadKey={linkCount} onLinked={onLinked} onUnauthorized={handle401} />
 
       <section className="link-card" aria-labelledby="link-code-title">
         <h2 id="link-code-title">1. Lấy mã liên kết</h2>
@@ -258,28 +259,27 @@ function LinkPanel({ session }: { session: CustomerSession }) {
         ) : (
           <ul className="link-requests" aria-live="polite">
             {requests.map((r) => (
-              <RequestCard key={r.id} request={r} token={token} now={now} onLinked={onLinked}
+              <RequestCard key={r.id} request={r} now={now} onLinked={onLinked}
                            onGone={refresh} onUnauthorized={handle401} />
             ))}
           </ul>
         )}
       </section>
 
-      <OrderClaimCard token={token} onLinked={onLinked} onUnauthorized={handle401} />
+      <OrderClaimCard onLinked={onLinked} onUnauthorized={handle401} />
     </div>
   )
 }
 
 interface RequestCardProps {
   request: LinkRequest
-  token: string
   now: number
   onLinked: (view: LinkedView) => void
   onGone: () => Promise<void>
   onUnauthorized: (err: unknown) => boolean
 }
 
-function RequestCard({ request, token, now, onLinked, onGone, onUnauthorized }: RequestCardProps) {
+function RequestCard({ request, now, onLinked, onGone, onUnauthorized }: RequestCardProps) {
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -300,9 +300,9 @@ function RequestCard({ request, token, now, onLinked, onGone, onUnauthorized }: 
     }
   }
 
-  const confirm = () => run(async () => onLinked(await confirmLink(token, request.id)))
+  const confirm = () => run(async () => onLinked(await confirmLink(request.id)))
   const reject = () => run(async () => {
-    await rejectLink(token, request.id)
+    await rejectLink(request.id)
     await onGone()
   })
 

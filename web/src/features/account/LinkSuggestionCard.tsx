@@ -43,7 +43,6 @@ function suggestionErrorText(err: unknown): string {
 }
 
 interface Props {
-  token: string
   /** Đổi giá trị thì tải lại (vd. vừa liên kết thêm sàn: có thêm mốc để so). */
   reloadKey: number
   onLinked: (view: LinkedView) => void
@@ -51,28 +50,28 @@ interface Props {
 }
 
 /** Danh sách gợi ý; không có gợi ý thì không hiện gì. */
-export function LinkSuggestionCard({ token, reloadKey, onLinked, onUnauthorized }: Props) {
+export function LinkSuggestionCard({ reloadKey, onLinked, onUnauthorized }: Props) {
   const [suggestions, setSuggestions] = useState<LinkSuggestion[]>([])
   const [notice, setNotice] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     try {
-      setSuggestions(await fetchLinkSuggestions(token))
+      setSuggestions(await fetchLinkSuggestions())
     } catch (err) {
       // Gợi ý là phần phụ: lỗi tải thì ẩn đi, không chặn các cách liên kết khác.
       if (!onUnauthorized(err)) setSuggestions([])
     }
-  }, [token, onUnauthorized])
+  }, [onUnauthorized])
 
   useEffect(() => {
     let alive = true
-    fetchLinkSuggestions(token)
+    fetchLinkSuggestions()
       .then((list) => alive && setSuggestions(list))
       .catch((err: unknown) => alive && !onUnauthorized(err) && setSuggestions([]))
     return () => {
       alive = false
     }
-  }, [token, reloadKey, onUnauthorized])
+  }, [reloadKey, onUnauthorized])
 
   function remove(id: number) {
     setSuggestions((prev) => prev.filter((s) => s.id !== id))
@@ -87,7 +86,7 @@ export function LinkSuggestionCard({ token, reloadKey, onLinked, onUnauthorized 
       {suggestions.length > 0 && (
         <ul className="link-requests" aria-live="polite">
           {suggestions.map((s) => (
-            <SuggestionItem key={s.id} suggestion={s} token={token} onUnauthorized={onUnauthorized}
+            <SuggestionItem key={s.id} suggestion={s} onUnauthorized={onUnauthorized}
                             onLinked={(view) => {
                               remove(s.id)
                               setNotice(null)
@@ -110,7 +109,6 @@ export function LinkSuggestionCard({ token, reloadKey, onLinked, onUnauthorized 
 
 interface ItemProps {
   suggestion: LinkSuggestion
-  token: string
   onLinked: (view: LinkedView) => void
   onRejected: () => void
   /** Gợi ý không còn (đã xử lý, điểm tụt, người mua thuộc khách khác): báo ở đầu thẻ rồi tải lại. */
@@ -118,7 +116,7 @@ interface ItemProps {
   onUnauthorized: (err: unknown) => boolean
 }
 
-function SuggestionItem({ suggestion, token, onLinked, onRejected, onGone, onUnauthorized }: ItemProps) {
+function SuggestionItem({ suggestion, onLinked, onRejected, onGone, onUnauthorized }: ItemProps) {
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -141,9 +139,9 @@ function SuggestionItem({ suggestion, token, onLinked, onRejected, onGone, onUna
     }
   }
 
-  const confirm = () => run(async () => onLinked(await confirmSuggestion(token, suggestion.id)))
+  const confirm = () => run(async () => onLinked(await confirmSuggestion(suggestion.id)))
   const reject = () => run(async () => {
-    await rejectSuggestion(token, suggestion.id)
+    await rejectSuggestion(suggestion.id)
     onRejected()
   })
 

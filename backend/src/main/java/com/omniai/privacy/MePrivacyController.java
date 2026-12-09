@@ -1,5 +1,7 @@
 package com.omniai.privacy;
 
+import com.omniai.identity.SessionCookies;
+import com.omniai.identity.TokenRevocations;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpHeaders;
@@ -25,9 +27,13 @@ public class MePrivacyController {
     }
 
     private final PersonalDataService service;
+    private final TokenRevocations revocations;
+    private final SessionCookies cookies;
 
-    public MePrivacyController(PersonalDataService service) {
+    public MePrivacyController(PersonalDataService service, TokenRevocations revocations, SessionCookies cookies) {
         this.service = service;
+        this.revocations = revocations;
+        this.cookies = cookies;
     }
 
     @GetMapping("/api/me/data")
@@ -50,9 +56,12 @@ public class MePrivacyController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Xoá tài khoản: mọi phiên của khách (mọi máy) hết hiệu lực ngay, cookie bị xoá (T-58.5). */
     @PostMapping("/api/me/data/erase")
-    public PersonalDataService.Erased erase(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EraseRequest request) {
-        return service.erase(customerId(jwt), request.confirmEmail());
+    public ResponseEntity<PersonalDataService.Erased> erase(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EraseRequest request) {
+        PersonalDataService.Erased erased = service.erase(customerId(jwt), request.confirmEmail());
+        revocations.revokeAll(customerId(jwt));
+        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookies.clear().toString()).body(erased);
     }
 
     private static long customerId(Jwt jwt) {

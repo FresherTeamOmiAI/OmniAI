@@ -27,12 +27,11 @@ function claimErrorText(err: unknown): string {
 }
 
 interface Props {
-  token: string
   onLinked: (view: LinkedView) => void
   onUnauthorized: (err: unknown) => boolean
 }
 
-export function OrderClaimCard({ token, onLinked, onUnauthorized }: Props) {
+export function OrderClaimCard({ onLinked, onUnauthorized }: Props) {
   const [channel, setChannel] = useState<LinkChannel>('SHOPEE')
   const [orderId, setOrderId] = useState('')
   const [last3, setLast3] = useState('')
@@ -48,7 +47,7 @@ export function OrderClaimCard({ token, onLinked, onUnauthorized }: Props) {
     setBusy(true)
     setError(null)
     try {
-      onLinked(await claimOrder(token, channel, orderId.trim(), last3))
+      onLinked(await claimOrder(channel, orderId.trim(), last3))
       setOrderId('')
       setLast3('')
       setConsent(false)

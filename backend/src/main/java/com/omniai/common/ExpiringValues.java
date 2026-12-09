@@ -62,6 +62,22 @@ public class ExpiringValues {
         memory.put(key, new Entry(value, now.plus(ttl)));
     }
 
+    /** Đọc mà không xoá (T-58.5: danh sách JWT đã thu hồi). Sai khoá hoặc quá hạn thì rỗng. */
+    public Optional<String> peek(String key) {
+        Entry local = memory.get(key);
+        if (local != null) {
+            return clock.instant().isAfter(local.until()) ? Optional.empty() : Optional.of(local.value());
+        }
+        if (redis != null) {
+            try {
+                return Optional.ofNullable(redis.opsForValue().get(PREFIX + key));
+            } catch (RuntimeException e) {
+                log.warn("Redis không đọc được {}: {}", key, e.toString());
+            }
+        }
+        return Optional.empty();
+    }
+
     /** Lấy rồi xoá; sai khoá, đã lấy hoặc quá hạn thì rỗng. */
     public Optional<String> take(String key) {
         Entry local = memory.remove(key);

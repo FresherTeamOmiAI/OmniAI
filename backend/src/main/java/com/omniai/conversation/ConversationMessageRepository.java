@@ -19,4 +19,7 @@ public interface ConversationMessageRepository extends JpaRepository<Conversatio
     List<ConversationMessage> findByConversationIdOrderByIdAsc(Long conversationId);
 
     List<ConversationMessage> findTop20ByConversationIdOrderByCreatedAtDescIdDesc(Long conversationId);
+
+    /** Widget tải lại tin cũ (T-58.9). */
+    List<ConversationMessage> findTop50ByConversationIdOrderByCreatedAtDescIdDesc(Long conversationId);
 }

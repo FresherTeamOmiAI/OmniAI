@@ -1,5 +1,6 @@
 import { getJson, requestJson, type RequestOptions } from '../../shared/lib/http'
 import type { Page, Promotion, PromotionRequest, PromotionStatus, SalesChannel } from '../../shared/types'
+import { adminHeaders } from '../product-admin/auth'
 
 // API admin khuyến mãi (docs/specs/api-contracts.md, mục "Khuyến mãi"). Cần Basic admin như admin sản phẩm.
 const BASE = '/api/admin/promotions'
@@ -15,7 +16,7 @@ export interface PromotionQuery {
 
 function call<T>(token: string, path: string, options: RequestOptions = {}): Promise<T> {
   // X-Requested-With: backend trả 401 không kèm WWW-Authenticate nên trình duyệt không bật hộp đăng nhập riêng.
-  return requestJson(path, { ...options, headers: { Authorization: token, 'X-Requested-With': 'XMLHttpRequest' } })
+  return requestJson(path, { ...options, headers: adminHeaders(token) })
 }
 
 export function listPromotions(token: string, query: PromotionQuery): Promise<Page<Promotion>> {
