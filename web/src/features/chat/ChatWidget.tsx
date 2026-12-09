@@ -150,14 +150,14 @@ export function ChatWidget() {
             </li>
           )}
           {lines.map((line) => {
-            const suggestion = line.from === 'bot' && !line.error && !line.agent ? splitSuggestion(line.text, line.products ?? []) : null
+            const suggestion = line.from === 'bot' && !line.error && !line.agent && !line.notice ? splitSuggestion(line.text, line.products ?? []) : null
             const items = suggestion?.items ?? []
             const note = suggestion && items.length > 0 ? suggestion.note : line.text
             return (
               <li
                 key={line.id}
-                className={`chat-line chat-line-${line.from}${line.agent ? ' chat-line-agent' : ''}${line.error ? ' chat-line-error' : ''}${items.length > 0 ? ' chat-line-rich' : ''}`}
-                role={line.error ? 'alert' : undefined}
+                className={`chat-line chat-line-${line.from}${line.agent ? ' chat-line-agent' : ''}${line.error ? ' chat-line-error' : ''}${line.notice ? ' chat-line-notice' : ''}${items.length > 0 ? ' chat-line-rich' : ''}`}
+                role={line.error ? 'alert' : line.notice ? 'status' : undefined}
               >
                 {items.length > 0 && (
                   <ul className="chat-skus">

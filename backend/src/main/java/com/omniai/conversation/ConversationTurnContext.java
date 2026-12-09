@@ -2,7 +2,6 @@ package com.omniai.conversation;
 
 import com.omniai.brain.BrainTurn;
 import com.omniai.common.CanonicalMessage;
-import com.omniai.conversation.Conversation.HandoffStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,8 +38,7 @@ public class ConversationTurnContext {
         Conversation conversation = conversations
                 .findByChannelAndExternalId(message.channel(), ConversationService.externalIdOf(message))
                 .orElse(null);
-        boolean human = conversation != null && conversation.getHandoffStatus() != null
-                && conversation.getHandoffStatus() != HandoffStatus.NONE;
+        boolean human = conversation != null && conversation.botSilenced();
         List<BrainTurn> earlier = message.conversationId() == null
                 ? List.of()
                 : ConversationHistory.turnsOf(conversation, message, messages);

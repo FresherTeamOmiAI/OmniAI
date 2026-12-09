@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useChatSocket } from './useChatSocket'
+import { useChatSocket, WAITING_AGENT_TEXT } from './useChatSocket'
 
 const mocks = vi.hoisted(() => ({ session: null as null | { customer: { id: number } } }))
 vi.mock('../account', () => ({ useCustomerSession: () => mocks.session }))
@@ -118,7 +118,7 @@ describe('useChatSocket', () => {
     expect(result.current.lines[1].products).toEqual([{ sku: 'A' }])
   })
 
-  it('finalText rỗng (nhân viên đang lo hội thoại, US-35): chỉ tắt trạng thái chờ, không thêm dòng', async () => {
+  it('finalText rỗng (nhân viên đang lo hội thoại, US-35): tắt chờ, báo 1 dòng, không lặp', async () => {
     const { result } = await openChat()
     act(() => {
       result.current.send('alo')
@@ -127,7 +127,11 @@ describe('useChatSocket', () => {
     act(() => latest().serverSend({ messageId: 'm1', finalText: '', handoff: true }))
 
     expect(result.current.isPending).toBe(false)
-    expect(result.current.lines).toHaveLength(1)
+    expect(result.current.lines).toHaveLength(2)
+    expect(result.current.lines[1]).toMatchObject({ from: 'bot', notice: true, text: WAITING_AGENT_TEXT })
+
+    act(() => latest().serverSend({ messageId: 'm2', finalText: '' }))
+    expect(result.current.lines.filter((l) => l.notice)).toHaveLength(1)
   })
 
   it('server báo invalid_message: hiện dòng lỗi, không coi là câu của bot', async () => {

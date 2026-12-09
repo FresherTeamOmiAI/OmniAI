@@ -71,9 +71,18 @@ public class HandoffService implements ConversationHandoff {
     @Override
     @Transactional(readOnly = true)
     public boolean humanInCharge(CanonicalMessage message) {
-        return conversations.handoffStatusOf(message.channel(), ConversationService.externalIdOf(message))
-                .map(s -> s != HandoffStatus.NONE)
+        return conversations.findByChannelAndExternalId(message.channel(), ConversationService.externalIdOf(message))
+                .map(Conversation::botSilenced)
                 .orElse(false);
+    }
+
+    @Override
+    @Transactional
+    public void brainRecovered(CanonicalMessage message) {
+        String externalId = ConversationService.externalIdOf(message);
+        if (conversations.clearBrainErrorHandoff(message.channel(), externalId) > 0) {
+            log.info("Hội thoại {}:{} về lại bot: Brain đã trả lời được", message.channel(), externalId);
+        }
     }
 
     @Override

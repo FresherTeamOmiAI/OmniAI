@@ -89,6 +89,20 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @Query("SELECT c.handoffStatus FROM Conversation c WHERE c.channel = :channel AND c.externalId = :externalId")
     java.util.Optional<Conversation.HandoffStatus> handoffStatusOf(ChannelType channel, String externalId);
 
+    /**
+     * Bot trả lời lại được: gỡ hội thoại khỏi hàng chờ nếu nó chỉ chờ vì Brain lỗi và chưa admin nào nhận.
+     * Khách xin gặp người, gửi lỗi, hay admin đã nhận thì giữ nguyên. Trả số dòng đổi.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE Conversation c
+               SET c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.NONE
+             WHERE c.channel = :channel AND c.externalId = :externalId
+               AND c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.WAITING
+               AND c.handoffReason = com.omniai.conversation.Conversation.HandoffReason.BRAIN_ERROR
+            """)
+    int clearBrainErrorHandoff(ChannelType channel, String externalId);
+
     /** Hàng chờ nhân viên: WAITING trước ASSIGNED không quan trọng, xếp theo lúc chuyển, cũ trước. */
     org.springframework.data.domain.Page<Conversation> findByHandoffStatusIn(
             Collection<Conversation.HandoffStatus> statuses, org.springframework.data.domain.Pageable pageable);

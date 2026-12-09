@@ -282,6 +282,8 @@ public class MessageRouter {
         record("câu trả lời", key, () -> recorder.reply(message, reply, metrics));
         if (brain.handoff()) {
             requestHandoff(message, Conversation.HandoffReason.BRAIN_ERROR);
+        } else {
+            brainRecovered(message);
         }
         return reply;
     }
@@ -403,6 +405,15 @@ public class MessageRouter {
         } catch (RuntimeException e) {
             log.error("Không đọc được trạng thái chuyển nhân viên của {}: {}", message.messageId(), e.toString());
             return false;
+        }
+    }
+
+    /** Brain lỗi lượt trước thì hội thoại nằm hàng chờ; lượt này trả lời được thì gỡ ra (lỗi chỉ ghi log). */
+    private void brainRecovered(CanonicalMessage message) {
+        try {
+            handoff.brainRecovered(message);
+        } catch (RuntimeException e) {
+            log.error("Không gỡ hàng chờ cho {}: {}", message.messageId(), e.toString());
         }
     }
 
