@@ -22,9 +22,15 @@ import java.util.List;
  * @param to           ngày cuối (giờ VN, gồm cả ngày này): hội thoại đã bắt đầu trước hết ngày này
  * @param hasViolation true = có ít nhất 1 câu bot bị policy can thiệp (có luật vi phạm hoặc bị chặn) trong khoảng ngày
  * @param handoff      true = có ít nhất 1 câu bot chuyển nhân viên (Brain lỗi, gửi lỗi...) trong khoảng ngày
+ * @param customerId   null = mọi khách; có thì chỉ hội thoại của khách đó ở mọi kênh đã liên kết (T-59.1)
  */
 public record ConversationFilter(ChannelType channel, LocalDate from, LocalDate to, boolean hasViolation,
-                                 boolean handoff) {
+                                 boolean handoff, Long customerId) {
+
+    public ConversationFilter(ChannelType channel, LocalDate from, LocalDate to, boolean hasViolation,
+                              boolean handoff) {
+        this(channel, from, to, hasViolation, handoff, null);
+    }
 
     /** Múi giờ của shop: admin chọn "ngày 18/11" nghĩa là ngày 18/11 giờ Việt Nam. */
     public static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -45,6 +51,9 @@ public record ConversationFilter(ChannelType channel, LocalDate from, LocalDate 
             Instant end = toInstantExclusive();
             if (channel != null) {
                 where.add(cb.equal(root.get("channel"), channel));
+            }
+            if (customerId != null) {
+                where.add(cb.equal(root.get("customerId"), customerId));
             }
             // Khoảng hoạt động [startedAt, lastMessageAt] giao với [from, to + 1 ngày).
             if (start != null) {

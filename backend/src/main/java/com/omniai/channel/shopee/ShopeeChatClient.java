@@ -28,4 +28,13 @@ public class ShopeeChatClient {
                 "content", Map.of("text", text)));
         return response.path("message_id").asString("");
     }
+
+    /** Thẻ đơn ({@code message_type=order}) sau câu tóm tắt khi bot vừa lên đơn thay khách (T-59.4). */
+    public String sendOrder(long buyerId, String orderSn) {
+        JsonNode response = api.post(SEND_MESSAGE_PATH, Map.of(
+                "to_id", buyerId,
+                "message_type", "order",
+                "content", Map.of("order_sn", orderSn)));
+        return response.path("message_id").asString("");
+    }
 }

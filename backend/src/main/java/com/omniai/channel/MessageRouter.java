@@ -17,6 +17,9 @@ import com.omniai.conversation.ConversationHandoff;
 import com.omniai.conversation.ConversationRecorder;
 import com.omniai.conversation.ConversationTurnContext;
 import com.omniai.conversation.TurnHistory;
+import com.omniai.interest.CustomerInterests;
+import com.omniai.interest.CustomerProductInterest;
+import com.omniai.order.chat.ChatOrderPlacement;
 import com.omniai.policy.PolicyEngine;
 import com.omniai.policy.PolicyResult;
 import com.omniai.policy.SentenceRepair;
@@ -60,6 +63,10 @@ public class MessageRouter {
     private final ChatGuard guard;
     /** T-58.1: đọc gộp trạng thái nhân viên + lịch sử trong 1 transaction; null (test) thì đọc riêng như cũ. */
     private final ConversationTurnContext turnContext;
+    /** T-59.2: ghi sản phẩm khách quan tâm (null trong test cũ thì bỏ qua). */
+    private final CustomerInterests interests;
+    /** T-59.4: lên đơn thay khách trong chat sàn (null trong test cũ thì giữ câu của brain). */
+    private final ChatOrderPlacement orders;
     private final JsonMapper json = JsonMapper.builder().build();
 
     // Chống trùng 2 tầng. Trong instance: giữ future để request trùng đến khi lượt đầu chưa xong thì chờ và nhận
@@ -77,7 +84,9 @@ public class MessageRouter {
     public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
                          ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
                          IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard,
-                         ConversationTurnContext turnContext) {
+                         ConversationTurnContext turnContext, CustomerInterests interests, ChatOrderPlacement orders) {
+        this.interests = interests;
+        this.orders = orders;
         this.turnContext = turnContext;
         this.handoff = handoff == null ? ConversationHandoff.DISABLED : handoff;
         this.guard = guard == null ? ChatGuard.DISABLED : guard;
@@ -89,6 +98,15 @@ public class MessageRouter {
         this.history = history;
         this.suggestions = suggestions;
         this.linkChat = linkChat;
+    }
+
+    /** Test: không ghi sản phẩm quan tâm, không lên đơn hộ. */
+    public MessageRouter(BrainClient brainClient, PolicyEngine policyEngine, ConversationRecorder recorder, TurnHistory history,
+                         ProductSuggestions suggestions, LinkCodeChat linkChat, IdempotencyStore store,
+                         IdempotencyConfig.IdempotencyProperties idem, ConversationHandoff handoff, ChatGuard guard,
+                         ConversationTurnContext turnContext) {
+        this(brainClient, policyEngine, recorder, history, suggestions, linkChat, store, idem, handoff, guard,
+                turnContext, null, null);
     }
 
     /** Test: đọc trạng thái nhân viên và lịch sử riêng (không có ConversationTurnContext). */
@@ -254,12 +272,21 @@ public class MessageRouter {
         }
 
         BrainResponse brain = ask(message, context != null ? context.earlier() : earlierTurns(message));
-        PolicyResult policy = policyEngine.apply(message.channel(), brain.reply());
+        // T-59.4: khách nhờ lên đơn trên sàn thì hub lên đơn, câu trả lời là tóm tắt đơn do hub ghép (decisions #110).
+        String draft = brain.reply();
+        String orderId = null;
+        if (brain.orderRequest() != null && orders != null && !brain.handoff()
+                && ChatOrderPlacement.supports(message.channel())) {
+            ChatOrderPlacement.Placement placed = placeOrder(message, brain);
+            draft = placed.text();
+            orderId = placed.orderId();
+        }
+        PolicyResult policy = policyEngine.apply(message.channel(), draft);
         BrainUsage rewriteUsage = null;
         if (policy.blocked() && !brain.handoff()) {
             // US-28: viết lại thay vì chặn cả câu. violations vẫn ghi luật đã bắt; blocked = false nghĩa là đã sửa được.
             PolicyResult blocked = policy;
-            Repair repaired = repair(message, brain.reply());
+            Repair repaired = repair(message, draft);
             rewriteUsage = repaired.usage();
             policy = repaired.text()
                     .map(text -> new PolicyResult(text, blocked.violations(), false))
@@ -268,12 +295,14 @@ public class MessageRouter {
         BotReply reply = new BotReply(
                 message.messageId(),
                 message.channel(),
-                brain.reply(),
+                draft,
                 policy.finalText(),
                 policy.violations(),
                 policy.blocked(),
                 brain.handoff(),
-                productCards(message, brain, policy));
+                productCards(message, brain, policy),
+                orderId);
+        recordInterest(message, brain.focusSku());
 
         ReplyMetrics metrics = metrics(brain, rewriteUsage, started);
         log.info("Trả lời {}:{} sau {} ms (provider={}, model={}, token vào={}, ra={})", message.channel(),
@@ -405,6 +434,28 @@ public class MessageRouter {
         } catch (RuntimeException e) {
             log.error("Không đọc được trạng thái chuyển nhân viên của {}: {}", message.messageId(), e.toString());
             return false;
+        }
+    }
+
+    /** Lỗi bất ngờ khi lên đơn: câu cố định, không lỗi cả lượt (khách vẫn nhận câu trả lời). */
+    private ChatOrderPlacement.Placement placeOrder(CanonicalMessage message, BrainResponse brain) {
+        try {
+            return orders.place(message, brain.orderRequest());
+        } catch (RuntimeException e) {
+            log.error("Không lên được đơn cho {}: {}", message.messageId(), e.toString());
+            return new ChatOrderPlacement.Placement(ChatOrderPlacement.FAILED_REPLY, null);
+        }
+    }
+
+    /** T-59.2: khách đã biết là ai hỏi về đúng 1 sản phẩm thì ghi lại để kênh khác nhớ (lỗi chỉ ghi log). */
+    private void recordInterest(CanonicalMessage message, String sku) {
+        if (interests == null || message.customerId() == null || sku == null || sku.isBlank()) {
+            return;
+        }
+        try {
+            interests.record(message.customerId(), sku, message.channel(), CustomerProductInterest.Kind.ASKED);
+        } catch (RuntimeException e) {
+            log.error("Không ghi được sản phẩm quan tâm của {}: {}", message.messageId(), e.toString());
         }
     }
 

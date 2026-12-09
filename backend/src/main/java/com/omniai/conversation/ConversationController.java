@@ -56,7 +56,8 @@ public class ConversationController {
     /**
      * Lọc (T-14.2), kết hợp AND: {@code channel}; {@code from}/{@code to} là ngày {@code yyyy-MM-dd} giờ VN, gồm cả 2
      * mốc, lấy hội thoại có hoạt động trong khoảng; {@code hasViolation=true} chỉ lấy hội thoại có câu bot bị policy
-     * can thiệp; {@code handoff=true} chỉ lấy hội thoại có câu chuyển nhân viên. Sai định dạng hoặc from > to: 400.
+     * can thiệp; {@code handoff=true} chỉ lấy hội thoại có câu chuyển nhân viên; {@code customerId} chỉ lấy hội thoại
+     * của 1 khách ở mọi kênh đã liên kết (T-59.1). Sai định dạng hoặc from > to: 400.
      */
     @GetMapping
     public PageResponse<ConversationView> list(@RequestParam(required = false) String channel,
@@ -66,12 +67,14 @@ public class ConversationController {
                                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                                @RequestParam(defaultValue = "false") boolean hasViolation,
                                                @RequestParam(defaultValue = "false") boolean handoff,
+                                               @RequestParam(required = false) Long customerId,
                                                @RequestParam(defaultValue = "0") int page,
                                                @RequestParam(defaultValue = "20") int size) {
         if (from != null && to != null && from.isAfter(to)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from phải <= to");
         }
-        ConversationFilter filter = new ConversationFilter(parseChannel(channel), from, to, hasViolation, handoff);
+        ConversationFilter filter = new ConversationFilter(parseChannel(channel), from, to, hasViolation, handoff,
+                customerId);
         return PageResponse.of(service.list(filter, checkPage(page), checkSize(size)));
     }
 
