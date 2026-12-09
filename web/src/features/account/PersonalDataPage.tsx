@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ApiError } from '../../shared/lib/http'
-import { deleteSkinProfile, erasePersonalData, exportPersonalData, fetchPersonalData, unlinkIdentity } from './api'
+import { deleteMyConversation, fetchMyConversations, type MyConversation, deleteSkinProfile, erasePersonalData, exportPersonalData, fetchPersonalData, unlinkIdentity } from './api'
 import { logout, useCustomerSession, type CustomerSession } from './session'
 import type { ConsentEntry, ConsentType, IdentityData, PersonalDataOverview } from './types'
 
@@ -53,6 +53,8 @@ function DataPanel({ session }: { session: CustomerSession }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmUnlink, setConfirmUnlink] = useState<number | null>(null)
+  const [conversations, setConversations] = useState<MyConversation[] | null>(null)
+  const [confirmConversation, setConfirmConversation] = useState<number | null>(null)
   const [confirmProfile, setConfirmProfile] = useState(false)
   const [eraseStep, setEraseStep] = useState(false)
   const [eraseEmail, setEraseEmail] = useState('')
@@ -69,6 +71,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
   const reload = useCallback(async () => {
     try {
       setData(await fetchPersonalData())
+      setConversations(await fetchMyConversations())
       setError(null)
     } catch (err) {
       fail(err)
@@ -77,6 +80,7 @@ function DataPanel({ session }: { session: CustomerSession }) {
 
   useEffect(() => {
     let alive = true
+    fetchMyConversations().then((c) => alive && setConversations(c)).catch(() => undefined)
     fetchPersonalData()
       .then((d) => alive && setData(d))
       .catch((err: unknown) => alive && fail(err))
@@ -203,6 +207,39 @@ function DataPanel({ session }: { session: CustomerSession }) {
           Gỡ liên kết thì bot trên sàn đó không còn thấy hồ sơ da, đơn hàng của bạn. Muốn liên kết lại, vào{' '}
           <Link to="/account/link">Liên kết sàn</Link>.
         </p>
+      </section>
+
+      <section className="link-card" aria-labelledby="data-conversations">
+        <h2 id="data-conversations">Hội thoại của tôi</h2>
+        {conversations === null ? <p className="muted">Đang tải…</p> : conversations.length === 0 ? (
+          <p className="muted">Chưa có hội thoại nào gắn với tài khoản.</p>
+        ) : (
+          <ul className="data-rows">
+            {conversations.map((c) => (
+              <li key={c.id} className="data-row">
+                <div>
+                  <strong>{c.channel === 'WEB' ? 'Web' : CHANNEL_LABEL[c.channel]}</strong>
+                  <span className="muted"> · {c.messageCount} tin · gần nhất {dateTime(c.lastMessageAt)}</span>
+                </div>
+                {confirmConversation === c.id ? (
+                  <span className="login-actions">
+                    <button type="button" className="btn btn-danger btn-sm" disabled={busy}
+                      onClick={() => run(() => deleteMyConversation(c.id), 'Đã xoá hội thoại và mọi tin trong đó.')
+                        .then(() => setConfirmConversation(null))}>
+                      Xoá hẳn
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmConversation(null)}>Huỷ</button>
+                  </span>
+                ) : (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmConversation(c.id)}>
+                    Xoá hội thoại…
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted small">Xoá thì shop xoá mọi tin của hội thoại đó, không khôi phục được. Số đo độ trễ giữ ở dạng ẩn danh.</p>
       </section>
 
       {data.hasSkinProfile && (

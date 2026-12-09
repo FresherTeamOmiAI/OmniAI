@@ -38,13 +38,17 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     private static final Logger log = LoggerFactory.getLogger(WebChatAdapter.class);
 
     /** Payload đã kèm session (và customerId nếu đã đăng nhập) để chuyển sang CanonicalMessage. */
-    public record Inbound(String sessionId, WebChatInbound body, Long customerId, String clientIp) {
+    public record Inbound(String sessionId, WebChatInbound body, Long customerId, String clientIp, String guestId) {
+        public Inbound(String sessionId, WebChatInbound body, Long customerId, String clientIp) {
+            this(sessionId, body, customerId, clientIp, null);
+        }
+
         public Inbound(String sessionId, WebChatInbound body, Long customerId) {
-            this(sessionId, body, customerId, null);
+            this(sessionId, body, customerId, null, null);
         }
 
         public Inbound(String sessionId, WebChatInbound body) {
-            this(sessionId, body, null, null);
+            this(sessionId, body, null, null, null);
         }
     }
 
@@ -113,8 +117,10 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
                 : UUID.randomUUID().toString();
         String text = payload.body() != null ? payload.body().text() : "";
         Long customerId = payload.customerId();
-        String channelUserId = customerId != null ? customerId.toString() : payload.sessionId();
-        String conversationId = customerId != null ? "web:c" + customerId : "web:" + payload.sessionId();
+        String guest = payload.guestId();
+        // Khách vãng lai có cookie omniai_guest (T-58.9) thì giữ 1 hội thoại qua các lần nối lại.
+        String channelUserId = customerId != null ? customerId.toString() : guest != null ? "g-" + guest : payload.sessionId();
+        String conversationId = customerId != null ? "web:c" + customerId : guest != null ? "web:g" + guest : "web:" + payload.sessionId();
         return new CanonicalMessage(
                 messageId,
                 ChannelType.WEB,
@@ -130,7 +136,11 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     /** Id hội thoại của session: đã đăng nhập theo khách, vãng lai theo session. */
     static String conversationOf(WebSocketSession session) {
         Object customerId = session.getAttributes().get(WebChatAuthInterceptor.CUSTOMER_ID);
-        return customerId instanceof Long id ? "web:c" + id : "web:" + session.getId();
+        if (customerId instanceof Long id) {
+            return "web:c" + id;
+        }
+        Object guest = session.getAttributes().get(WebChatAuthInterceptor.GUEST_ID);
+        return guest instanceof String g ? "web:g" + g : "web:" + session.getId();
     }
 
     @Override
@@ -179,7 +189,8 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
         }
 
         Long customerId = session.getAttributes().get(WebChatAuthInterceptor.CUSTOMER_ID) instanceof Long id ? id : null;
-        BotReply reply = router.handle(toCanonical(new Inbound(session.getId(), body, customerId, clientIp(session))));
+        String guest = customerId == null && session.getAttributes().get(WebChatAuthInterceptor.GUEST_ID) instanceof String g ? g : null;
+        BotReply reply = router.handle(toCanonical(new Inbound(session.getId(), body, customerId, clientIp(session), guest)));
         send(session, WebReply.of(reply));
     }
 

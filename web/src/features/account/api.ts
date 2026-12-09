@@ -102,6 +102,24 @@ export function erasePersonalData(confirmEmail: string): Promise<ErasedView> {
   return requestJson('/api/me/data/erase', { method: 'POST', body: { confirmEmail } })
 }
 
+// Hội thoại của tôi (T-58.9): xem và tự xoá từng hội thoại ở mọi kênh đã liên kết.
+
+export interface MyConversation {
+  id: number
+  channel: LinkChannel | 'WEB'
+  startedAt: string
+  lastMessageAt: string
+  messageCount: number
+}
+
+export function fetchMyConversations(): Promise<MyConversation[]> {
+  return requestJson('/api/me/conversations')
+}
+
+export function deleteMyConversation(id: number): Promise<void> {
+  return requestJson(`/api/me/conversations/${id}`, { method: 'DELETE' })
+}
+
 // Nhắc mua lại & hạn dùng (US-39): chỉ hiện trên web, không gửi ra kênh sàn.
 
 export function fetchReminders(): Promise<Reminders> {

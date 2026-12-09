@@ -109,4 +109,12 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     void touch(Long id, Instant at);
 
     java.util.Optional<Conversation> findByChannelAndExternalId(ChannelType channel, String externalId);
+
+    /** Hội thoại của 1 khách ở mọi kênh, mới nhất trước (T-58.9). */
+    java.util.List<Conversation> findByCustomerIdOrderByLastMessageAtDesc(Long customerId);
+
+    /** Xoá tin của hội thoại trước khi xoá hội thoại (DB có CASCADE, gọi rõ để không phụ thuộc thứ tự flush của JPA). */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value = "DELETE FROM conversation_message WHERE conversation_id = :id", nativeQuery = true)
+    int deleteMessagesOf(@org.springframework.data.repository.query.Param("id") Long id);
 }

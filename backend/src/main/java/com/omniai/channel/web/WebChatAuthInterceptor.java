@@ -3,6 +3,7 @@ package com.omniai.channel.web;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
@@ -21,6 +22,8 @@ import java.util.Map;
 public class WebChatAuthInterceptor implements HandshakeInterceptor {
 
     static final String CUSTOMER_ID = "omniai.customerId";
+    /** Id khách vãng lai từ cookie omniai_guest (T-58.9): nối lại vẫn cùng hội thoại. */
+    static final String GUEST_ID = "omniai.guestId";
 
     private static final Logger log = LoggerFactory.getLogger(WebChatAuthInterceptor.class);
 
@@ -34,12 +37,18 @@ public class WebChatAuthInterceptor implements HandshakeInterceptor {
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler wsHandler, Map<String, Object> attributes) {
         String ticket = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams().getFirst("ticket");
-        if (ticket == null || ticket.isBlank()) {
-            return true;
+        if (ticket != null && !ticket.isBlank()) {
+            tickets.consume(ticket).ifPresentOrElse(
+                    id -> attributes.put(CUSTOMER_ID, id),
+                    () -> log.info("WebSocket chat: vé không hợp lệ hoặc đã dùng, nối như khách vãng lai"));
         }
-        tickets.consume(ticket).ifPresentOrElse(
-                id -> attributes.put(CUSTOMER_ID, id),
-                () -> log.info("WebSocket chat: vé không hợp lệ hoặc đã dùng, nối như khách vãng lai"));
+        if (!attributes.containsKey(CUSTOMER_ID) && request instanceof ServletServerHttpRequest servlet) {
+            // Widget gọi GET /api/chat/history trước khi nối nên cookie thường đã có; chưa có thì dùng id session như cũ.
+            String guest = GuestCookies.read(servlet.getServletRequest());
+            if (guest != null) {
+                attributes.put(GUEST_ID, guest);
+            }
+        }
         return true;
     }
 

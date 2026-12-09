@@ -39,6 +39,18 @@ class WebChatAdapterTest {
         when(session.isOpen()).thenReturn(true);
     }
 
+    /** T-58.9: khách vãng lai có cookie omniai_guest thì giữ 1 hội thoại qua các lần nối lại (khác session id). */
+    @Test
+    void guestCookieKeepsOneConversationAcrossSessions() {
+        WebChatInbound body = new WebChatInbound("m1", "Xin chào");
+        var first = adapter.toCanonical(new WebChatAdapter.Inbound("session-1", body, null, null, "11111111-2222-3333-4444-555555555555"));
+        var second = adapter.toCanonical(new WebChatAdapter.Inbound("session-2", body, null, null, "11111111-2222-3333-4444-555555555555"));
+        assertThat(first.conversationId()).isEqualTo("web:g11111111-2222-3333-4444-555555555555").isEqualTo(second.conversationId());
+        assertThat(first.channelUserId()).isEqualTo("g-11111111-2222-3333-4444-555555555555");
+        // Không có cookie thì như trước: theo session.
+        assertThat(adapter.toCanonical(new WebChatAdapter.Inbound("session-3", body)).conversationId()).isEqualTo("web:session-3");
+    }
+
     @Test
     void channelIsWeb() {
         assertThat(adapter.channel()).isEqualTo(ChannelType.WEB);
