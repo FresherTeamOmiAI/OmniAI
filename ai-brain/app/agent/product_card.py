@@ -119,8 +119,19 @@ def ensure_product_cards(reply: str, rows: list[ProductRow], channel: str, owned
     folded, compact = fold(reply), _compact(reply)
     # T-45.5: catalog có nhiều SKU cùng / gần trùng tên mà khác giá ("Bioderma Sébium Sensitive" 399k và "Sébium
     # sensitive" 326k; 5 SKU "Nivea Creme"). Câu có nêu giá thì chỉ lấy SKU có giá đó, để thẻ khớp đúng giá trong câu.
-    amounts = {int(raw.replace(".", "")) for raw in _AMOUNT.findall(reply)}
-    for row in sorted(rows, key=lambda item: len(item.name), reverse=True):
+    first_at: dict[int, int] = {}
+    for match in _AMOUNT.finditer(reply):
+        first_at.setdefault(int(match.group(1).replace(".", "")), match.start())
+    amounts = set(first_at)
+
+    def mentioned_at(row: ProductRow) -> int:
+        """Vị trí giá đầu tiên của SKU này trong câu (không có thì cuối cùng)."""
+        prices = (row.price_web, row.price_shopee, row.price_tiktok)
+        return min((first_at[p] for p in prices if p in first_at), default=len(reply))
+
+    # Cùng tên (dài trước), SKU có giá được nhắc sớm nhất trước: câu nêu giá cả 3 SKU "Cetaphil Gentle Skin Cleanser"
+    # (420k, 328k, 289k) thì thẻ theo SKU câu nói đầu tiên, không theo thứ tự catalog (09/12).
+    for row in sorted(rows, key=lambda item: (-len(item.name), mentioned_at(item))):
         if not mentions(row, folded, compact):
             continue
         if amounts and not amounts & {row.price_web, row.price_shopee, row.price_tiktok}:

@@ -8,7 +8,7 @@ import pytest
 
 import app.agent.graph as graph
 from app.agent.graph import system_prompt_for
-from app.agent.product_card import asks_knowledge
+from app.agent.product_card import asks_knowledge, card_products, ensure_product_cards
 from app.rules.links import drop_links
 from app.schemas import ChatRequest
 from tests.test_api import chat
@@ -113,3 +113,33 @@ def test_web_prompt_forbids_writing_links():
     prompt = system_prompt_for(request)
     assert "gửi link" not in prompt
     assert "không viết đường link" in prompt
+
+
+def test_card_follows_the_first_price_named_among_same_name_skus():
+    # 3 SKU cùng hãng + tên "Cetaphil Gentle Skin Cleanser" (289k, 420k, 328k): câu nói 420k trước thì thẻ 420k.
+    rows = [r for r in catalog_rows() if r.brand == "Cetaphil" and "Gentle Skin Cleanser" in r.name]
+    reply = (
+        "Cetaphil Gentle Skin Cleanser có giá web 420.000đ, Shopee 437.000đ. "
+        "Các dung tích khác giá web 328.000đ và 289.000đ."
+    )
+    with_card = ensure_product_cards(reply, rows, "WEB", True)
+    assert with_card.startswith("Gợi ý trong shop:\n1. Cetaphil — Cetaphil Gentle Skin Cleanser — 420.000đ\n")
+    assert [p.sku for p in card_products(with_card, rows, "WEB", True)] == ["CETA-CLE-04"]
+
+
+def test_products_named_by_the_customer_stay_in_the_prompt(monkeypatch):
+    rows = catalog_rows()
+    monkeypatch.setattr(graph, "load_search_rows", lambda: rows)
+    seen = {}
+
+    def answer(request, system_prompt):
+        seen["prompt"] = system_prompt
+        return "DHC Deep Cleansing Oil có giá web 300.000đ."
+
+    monkeypatch.setattr("app.main.provider.generate", answer)
+    body = chat(
+        "so sánh giá Cetaphil Gentle Skin Cleanser, DHC Deep Cleansing Oil và La Roche-Posay gel nettoyant giữa các kênh"
+    )
+    assert "DHC — Deep Cleansing Oil" in seen["prompt"]
+    assert "DHC Deep Cleansing Oil có giá web 300.000đ." in body["reply"]
+    assert "grounding:product" not in body["warnings"]

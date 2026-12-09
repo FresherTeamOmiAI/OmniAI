@@ -299,6 +299,11 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                     limit=PROMPT_PRODUCTS,
                     default_skin=profile.skin_type,
                 )
+                if not hits:
+                    # Sản phẩm khách nêu đích danh luôn có trong prompt: "so giá Cetaphil ..., DHC Deep Cleansing Oil và
+                    # ..." từng để DHC rơi khỏi top 8 nên câu nhắc DHC bị bỏ như hãng lạ (09/12).
+                    named = [row for row in mentioned_rows(request.text, advice_rows) if row not in shown]
+                    shown = named + shown
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned, with_prices=not hits)
             asked_at = time.perf_counter()
