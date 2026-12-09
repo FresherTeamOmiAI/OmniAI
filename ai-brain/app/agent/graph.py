@@ -22,7 +22,14 @@ from app.agent.profile_memory import (
     session_profile,
 )
 from app.agent.routine import ASK_SKIN, asks_routine, build_routine, routine_text
-from app.agent.product_card import asks_for_image, card_products, ensure_product_cards, image_reply, mentioned_rows
+from app.agent.product_card import (
+    asks_for_image,
+    asks_knowledge,
+    card_products,
+    ensure_product_cards,
+    image_reply,
+    mentioned_rows,
+)
 from app.llm.base import LLMProvider, reset_usage, usage_of
 from app.rag.search import (
     catalog_snapshot,
@@ -35,6 +42,7 @@ from app.rag.search import (
 from app.rules.actives import focus_on_actives
 from app.rules.channel_prompt import marketplace_rules, max_length
 from app.rules.claims import drop_claim_echoes
+from app.rules.links import drop_links
 from app.rules.grounding import strip_unverified_numbers
 from app.rules.product_names import (
     drop_sentences_mentioning,
@@ -70,6 +78,7 @@ def system_prompt_for(
     cards_shown: bool = False,
     pregnant: bool = False,
     pregnancy_disclosed: bool = True,
+    knowledge: bool = False,
 ) -> str:
     base = (
         "Bạn là trợ lý tư vấn mỹ phẩm của shop. Khi khách hỏi giá hoặc còn hàng, chỉ nói số do hệ thống của shop cung cấp. "
@@ -98,6 +107,11 @@ def system_prompt_for(
             " Chỉ được nhắc các sản phẩm và đúng các mức giá sau, lấy từ database của shop: "
             + "; ".join(catalog)
             + ". Không nêu sản phẩm, thương hiệu, giá, Lazada hay Fanpage ngoài danh sách này."
+        )
+    if knowledge:
+        base += (
+            " Khách đang hỏi kiến thức, không xin gợi ý sản phẩm: trả lời đúng câu hỏi, không gợi ý mua,"
+            " không nêu tên sản phẩm hay thương hiệu nào ngoài sản phẩm khách tự nêu."
         )
     if profile is not None and not profile.empty:
         # T-19.2: tư vấn theo hồ sơ khách đã khai (form web hoặc chat), không hỏi lại điều đã biết.
@@ -129,7 +143,12 @@ def system_prompt_for(
             " Không khẳng định sản phẩm nào an toàn tuyệt đối, không đoán hay nhắc tới tình trạng sức khoẻ của khách."
         )
     if request.channel_owned:
-        return base + " Đây là kênh của shop: được so sánh giá giữa các kênh và gửi link."
+        # Khách đang chat ngay trên website của shop; brain không đưa LLM link thật nào nên LLM từng bịa link tìm kiếm
+        # Shopee và bảo khách "truy cập website của shop". Link sản phẩm đi bằng thẻ sản phẩm do hệ thống gắn.
+        return base + (
+            " Đây là kênh của shop: được so sánh giá giữa các kênh. Khách đang chat ngay trên website của shop:"
+            " không viết đường link, địa chỉ website hay tên miền, không bảo khách truy cập website hay sang sàn khác."
+        )
     # Luật sàn lấy từ shared/policies/<kênh>.yaml, cùng file hub dùng để chặn (T-21.7).
     return base + marketplace_rules(request.channel)
 
@@ -241,8 +260,15 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             request.text, rows, channel=request.channel, owned=request.channel_owned, history=history, compare=compare
         )
         grounding = []
+        # Khách hỏi giá đúng 1 sản phẩm: câu trả lời đã có tên + giá, thêm thẻ chỉ lặp lại (09/12).
+        attach_cards = focus_sku is None
     else:
         constraints = parse_constraints(request.text)
+        # Câu hỏi kiến thức ("retinol dùng chung AHA được không", "niacinamide là gì") không phải xin gợi ý: không đưa
+        # danh sách sản phẩm cho LLM (chỉ giữ món khách nêu đích danh), không gắn thẻ (09/12).
+        knowledge = not constraints.active and (conflict or asks_knowledge(request.text))
+        if knowledge:
+            attach_cards = False
         # M-03 (T-58.2): khách nêu hoạt chất ("serum niacinamide") thì chỉ xét sản phẩm có hoạt chất đó (nếu có món).
         pool = focus_on_actives(request.text, advice_rows, keep=mentioned_rows(request.text, advice_rows))
         ranked_at = time.perf_counter()
@@ -262,14 +288,17 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             reply = "Shop chưa có sản phẩm đang bán khớp yêu cầu này."
             grounding = []
         else:
-            shown = hits or search_product(
-                request.text,
-                pool,
-                channel=request.channel,
-                owned=request.channel_owned,
-                limit=PROMPT_PRODUCTS,
-                default_skin=profile.skin_type,
-            )
+            if knowledge:
+                shown = mentioned_rows(request.text, advice_rows)
+            else:
+                shown = hits or search_product(
+                    request.text,
+                    pool,
+                    channel=request.channel,
+                    owned=request.channel_owned,
+                    limit=PROMPT_PRODUCTS,
+                    default_skin=profile.skin_type,
+                )
             rank_ms = _ms_since(ranked_at)
             catalog = catalog_snapshot(shown, request.channel, request.channel_owned, with_prices=not hits)
             asked_at = time.perf_counter()
@@ -284,6 +313,7 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
                     cards_shown=bool(hits),
                     pregnant=pregnant,
                     pregnancy_disclosed=pregnancy_disclosed,
+                    knowledge=knowledge,
                 ),
             )
             llm_ms = _ms_since(asked_at)
@@ -296,6 +326,9 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
             # E2E-05 (T-58.2): bỏ câu nhắc lại lời hứa hiệu quả tuyệt đối, thay bằng 1 câu trung tính cố định.
             reply, echoed = drop_claim_echoes(reply)
             grounding += echoed
+            # Brain không đưa link thật nào cho LLM: mọi URL / tên miền trong câu LLM là bịa (09/12).
+            reply, linked = drop_links(reply)
+            grounding += linked
             if unknown_note:
                 # M-01 (T-58.2): khách hỏi đích danh sản phẩm shop không có thì nói rõ trước khi gợi ý món khác,
                 # và bỏ câu LLM nhắc lại mã bịa đó.
