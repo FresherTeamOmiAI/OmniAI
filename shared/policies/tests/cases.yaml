@@ -22,15 +22,15 @@ cases:
   # --- Số điện thoại ---
   - id: phone-spaces
     text: "Gọi shop qua số 0901 234 567 nha"
-    matches: {SHOPEE: [no-phone], TIKTOK: [no-phone]}
+    matches: {"*": [no-phone]}
 
   - id: phone-plus84
     text: "Liên hệ +84 901 234 567 để được tư vấn"
-    matches: {SHOPEE: [no-phone], TIKTOK: [no-phone]}
+    matches: {"*": [no-phone]}
 
   - id: phone-dots
     text: "SĐT của shop là 090.123.4567"
-    matches: {SHOPEE: [no-phone], TIKTOK: [no-phone]}
+    matches: {"*": [no-phone]}
 
   # --- Nhắc kênh khác: sàn chặn cả câu ---
   - id: other-website
@@ -85,10 +85,91 @@ cases:
   - id: combo-link-phone-channel
     text: "Mua trên website https://omni-demo.local hoặc gọi 0901234567 nhé"
     matches:
+      WEB: [no-phone]
       SHOPEE: [no-external-link, no-phone, no-other-channel]
       TIKTOK: [no-external-link, no-phone, no-other-channel]
     blocked: [SHOPEE, TIKTOK]
 
   - id: combo-phone-and-claim
     text: "Gọi 0901234567 để mua kem đặc trị mụn"
-    matches: {"*": [no-medical-claim], SHOPEE: [no-phone], TIKTOK: [no-phone]}
+    matches: {"*": [no-medical-claim, no-phone]}
+
+  # --- T-20.1 / T-20.2 (05/12): luật mới, mỗi luật 1 ca khớp + 1 ca không được khớp nhầm ---
+  - id: t20-repair-is-not-a-cure
+    text: "Serum này giúp sửa chữa hàng rào bảo vệ da"
+
+  - id: t20-cure-claim
+    text: "Kem này trị dứt điểm nám sau 2 tuần"
+    matches: {"*": [no-medical-claim]}
+
+  # --- T-58.2 (bug E2E-05): "khỏi 100%" theo sau là khoảng trắng / dấu câu từng lọt luật vì \b đứng sau "%" ---
+  - id: t58-cure-100-percent-then-space
+    text: "Shop không dám cam kết khỏi 100% đâu ạ"
+    matches: {"*": [no-medical-claim]}
+
+  - id: t58-cure-100-percent-end-of-sentence
+    text: "Không sản phẩm nào khỏi 100%."
+    matches: {"*": [no-medical-claim]}
+
+  - id: t58-percent-is-not-a-cure
+    text: "Kem chứa 100% dầu jojoba, khỏi lo da khô ạ"
+
+  - id: t20-order-id-is-not-a-phone
+    text: "Đơn 576461413038785752 của bạn đang được giao"
+
+  - id: t20-barcode-is-not-a-phone
+    text: "Mã vạch 08935049501234 in sau hộp"
+
+  - id: t20-bare-domain
+    text: "Bạn xem chi tiết ở omni-demo.vn/p/12 nhé"
+    matches: {SHOPEE: [no-external-link], TIKTOK: [no-external-link]}
+
+  - id: t20-decimal-is-not-a-domain
+    text: "Nồng độ retinol 0.5% và niacinamide 10% ạ"
+
+  - id: t20-web-alone
+    text: "Bên web rẻ hơn đó ạ"
+    matches: {SHOPEE: [no-other-channel], TIKTOK: [no-other-channel]}
+    blocked: [SHOPEE, TIKTOK]
+
+  - id: t20-fanpage-instagram
+    text: "Bạn theo dõi fanpage hoặc instagram của shop nhé"
+    matches: {SHOPEE: [no-other-channel], TIKTOK: [no-other-channel]}
+    blocked: [SHOPEE, TIKTOK]
+
+  - id: t20-obfuscated-zalo
+    text: "Nhắn za.lo giúp shop nhé"
+    matches: {SHOPEE: [no-contact-handle], TIKTOK: [no-contact-handle]}
+    blocked: [SHOPEE, TIKTOK]
+
+  - id: t20-big-is-not-ig
+    text: "Big sale cuối năm, mua 2 tặng 1"
+
+  - id: t20-shopeepay-on-tiktok
+    text: "Bạn thanh toán bằng ShopeePay được ạ"
+    matches: {TIKTOK: [no-other-channel]}
+    blocked: [TIKTOK]
+
+  - id: t20-bank-transfer
+    text: "Bạn chuyển khoản trước cho shop rồi shop gửi hàng nhé"
+    matches: {SHOPEE: [no-off-platform-payment], TIKTOK: [no-off-platform-payment]}
+    blocked: [SHOPEE, TIKTOK]
+
+  - id: t20-cod-is-fine
+    text: "Bạn thanh toán khi nhận hàng ngay trên sàn nhé"
+
+  - id: t20-email-on-web
+    text: "Bạn gửi ảnh cho lan.nguyen@example.com nhé"
+    matches: {WEB: [no-email], SHOPEE: [no-external-link], TIKTOK: [no-external-link]}
+
+  - id: t20-value-is-not-price
+    text: "Sản phẩm có giá trị dưỡng ẩm rất cao"
+
+  # Luật scope: content chỉ tính khi kiểm nội dung đẩy ra sàn (T-54.4), không tính cho câu chat.
+  - id: t20-absolute-claim-content-only
+    text: "Kem chống nắng tốt nhất cho da dầu"
+    content_matches: {"*": [no-absolute-claim]}
+
+  - id: t20-best-time-in-chat
+    text: "Bạn dùng buổi tối là tốt nhất nhé"
+    content_matches: {"*": [no-absolute-claim]}

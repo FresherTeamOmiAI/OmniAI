@@ -1,5 +1,9 @@
 package com.omniai.channel.tiktok;
 
+import com.omniai.inbox.InboxWorker;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainResponse;
@@ -21,7 +25,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.client.ResourceAccessException;
@@ -39,7 +42,6 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.after;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.timeout;
@@ -57,7 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Kiểm: chữ ký, chống replay, trả 200 trước khi gọi Brain, chống trùng, bỏ qua tin của shop, luật TIKTOK, OAuth,
  * gửi lỗi sau khi đã trả 200 thì thử lại / handoff, hàng đợi đầy trả 503 (T-25.4).
  */
-@SpringBootTest(properties = {"omniai.tiktok.app-key=test-app", "omniai.tiktok.app-secret=test-secret",
+// Nhiều tin của cùng một buyer trong 1 phút: tắt rate limit (T-24.4) vì test này đo chống trùng.
+@SpringBootTest(properties = {"omniai.chat.per-minute=0", "omniai.tiktok.app-key=test-app", "omniai.tiktok.app-secret=test-secret",
         "omniai.tiktok.send-attempts=4", "omniai.tiktok.send-retry-backoff=20ms"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)
@@ -77,8 +80,12 @@ class TiktokWebhookIT {
     ChannelCredentialRepository credentials;
     @Autowired
     ConversationMessageRepository messages;
-    @MockitoSpyBean
-    TiktokWebhookQueue queue;
+    @Autowired
+    InboxWorker inbox;
+    @Autowired
+    JdbcTemplate jdbc;
+    /** Worker nền tắt trong test (T-29.4): mỗi webhook xong thì xử lý inbox trên luồng riêng, như worker thật. */
+    private final ExecutorService drainer = Executors.newCachedThreadPool();
 
     @MockitoBean
     BrainClient brainClient;
@@ -87,7 +94,8 @@ class TiktokWebhookIT {
 
     @BeforeEach
     void setUp() {
-        reset(brainClient, shopClient, queue);
+        reset(brainClient, shopClient);
+        jdbc.update("DELETE FROM inbound_event");
         when(brainClient.ask(any(), any())).thenReturn(new BrainResponse(REPLY, "test", List.of(), false));
     }
 
@@ -139,9 +147,11 @@ class TiktokWebhookIT {
     }
 
     private ResultActions postSigned(String body) throws Exception {
-        return mvc.perform(post(WEBHOOK).contentType(MediaType.APPLICATION_JSON)
+        ResultActions result = mvc.perform(post(WEBHOOK).contentType(MediaType.APPLICATION_JSON)
                 .header("Authorization", TiktokSigner.signWebhook("test-app", body, "test-secret"))
                 .content(body));
+        drainer.execute(inbox::drain);
+        return result;
     }
 
     // ---------- bảo mật ----------
@@ -214,6 +224,44 @@ class TiktokWebhookIT {
         postSigned(newMessage(messageId, conversation, "BUYER", "hi")).andExpect(status().isOk());
         verify(shopClient, timeout(3_000)).sendText(SHOP, conversation, REPLY);
         verify(shopClient, after(500).times(1)).sendText(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void duplicatedAndShuffledWebhooksAnswerEveryMessageExactlyOnce() throws Exception {
+        // US-29 (T-29.2 fault profile ở hub): 10 tin, mỗi tin 3 bản cùng notification, gửi song song, xáo thứ tự,
+        // Brain chậm để bản trùng tới khi lượt đầu chưa xong. Mỗi khách nhận đúng 1 câu, không tin nào mất.
+        when(brainClient.ask(any(), any())).thenAnswer(inv -> {
+            Thread.sleep(200);
+            return new BrainResponse(REPLY, "test", List.of(), false);
+        });
+        List<String> conversations = new java.util.ArrayList<>();
+        List<String> bodies = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            String conversation = id();
+            conversations.add(conversation);
+            String body = newMessage(id(), conversation, "BUYER", "Tin số " + i);
+            bodies.add(body);
+            bodies.add(body);
+            bodies.add(body);
+        }
+        java.util.Collections.shuffle(bodies, new java.util.Random(29));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<Integer>> sent = new java.util.ArrayList<>();
+            for (String body : bodies) {
+                sent.add(pool.submit(() -> postSigned(body).andReturn().getResponse().getStatus()));
+            }
+            for (var f : sent) {
+                assertThat(f.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        } finally {
+            pool.shutdown();
+        }
+        for (String conversation : conversations) {
+            verify(shopClient, timeout(10_000)).sendText(SHOP, conversation, REPLY);
+        }
+        verify(shopClient, after(1_000).times(10)).sendText(anyString(), anyString(), anyString());
+        verify(brainClient, times(10)).ask(any(), any());
     }
 
     // ---------- lọc tin ----------
@@ -314,21 +362,6 @@ class TiktokWebhookIT {
             assertThat(row.getDeliveryAttempts()).as(code.name()).isEqualTo(1);
             verify(shopClient, after(200).times(1)).sendText(SHOP, conversation, REPLY);
         }
-    }
-
-    @Test
-    void fullQueueReturns503AndSameNotificationIsAcceptedLater() throws Exception {
-        String conversation = id();
-        String body = newMessage(id(), conversation, "BUYER", "hi");
-        doReturn(false).when(queue).offer(any());
-
-        postSigned(body).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("busy"));
-        verify(brainClient, after(300).never()).ask(any(), any());
-
-        // Sàn gửi lại cùng tts_notification_id khi hàng đợi đã rảnh: không bị coi là trùng.
-        reset(queue);
-        postSigned(body).andExpect(status().isOk());
-        verify(shopClient, timeout(3_000)).sendText(SHOP, conversation, REPLY);
     }
 
     // ---------- ủy quyền ----------

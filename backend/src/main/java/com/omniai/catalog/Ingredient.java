@@ -31,7 +31,9 @@ public class Ingredient {
     @Column(name = "active_group", length = 20)
     private String activeGroup;
 
+    /** Thành phần mới (admin gõ): nhóm hoạt chất gắn luôn theo {@link ActiveGroups} (T-58.14). */
     public Ingredient(String inciName) {
         this.inciName = inciName;
+        this.activeGroup = ActiveGroups.of(inciName);
     }
 }

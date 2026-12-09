@@ -43,7 +43,7 @@ export function DemoOrderBox({ product }: { product: Product }) {
     setBusy(true)
     setError(null)
     try {
-      setOrder(await createDemoOrder([{ productId: product.id, quantity }], session.token))
+      setOrder(await createDemoOrder([{ productId: product.id, quantity }]))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         logout()

@@ -1,0 +1,3 @@
+# T-58.17: nạp file .env của repo khi backend chạy thẳng từ IDE (script tools/systembat đã nạp hộ bằng _env.bat).
+org.springframework.boot.EnvironmentPostProcessor=\
+com.omniai.common.DotenvEnvironmentPostProcessor

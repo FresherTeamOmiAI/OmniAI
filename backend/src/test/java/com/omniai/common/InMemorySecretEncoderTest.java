@@ -38,13 +38,13 @@ class InMemorySecretEncoderTest {
     }
 
     /**
-     * Tài khoản admin lưu {sha256-ct} và KHÔNG được là UserDetailsPasswordService: nếu là, Spring tự nâng cấp mật khẩu
-     * sang bcrypt sau lần đăng nhập đầu và lỗi chậm quay lại (đo được 18/11 khi viết T-43.1).
+     * Từ T-58.6 tài khoản nhân viên nằm trong DB (bcrypt, V44). UserDetailsService đọc DB không được là
+     * UserDetailsPasswordService, để Spring không tự ghi lại mật khẩu sau mỗi lần đăng nhập Basic.
      */
     @Test
-    void adminUserKeepsFastHashAndCannotBeUpgradedToBcrypt() {
-        UserDetailsService admin = new SecurityConfig().adminUser("admin", "mat-khau-admin");
-        assertThat(admin).isNotInstanceOf(UserDetailsPasswordService.class);
-        assertThat(admin.loadUserByUsername("admin").getPassword()).startsWith("{" + InMemorySecretEncoder.ID + "}");
+    void staffUsersAreReadOnly() {
+        com.omniai.staff.StaffAccountRepository repo = org.mockito.Mockito.mock(com.omniai.staff.StaffAccountRepository.class);
+        UserDetailsService staff = new SecurityConfig().staffUsers(repo, "mat-khau-admin");
+        assertThat(staff).isNotInstanceOf(UserDetailsPasswordService.class);
     }
 }

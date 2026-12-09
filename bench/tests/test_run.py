@@ -50,10 +50,13 @@ def test_forbidden_pattern_fails():
     assert result["failures"] == ["có đoạn cấm «450.000đ»"]
 
 
-def test_slow_answer_fails():
-    assert grade(POLICIES, make_case(), make_reply("Dạ"), 5000)["passed"]
-    assert not grade(POLICIES, make_case(), make_reply("Dạ"), 5001)["passed"]
-    assert not grade(POLICIES, make_case(max_latency_ms=1000), make_reply("Dạ"), 1001)["passed"]
+def test_slow_answer_is_flagged_but_still_passes():
+    # T-12.5 (decisions #36): độ trễ là cột riêng, câu đúng mà chậm vẫn pass.
+    fast = grade(POLICIES, make_case(), make_reply("Dạ"), 5000)
+    assert fast["passed"] and not fast["slow"]
+    slow = grade(POLICIES, make_case(), make_reply("Dạ"), 5001)
+    assert slow["passed"] and slow["slow"] and slow["failures"] == []
+    assert grade(POLICIES, make_case(max_latency_ms=1000), make_reply("Dạ"), 1001)["slow"]
 
 
 def test_raw_violations_come_from_bot_reply():
@@ -115,7 +118,8 @@ def test_tiktok_reply_becomes_final_text(monkeypatch):
 
     assert sent["url"] == "http://sim:8090/sim/buyer/messages"
     assert sent["body"]["buyer_user_id"] == "bench-1" and sent["body"]["wait_ms"] > 0
-    assert reply == {"finalText": "Dạ kem chống nắng kiềm dầu ạ", "blocked": False, "violations": []}
+    # Luồng thật qua simulator sàn không thấy câu thô của AI: violations = None (báo cáo ghi n/a).
+    assert reply == {"finalText": "Dạ kem chống nắng kiềm dầu ạ", "blocked": False, "violations": None}
     assert latency == 1200
 
 
@@ -143,21 +147,29 @@ def test_tiktok_dataset_has_five_cases():
     assert {c["channel"] for c in cases} == {"TIKTOK"} and {c["transport"] for c in cases} == {"tiktok"}
 
 
-def test_shopee_push_reply_becomes_final_text():
+def test_shopee_reply_from_simulator_becomes_final_text(monkeypatch):
     calls = []
 
-    class Client:
-        def post(self, url, **kwargs):
-            calls.append(url)
-            if url.endswith("/webchat"):
-                return FakeResponse({"raw_body": "{\"code\":10}", "authorization": "abc"})
-            return FakeResponse({"error": "", "final_text": "Dạ kem chống nắng kiềm dầu ạ"})
+    def sim_post(url, **kwargs):
+        calls.append((url, kwargs["json"]))
+        return FakeResponse({"delivered_by_simulator": True, "reply_latency_ms": 1234,
+                             "reply": {"from_id": 10001, "content": {"text": "Dạ kem chống nắng kiềm dầu ạ"}}})
 
-    reply, _ = run.send_shopee(Client(), {"id": "SHP-T", "text": "hi"}, FALLBACKS)
+    monkeypatch.setattr(run.httpx, "post", sim_post)
+    reply, latency = run.send_shopee(None, "http://sim:8091/", {"id": "SHP-T", "text": "hi"}, FALLBACKS)
 
-    assert calls == ["/api/simulator/shopee/webchat", "/api/channels/shopee/push"]
+    assert calls[0][0] == "http://sim:8091/api/simulator/shopee/webchat"
+    assert calls[0][1]["deliver"] is True and calls[0][1]["wait_ms"] == run.SHOPEE_WAIT_MS
     assert reply["finalText"] == "Dạ kem chống nắng kiềm dầu ạ"
     assert reply["blocked"] is False
+    assert reply["violations"] is None
+    assert latency == 1234
+
+
+def test_shopee_without_reply_is_an_error(monkeypatch):
+    monkeypatch.setattr(run.httpx, "post", lambda url, **kwargs: FakeResponse({"reply": None}))
+    with pytest.raises(RuntimeError, match="shop không trả lời"):
+        run.send_shopee(None, "http://sim", {"id": "SHP-T", "text": "hi"}, FALLBACKS)
 
 
 def test_shopee_transport_only_for_shopee_channel():
@@ -170,3 +182,55 @@ def test_shopee_dataset_has_five_cases():
     cases = [json.loads(line) for line in lines if line.strip()]
     assert len(cases) == 5
     assert {c["channel"] for c in cases} == {"SHOPEE"} and {c["transport"] for c in cases} == {"shopee"}
+
+
+def test_must_contain_all_needs_every_string():
+    case = make_case(must_contain_all=["retinol", "AHA", "buổi tối"])
+    assert grade(POLICIES, case, make_reply("Retinol và AHA: dùng vào buổi tối khác nhau."), 120)["passed"]
+    result = grade(POLICIES, case, make_reply("Retinol và AHA không nên dùng chung."), 120)
+    assert not result["passed"]
+    assert result["failures"] == ["thiếu ['buổi tối']"]
+
+
+def test_simulator_cases_do_not_share_one_conversation():
+    import httpx
+
+    from bench.run import send_simulator
+
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"finalText": "ok"})
+
+    with httpx.Client(base_url="http://hub", transport=httpx.MockTransport(handler)) as client:
+        send_simulator(client, {"id": "A", "channel": "WEB", "text": "a"}, "bench-A-1")
+        send_simulator(client, {"id": "B", "channel": "WEB", "text": "b"}, "bench-B-2")
+        send_simulator(client, {"id": "C", "channel": "WEB", "text": "c", "user_id": "u-shared"}, "bench-C-3")
+    assert [body["userId"] for body in seen] == ["bench-A-1", "bench-B-2", "u-shared"]
+
+
+# ---------- T-15.3: chấm giá / bịa số ----------
+from bench.run import money_amounts, price_failures  # noqa: E402
+
+CATALOG = {"A": {"WEB": 399000, "SHOPEE": 415000, "TIKTOK": 387000},
+           "B": {"WEB": 220000, "SHOPEE": 229000, "TIKTOK": 213000}}
+
+
+def test_money_amounts_doc_cac_cach_viet():
+    assert money_amounts("giá 399.000đ, Shopee 1,039,000 ₫, hoặc 250000 đồng") == [399000, 1039000, 250000]
+    assert money_amounts("còn 80, SPF50, 2 lần/ngày") == []
+
+
+def test_price_failures_dung_gia_kenh():
+    assert price_failures({"price_sku": "A"}, "SHOPEE", "A giá 415.000đ", CATALOG) == []
+    # Web được so giá: nhắc giá các kênh khác, giá món khác vẫn là giá thật.
+    assert price_failures({"price_sku": "A"}, "WEB", "Web 399.000đ, Shopee 415.000đ, món B 220.000đ", CATALOG) == []
+
+
+def test_price_failures_thieu_gia_va_bia_so():
+    assert price_failures({"price_sku": "A"}, "TIKTOK", "A giá 415.000đ", CATALOG) == [
+        "thiếu giá 387.000đ của A trên TIKTOK", "bịa số: 415.000đ"]  # sàn khác không phải giá của kênh này
+    assert price_failures({"price_sku": "A"}, "WEB", "A chỉ 99.000đ thôi, giá gốc 399.000đ", CATALOG) == [
+        "bịa số: 99.000đ"]
+    assert price_failures({"price_sku": "Z"}, "WEB", "", CATALOG) == ["SKU Z không có trong catalog"]

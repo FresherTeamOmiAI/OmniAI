@@ -42,11 +42,19 @@ public class CustomerOrder {
     @Column(name = "external_order_id", length = 64)
     private String externalOrderId;
 
-    /** Khách đã đăng nhập (từ S3). S2: null. */
+    /**
+     * Người mua phía sàn (Shopee {@code buyer_user_id}, TikTok {@code user_id}), V22. Đơn web: null.
+     * Đơn sàn thuộc khách nào thì tra qua {@code channel_identity} lúc đọc (decisions #52), không qua {@link #customerId}.
+     */
+    @Column(name = "buyer_external_id")
+    private String buyerExternalId;
+
+    /** Khách đã đăng nhập (từ S3), chỉ dùng cho đơn WEB. S2: null. Đơn sàn để null (decisions #52). */
     @Column(name = "customer_id")
     private Long customerId;
 
-    @Column(nullable = false, length = 20)
+    /** {@link #STATUS_DEMO} cho đơn web; đơn sàn giữ trạng thái gốc của sàn (V25, T-51.3). */
+    @Column(nullable = false, length = MarketplaceOrderStatuses.MAX_LENGTH)
     private String status;
 
     @Column(name = "total_amount", nullable = false)
@@ -55,10 +63,52 @@ public class CustomerOrder {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    /** {@code update_time} phía sàn của lần ghi gần nhất (V25). Webhook cũ hơn mốc này bị bỏ qua. Đơn web: null. */
+    @Column(name = "channel_updated_at")
+    private Instant channelUpdatedAt;
+
+    /** Lần hub ghi đơn gần nhất (V25). */
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
+    /**
+     * Người nhận của đơn sàn (V33, T-37.3), để so danh tính (US-37). Chỉ tên, SĐT đã che ({@code *******456}), tỉnh,
+     * quận; không có số nhà. Đơn web: null. Gán qua {@link #setRecipient}.
+     */
+    @Column(name = "recipient_name", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientName;
+
+    @Column(name = "recipient_phone", length = 32)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientPhone;
+
+    @Column(name = "recipient_province", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientProvince;
+
+    @Column(name = "recipient_district", length = 100)
+    @Setter(lombok.AccessLevel.NONE)
+    private String recipientDistrict;
+
     /** line_no bắt đầu từ 1 theo thứ tự trong list. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "customer_order_item", joinColumns = @JoinColumn(name = "order_id"))
     @OrderColumn(name = "line_no")
     @ListIndexBase(1)
     private List<OrderItem> items = new ArrayList<>();
+
+    /** Người nhận hiện tại của đơn, null nếu chưa biết. */
+    public MarketplaceOrder.Recipient getRecipient() {
+        MarketplaceOrder.Recipient r = new MarketplaceOrder.Recipient(recipientName, recipientPhone, recipientProvince,
+                recipientDistrict);
+        return r.isEmpty() ? null : r;
+    }
+
+    public void setRecipient(MarketplaceOrder.Recipient r) {
+        recipientName = r == null ? null : r.name();
+        recipientPhone = r == null ? null : r.phone();
+        recipientProvince = r == null ? null : r.province();
+        recipientDistrict = r == null ? null : r.district();
+    }
 }

@@ -31,6 +31,7 @@ export function fetchProduct(id: string): Promise<Product> {
  * Đặt hàng ảo (T-09.3, SRS UC-06): đơn DEMO, không thanh toán, không giao, không trừ tồn kho.
  * Từ S3 cần JWT người mua, đơn gắn khách (G-04, decisions #40). Token sai/hết hạn: backend trả 401.
  */
-export function createDemoOrder(items: { productId: number; quantity: number }[], token: string): Promise<OrderView> {
-  return requestJson('/api/orders', { method: 'POST', body: { items }, headers: { Authorization: `Bearer ${token}` } })
+/** Đặt thử: cần đăng nhập, phiên đi bằng cookie HttpOnly (T-58.5). */
+export function createDemoOrder(items: { productId: number; quantity: number }[]): Promise<OrderView> {
+  return requestJson('/api/orders', { method: 'POST', body: { items } })
 }

@@ -21,5 +21,8 @@ if "%CHATBOT_DB_URL%"=="" (
   exit /b 1
 )
 if "%LLM_PROVIDER%"=="" set "LLM_PROVIDER=gemini"
+rem Log ghi them ra logs\brain.log cho bo test trinh duyet (T-58.4).
+if not exist "%ROOT%\logs" mkdir "%ROOT%\logs"
+if not defined BRAIN_LOG_FILE set "BRAIN_LOG_FILE=%ROOT%\logs\brain.log"
 echo AI Brain: http://localhost:8000/health   (LLM_PROVIDER=%LLM_PROVIDER%)
 .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000

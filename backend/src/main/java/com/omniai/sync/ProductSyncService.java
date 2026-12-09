@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,10 +56,12 @@ public class ProductSyncService {
     private final SyncProperties props;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ContentPolicyCheck contentCheck;
 
     public ProductSyncService(ProductSyncRepository states, ProductRepository products, SalesChannelRepository channels,
                               ProductImages images, List<ProductChannelConnector> connectors, SyncProperties props,
-                              PlatformTransactionManager txManager) {
+                              PlatformTransactionManager txManager, ContentPolicyCheck contentCheck) {
+        this.contentCheck = contentCheck;
         this.states = states;
         this.products = products;
         this.channels = channels;
@@ -81,7 +84,7 @@ public class ProductSyncService {
     @EventListener
     @Transactional
     public void onProductChanged(ProductChanged event) {
-        products.findById(event.productId()).ifPresent(p -> targetChannels().forEach(c -> enqueueAll(p, c, false)));
+        products.findById(event.productId()).ifPresent(p -> targetChannels().forEach(c -> enqueueAll(p, c, false, null)));
     }
 
     /** Xếp lại mọi sản phẩm của 1 kênh (vd. lần đầu nối kênh, hoặc dữ liệu trên sàn bị xoá). Trả số dòng xếp. */
@@ -90,9 +93,13 @@ public class ProductSyncService {
         if (!targetChannels().contains(channel)) {
             throw new IllegalArgumentException("Kênh " + channel + " chưa có connector hoặc đang tạm ngừng");
         }
+        // T-58.1: DB ở xa (Supabase ~170 ms mỗi vòng): nạp sẵn mọi dòng của kênh bằng 1 câu thay vì SELECT từng dòng;
+        // dòng mới INSERT theo lô (hibernate.jdbc.batch_size). Trước đó resync 364 sản phẩm trên Supabase mất ~10 phút.
+        Map<ProductSyncState.Key, ProductSyncState> known = new HashMap<>();
+        states.findAllByIdChannel(channel).forEach(s -> known.put(s.getId(), s));
         int queued = 0;
         for (Product p : products.findAll()) {
-            if (enqueueAll(p, channel, true)) {
+            if (enqueueAll(p, channel, true, known)) {
                 queued++;
             }
         }
@@ -155,7 +162,7 @@ public class ProductSyncService {
         states.save(listing);
         for (SyncAspect aspect : List.of(SyncAspect.PRICE, SyncAspect.STOCK)) {
             if (connector.aspects().contains(aspect)) {
-                enqueue(product.getId(), channel, aspect, snapshot.hashOf(aspect), true, true);
+                enqueue(product.getId(), channel, aspect, snapshot.hashOf(aspect), true, true, null);
             }
         }
         return states.findByIdProductIdIn(List.of(productId)).stream()
@@ -163,7 +170,9 @@ public class ProductSyncService {
     }
 
     /** Xếp mọi phần connector của kênh hỗ trợ. @return true nếu có dòng được xếp. */
-    private boolean enqueueAll(Product product, String channel, boolean force) {
+    /** @param known dòng đã nạp sẵn của kênh (resync), hoặc null để đọc từng dòng từ DB. */
+    private boolean enqueueAll(Product product, String channel, boolean force,
+                               Map<ProductSyncState.Key, ProductSyncState> known) {
         if (!product.getPrices().containsKey(channel)) {
             return false; // không bán ở kênh này
         }
@@ -172,13 +181,13 @@ public class ProductSyncService {
         boolean queued = false;
         if (connector.aspects().contains(SyncAspect.PRODUCT)) {
             queued = enqueue(product.getId(), channel, SyncAspect.PRODUCT, snapshot.contentHash(), force,
-                    product.isActive());
+                    product.isActive(), known);
         }
         // Giá, tồn chỉ gửi riêng khi sàn đã có sản phẩm; chưa có thì lần tạo sẽ mang theo.
-        if (listingId(product.getId(), channel) != null) {
+        if (listingId(product.getId(), channel, known) != null) {
             for (SyncAspect aspect : List.of(SyncAspect.PRICE, SyncAspect.STOCK)) {
                 if (connector.aspects().contains(aspect)) {
-                    queued |= enqueue(product.getId(), channel, aspect, snapshot.hashOf(aspect), force, true);
+                    queued |= enqueue(product.getId(), channel, aspect, snapshot.hashOf(aspect), force, true, known);
                 }
             }
         }
@@ -186,9 +195,13 @@ public class ProductSyncService {
     }
 
     /** Mã sản phẩm phía sàn (dòng PRODUCT), null nếu chưa có. */
-    private String listingId(Long productId, String channel) {
-        return states.findById(new ProductSyncState.Key(productId, channel, SyncAspect.PRODUCT))
+    private String listingId(Long productId, String channel, Map<ProductSyncState.Key, ProductSyncState> known) {
+        return find(new ProductSyncState.Key(productId, channel, SyncAspect.PRODUCT), known)
                 .map(ProductSyncState::getExternalId).orElse(null);
+    }
+
+    private Optional<ProductSyncState> find(ProductSyncState.Key key, Map<ProductSyncState.Key, ProductSyncState> known) {
+        return known == null ? states.findById(key) : Optional.ofNullable(known.get(key));
     }
 
     /**
@@ -196,10 +209,10 @@ public class ProductSyncService {
      * @return true nếu dòng được xếp (mới hoặc đổi sang PENDING).
      */
     private boolean enqueue(Long productId, String channel, SyncAspect aspect, String hash, boolean force,
-                            boolean createIfMissing) {
+                            boolean createIfMissing, Map<ProductSyncState.Key, ProductSyncState> known) {
         Instant now = clock.instant();
         ProductSyncState.Key key = new ProductSyncState.Key(productId, channel, aspect);
-        ProductSyncState state = states.findById(key).orElse(null);
+        ProductSyncState state = find(key, known).orElse(null);
         if (state == null) {
             if (!createIfMissing) {
                 return false; // chưa từng lên sàn và đang ẩn: không có gì để gửi
@@ -216,6 +229,9 @@ public class ProductSyncService {
         state.setNextAttemptAt(now);
         state.setUpdatedAt(now);
         states.save(state);
+        if (known != null) {
+            known.put(key, state);
+        }
         return true;
     }
 
@@ -241,7 +257,7 @@ public class ProductSyncService {
                 .flatMap(st -> products.findById(key.getProductId()).map(p -> {
                     ProductSnapshot snapshot = ProductSnapshot.of(p, key.getChannel(), images);
                     String externalId = aspect == SyncAspect.PRODUCT ? st.getExternalId()
-                            : listingId(key.getProductId(), key.getChannel());
+                            : listingId(key.getProductId(), key.getChannel(), null);
                     return new Attempt(snapshot, externalId, st.getAttempts() + 1, snapshot.hashOf(aspect));
                 }))
                 .orElse(null));
@@ -255,7 +271,11 @@ public class ProductSyncService {
             }
             String externalId = attempt.externalId();
             switch (aspect) {
-                case PRODUCT -> externalId = connector.push(attempt.snapshot(), externalId);
+                case PRODUCT -> {
+                    // T-54.4: nội dung vi phạm luật kênh thì không gửi (FAILED, không thử lại), admin sửa rồi thử lại.
+                    contentCheck.require(key.getChannel(), attempt.snapshot().name(), attempt.snapshot().description());
+                    externalId = connector.push(attempt.snapshot(), externalId);
+                }
                 case PRICE, STOCK -> {
                     if (externalId == null) {
                         throw new SyncException("Sản phẩm chưa có trên " + key.getChannel()
@@ -272,7 +292,12 @@ public class ProductSyncService {
             tx.executeWithoutResult(s -> markSynced(key, attempt, sentId));
         } catch (RuntimeException e) {
             boolean retryable = !(e instanceof SyncException se) || se.retryable();
-            tx.executeWithoutResult(s -> markFailed(key, attempt, e, retryable));
+            tx.executeWithoutResult(s -> {
+                markFailed(key, attempt, e, retryable);
+                if (e instanceof ListingGoneException && aspect != SyncAspect.PRODUCT) {
+                    requeueProduct(key);
+                }
+            });
         }
     }
 
@@ -333,6 +358,20 @@ public class ProductSyncService {
             st.setUpdatedAt(at);
             states.save(st);
         }
+    }
+
+    /** Mã sàn không còn: gửi lại PRODUCT ngay, connector sẽ tạo lại sản phẩm và lưu mã mới (T-58.4). */
+    private void requeueProduct(ProductSyncState.Key key) {
+        states.findById(new ProductSyncState.Key(key.getProductId(), key.getChannel(), SyncAspect.PRODUCT))
+                .filter(s -> s.getStatus() != SyncStatus.PENDING)
+                .ifPresent(s -> {
+                    Instant now = clock.instant();
+                    s.setStatus(SyncStatus.PENDING);
+                    s.setAttempts(0);
+                    s.setNextAttemptAt(now);
+                    s.setUpdatedAt(now);
+                    log.warn("Mã {} của sản phẩm #{} không còn trên sàn: xếp lại để tạo lại", key.getChannel(), key.getProductId());
+                });
     }
 
     private void markFailed(ProductSyncState.Key key, Attempt attempt, RuntimeException error, boolean retryable) {

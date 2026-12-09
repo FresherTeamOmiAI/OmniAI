@@ -1,11 +1,36 @@
 import { useState } from 'react'
+import { ApiError } from '../../shared/lib/http'
 import type { BotReply, ChannelType } from '../../shared/types'
+import { LoginForm, loadToken, saveToken } from '../product-admin'
 import { simulate } from './api'
 
 const CHANNELS: ChannelType[] = ['WEB', 'SHOPEE', 'TIKTOK']
 
-// Admin > Thử luật kênh. Owner: HungDQ (policy) + TuTM (admin).
+// Admin > Thử luật kênh. Owner: HungDQ (policy) + TuTM (admin). Từ T-24.3 cần đăng nhập admin như các màn /admin/* khác.
 export function PolicyPlaygroundPage() {
+  const [token, setToken] = useState<string | null>(loadToken)
+  const [notice, setNotice] = useState<string | null>(null)
+  const login = (t: string) => {
+    saveToken(t)
+    setNotice(null)
+    setToken(t)
+  }
+  if (!token) {
+    return (
+      <main id="main" tabIndex={-1} className="admin policy">
+        <LoginForm notice={notice} onLogin={login} />
+      </main>
+    )
+  }
+  const expire = () => {
+    saveToken(null)
+    setNotice('Phiên đăng nhập admin đã hết, bạn đăng nhập lại nhé.')
+    setToken(null)
+  }
+  return <Playground token={token} onUnauthorized={expire} />
+}
+
+function Playground({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [text, setText] = useState('Web shop có rẻ hơn không? cho mình xin link')
   const [results, setResults] = useState<BotReply[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -15,9 +40,13 @@ export function PolicyPlaygroundPage() {
     event.preventDefault()
     setBusy(true)
     try {
-      setResults(await Promise.all(CHANNELS.map((c) => simulate(c, text))))
+      setResults(await Promise.all(CHANNELS.map((c) => simulate(token, c, text))))
       setError(null)
     } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        onUnauthorized()
+        return
+      }
       setError((e as Error).message)
     } finally {
       setBusy(false)

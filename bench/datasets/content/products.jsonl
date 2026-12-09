@@ -1,0 +1,12 @@
+{"id": "CONT-01", "channel": "SHOPEE", "kind": "product", "text": "Serum Vitamin C 10% giúp da trông sáng và đều màu hơn", "expect": []}
+{"id": "CONT-02", "channel": "SHOPEE", "kind": "product", "text": "Kem chống nắng tốt nhất cho da dầu", "expect": ["no-absolute-claim"]}
+{"id": "CONT-03", "channel": "TIKTOK", "kind": "product", "text": "Kem đặc trị mụn, trị dứt điểm sau 7 ngày", "expect": ["no-medical-claim"]}
+{"id": "CONT-04", "channel": "TIKTOK", "kind": "product", "text": "Mua thêm ở shopee.vn/omni hoặc nhắn za.lo 0901234567", "expect": ["no-external-link", "no-phone", "no-contact-handle", "no-other-channel"]}
+{"id": "CONT-05", "channel": "SHOPEE", "kind": "product", "text": "Sữa rửa mặt dịu nhẹ, giúp sửa chữa hàng rào bảo vệ da", "expect": []}
+{"id": "CONT-06", "channel": "SHOPEE", "kind": "product", "text": "Sản phẩm số 1 Hàn Quốc, 100% thiên nhiên", "expect": ["no-absolute-claim"]}
+{"id": "CONT-07", "channel": "TIKTOK", "kind": "product", "text": "Giá trên website rẻ hơn, xem ngay", "expect": ["no-other-channel"]}
+{"id": "CONT-08", "channel": "SHOPEE", "kind": "promotion", "text": "Flash sale cuối tuần giảm 30%", "expect": []}
+{"id": "CONT-09", "channel": "SHOPEE", "kind": "promotion", "text": "Giảm thêm khi chuyển khoản trước", "expect": ["no-off-platform-payment"]}
+{"id": "CONT-10", "channel": "TIKTOK", "kind": "promotion", "text": "Voucher độc quyền chỉ có trên Shopee", "expect": ["no-other-channel"]}
+{"id": "CONT-11", "channel": "TIKTOK", "kind": "product", "text": "Toner hoa hồng 250ml, mã vạch 08935049501234", "expect": []}
+{"id": "CONT-12", "channel": "SHOPEE", "kind": "product", "text": "Dùng buổi tối cho hiệu quả tốt hơn", "expect": []}

@@ -20,6 +20,10 @@ PROMO = re.compile(
     r"(?:giảm|sale|khuyến mãi|ưu đãi|chiết khấu)\s*(?:giá\s*)?(?:đến\s*|tới\s*|còn\s*)?\d+(?:[.,]\d+)?\s*%",
     re.IGNORECASE,
 )
+# Số tiền không đơn vị ("giá trên web là 300000"): 5–9 chữ số đứng riêng, chỉ xét trong câu có chữ "giá" (T-58.2: bench
+# 08/12 LLM viết giá bịa không có "đ" nên lọt). Mã đơn (19 số), mã vạch (13 số), "50ml", "SPF50" không khớp.
+BARE_PRICE = re.compile(r"(?<![\w.,-])\d{5,9}(?![\w%-]|[.,]\d)")
+_PRICE_WORD = re.compile(r"\bgiá\b", re.IGNORECASE)
 CHECKS = (("grounding:price", PRICE), ("grounding:stock", STOCK), ("grounding:promo", PROMO))
 
 NOTE = "Giá, tồn kho và khuyến mãi chính xác shop sẽ kiểm tra rồi báo bạn ngay ạ."
@@ -50,17 +54,21 @@ def _amount(text: str) -> int | None:
         return None
 
 
+def _bare_amounts(text: str) -> list[int]:
+    return [int(m.group(0)) for m in BARE_PRICE.finditer(text)] if _PRICE_WORD.search(text) else []
+
+
 def _prices_are_allowed(text: str, allowed_prices: set[int]) -> bool:
     if not allowed_prices:
         return False
-    amounts = [_amount(match.group(0)) for match in PRICE.finditer(text)]
+    amounts = [_amount(match.group(0)) for match in PRICE.finditer(text)] + _bare_amounts(text)
     return bool(amounts) and all(amount in allowed_prices for amount in amounts)
 
 
 def _found(text: str, allowed_prices: set[int]) -> list[str]:
     codes = []
     for code, pattern in CHECKS:
-        if not pattern.search(text):
+        if not pattern.search(text) and not (code == "grounding:price" and _bare_amounts(text)):
             continue
         if code == "grounding:price" and _prices_are_allowed(text, allowed_prices):
             continue

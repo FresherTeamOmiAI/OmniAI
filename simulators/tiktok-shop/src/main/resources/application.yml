@@ -29,6 +29,11 @@ sim:
     - seller.shop.info
     - seller.product.basic
     - seller.product.write
+    - seller.order.info
+    - seller.promotion.info
+    - seller.promotion.write
+    - seller.fulfillment.basic
+    - seller.return_refund.basic
   # Địa chỉ webhook mặc định khi chưa ai gọi Update Shop Webhook.
   default-webhook-address: ${TIKTOK_WEBHOOK_URL:http://localhost:8080/api/channels/tiktok/webhook}
   access-token-ttl: 7d
@@ -36,6 +41,19 @@ sim:
   timestamp-skew: 5m
   rate-limit:
     max-concurrent: 50
+  # Tự duyệt sản phẩm hub tạo/sửa (US-54, T-54.2): kiểm tiêu đề, mô tả theo YAML luật kênh rồi bắn
+  # PRODUCT_AUDIT_STATUS_CHANGE. Đường dẫn tính từ thư mục chạy simulator (simulators/tiktok-shop).
+  audit:
+    delay: ${SIM_AUDIT_DELAY:1500ms}
+    policy-files:
+      - ${SIM_POLICY_DIR:../../shared/policies}/common.yaml
+      - ${SIM_POLICY_DIR:../../shared/policies}/tiktok.yaml
+  # Lỗi bật sẵn khi khởi động (US-29, T-29.2); POST /sim/faults đổi lúc chạy, POST /sim/reset về lại giá trị này.
+  faults:
+    api-latency-ms: ${SIM_FAULT_API_LATENCY_MS:0}
+    webhook-delay-ms: ${SIM_FAULT_WEBHOOK_DELAY_MS:0}
+    webhook-duplicates: ${SIM_FAULT_WEBHOOK_DUPLICATES:0}
+    webhook-reorder-ms: ${SIM_FAULT_WEBHOOK_REORDER_MS:0}
   webhook:
     timeout: 3s
     max-attempts: 3

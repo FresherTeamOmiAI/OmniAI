@@ -53,11 +53,13 @@ public class ProductService {
     private final SkinConcernRepository skinConcerns;
     private final BrandRepository brands;
     private final IngredientRepository ingredients;
+    private final IngredientAliasRepository ingredientAliases;
     private final ApplicationEventPublisher events;
 
     public ProductService(ProductRepository repository, SalesChannelRepository channels, CategoryRepository categories,
                           SkinTypeRepository skinTypes, SkinConcernRepository skinConcerns, BrandRepository brands,
-                          IngredientRepository ingredients, ApplicationEventPublisher events) {
+                          IngredientRepository ingredients, IngredientAliasRepository ingredientAliases,
+                          ApplicationEventPublisher events) {
         this.events = events;
         this.repository = repository;
         this.channels = channels;
@@ -66,6 +68,7 @@ public class ProductService {
         this.skinConcerns = skinConcerns;
         this.brands = brands;
         this.ingredients = ingredients;
+        this.ingredientAliases = ingredientAliases;
     }
 
     /** Trường được phép sort ở danh sách store và admin (US-43). Trường khác (kể cả collection) trả 400. */
@@ -143,7 +146,7 @@ public class ProductService {
         product.setSku(r.sku());
         apply(r, product, v);
         product.setActive(r.active() == null || r.active());
-        return save(product);
+        return save(product, Map.of());
     }
 
     /** Sửa toàn bộ trường. SKU không được đổi vì bench và báo cáo tham chiếu theo SKU. */
@@ -156,11 +159,12 @@ public class ProductService {
         if (!product.getSku().equals(r.sku())) {
             throw new Invalid(List.of(new FieldViolation("sku", "không được đổi SKU (đang là " + product.getSku() + ")")));
         }
+        Map<String, Long> before = Map.copyOf(product.getPrices());
         apply(r, product, v);
         if (r.active() != null) {
             product.setActive(r.active());
         }
-        return save(product);
+        return save(product, before);
     }
 
     /** Ẩn (false) hoặc hiện lại (true). Sản phẩm ẩn biến khỏi store và AI ngay (G-06). */
@@ -168,14 +172,29 @@ public class ProductService {
     public Product setActive(Long id, boolean active) {
         Product product = get(id);
         product.setActive(active);
-        return save(product);
+        return save(product, product.getPrices());
     }
 
-    /** Lưu rồi báo {@link ProductChanged} trong cùng transaction (US-49: đồng bộ ra sàn ghi hàng đợi cùng lúc). */
-    private Product save(Product product) {
+    /**
+     * Lưu rồi báo {@link ProductChanged} trong cùng transaction (US-49: đồng bộ ra sàn ghi hàng đợi cùng lúc). Giá khác
+     * {@code pricesBefore} (rỗng khi tạo mới) thì báo thêm {@link ProductPricesChanged} để ghi lịch sử giá (US-33).
+     */
+    private Product save(Product product, Map<String, Long> pricesBefore) {
         Product saved = saveAndFlush(product);
         events.publishEvent(new ProductChanged(saved.getId()));
+        List<ProductPricesChanged.Change> changes = priceChanges(pricesBefore, saved.getPrices());
+        if (!changes.isEmpty()) {
+            events.publishEvent(new ProductPricesChanged(saved.getId(), changes));
+        }
         return saved;
+    }
+
+    private static List<ProductPricesChanged.Change> priceChanges(Map<String, Long> before, Map<String, Long> after) {
+        return after.entrySet().stream()
+                .filter(e -> !e.getValue().equals(before.get(e.getKey())))
+                .sorted(Map.Entry.comparingByKey())
+                .map(e -> new ProductPricesChanged.Change(e.getKey(), before.get(e.getKey()), e.getValue()))
+                .toList();
     }
 
     private Product saveAndFlush(Product product) {
@@ -249,10 +268,26 @@ public class ProductService {
      * Thành phần theo thứ tự nhập, bỏ trùng không phân biệt hoa thường (giữ lần đầu, giống V15).
      * Thành phần chưa có trong bảng ingredient thì thêm, giữ cách viết admin nhập.
      */
+    /**
+     * Thành phần theo thứ tự nhập. Tên trùng 1 bí danh trong {@code ingredient_alias} (V24, decisions #54) được đổi sang
+     * tên chuẩn ("Aqua/Water" -> "Aqua", "glycerin 1 %" -> "Glycerin"); bí danh rác thì bỏ; tên lạ giữ như nhập.
+     * Trùng (không phân biệt hoa thường, kể cả sau khi đổi) thì giữ lần đầu.
+     */
     private List<Ingredient> ingredientsFor(String inci) {
+        List<String> typed = split(inci);
+        Map<String, List<String>> canonical = new LinkedHashMap<>();
+        for (IngredientAlias a : ingredientAliases.findByAliasLowerIn(
+                typed.stream().map(n -> n.toLowerCase(Locale.ROOT)).collect(Collectors.toSet()))) {
+            List<String> list = canonical.computeIfAbsent(a.getAliasLower(), k -> new ArrayList<>());
+            if (a.getCanonical() != null) {
+                list.add(a.getCanonical());
+            }
+        }
         Map<String, String> names = new LinkedHashMap<>();
-        for (String name : split(inci)) {
-            names.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+        for (String name : typed) {
+            for (String n : canonical.getOrDefault(name.toLowerCase(Locale.ROOT), List.of(name))) {
+                names.putIfAbsent(n.toLowerCase(Locale.ROOT), n);
+            }
         }
         Map<String, Ingredient> known = new LinkedHashMap<>();
         for (Ingredient i : ingredients.findByLowerNames(names.keySet())) {

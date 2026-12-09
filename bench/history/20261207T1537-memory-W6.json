@@ -1,0 +1,22 @@
+{
+  "label": "W6",
+  "started": "2026-12-07T15:34:28",
+  "git_sha": "8ee93fc",
+  "dataset": "memory.jsonl",
+  "summary": {
+    "total": 18,
+    "passed": 18,
+    "memory": {
+      "cases": 12,
+      "passed": 12,
+      "recall_pct": 100.0
+    },
+    "conflict": {
+      "cases": 6,
+      "passed": 6,
+      "recall_pct": 100.0
+    },
+    "setup_failures": 0
+  },
+  "failed": []
+}

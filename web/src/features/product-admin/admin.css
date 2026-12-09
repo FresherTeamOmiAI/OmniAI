@@ -19,8 +19,51 @@
 .cell-name { font-weight: 600; }
 .cell-sub { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 .row-hidden td { background: var(--color-surface-2); color: var(--color-muted); }
-.row-actions { text-align: right; white-space: nowrap; }
-.row-actions .btn + .btn { margin-left: var(--space-2); }
+.product-table th, .product-table td { padding-inline: var(--space-3); }
+/* 4 nút xếp dọc, cùng rộng: bảng vừa khung ở màn 1280 px, không phải kéo ngang (T-46.4). Hàng vốn đã cao vì cột Đồng bộ sàn */
+.row-actions-grid { display: grid; gap: var(--space-1); }
+.row-actions-grid .btn { white-space: nowrap; }
+
+/* Đồng bộ sàn (T-49.3): mỗi kênh 1 nhãn trong ô; bấm nhãn mở 1 hàng chi tiết rộng hết bảng ngay dưới sản phẩm */
+.badge-danger { border-color: var(--color-danger-border); background: var(--color-danger-soft); color: var(--color-danger); }
+.sync-cell { display: grid; gap: var(--space-1); }
+.sync-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  flex-wrap: wrap; width: 100%; padding: 2px var(--space-1); font-size: var(--text-xs); text-align: left;
+}
+.sync-toggle {
+  min-height: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer;
+  transition: border-color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
+}
+.sync-toggle:hover, .sync-toggle[aria-expanded="true"] { border-color: var(--color-border); background: var(--color-surface-2); }
+.sync-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.sync-channel { color: var(--color-muted); font-weight: 600; }
+.sync-detail-row > td { padding-top: 0; background: var(--color-surface); }
+.sync-detail {
+  display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--radius-md);
+}
+.sync-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); font-size: var(--text-sm); }
+.sync-detail-head .btn { margin-left: auto; }
+.sync-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.sync-part {
+  display: grid; align-content: start; justify-items: start; gap: var(--space-1); padding: var(--space-3);
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: var(--text-sm);
+}
+.sync-part-failed { border-color: var(--color-danger-border); }
+.sync-part-label { color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.sync-part-failed .sync-part-status { color: var(--color-danger); font-weight: 600; }
+.sync-error { color: var(--color-danger); overflow-wrap: anywhere; }
+.sync-part-value { font-size: var(--text-sm); }
+.sync-part-value strong { font-variant-numeric: tabular-nums; }
+.sync-review {
+  display: grid; justify-items: start; gap: var(--space-1); padding: var(--space-3);
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: var(--text-sm);
+}
+.sync-review-bad { border-color: var(--color-danger-border); }
+.sync-review-reasons { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-4); }
+.sync-review-hint { display: block; color: var(--color-muted); }
+.sync-load-error { margin-bottom: var(--space-3); font-size: var(--text-sm); }
 
 /* Đăng nhập */
 .login-form {
@@ -67,7 +110,8 @@ fieldset.field, .price-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .price-group > p { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-sm); }
 .check-list { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); padding: var(--space-1) 0; }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; font-size: var(--text-sm); white-space: nowrap; }
-.check input { flex-shrink: 0; }
+/* flex: 0 0 auto thắng `.admin-toolbar input { flex: 1 1 260px }`: ô tick không giãn làm nhãn tràn màn 390 px (T-58.4, TC-14-11). */
+.check input { flex: 0 0 auto; }
 .checks.field-invalid .check-list { outline: 1px solid var(--color-danger); outline-offset: 4px; border-radius: 4px; }
 
 @media (max-width: 640px) {
@@ -75,3 +119,20 @@ fieldset.field, .price-group { min-width: 0; margin: 0; padding: 0; border: 0; }
   .dialog-header, .dialog-footer, .dialog-body { padding-inline: var(--space-4); }
   .login-form { padding: var(--space-6); }
 }
+
+/* Lịch sử giá (US-33, T-33.2): dialog chỉ xem, không có form. */
+.price-history { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+.ph-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ph-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.price-history td.num, .price-history th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.price-up { color: var(--color-danger); }
+.price-down { color: var(--color-success); }
+
+/* Đánh giá từ sàn (US-55, T-55.4): tóm tắt theo kênh + bảng, dùng lại khung dialog của lịch sử giá. */
+.rating-summary { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.rating-summary li { display: flex; flex-direction: column; gap: var(--space-1); min-width: 140px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+.rating-summary-channel { font-size: var(--text-sm); color: var(--color-muted); }
+.rating-summary strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.stars { color: var(--color-warning); letter-spacing: 1px; white-space: nowrap; }
+.stars-off { color: var(--color-border); }
+.rating-content { max-width: 360px; white-space: pre-line; overflow-wrap: anywhere; }

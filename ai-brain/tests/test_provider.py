@@ -118,7 +118,7 @@ def test_gemini_generate_sends_prompt_and_skips_thoughts():
     assert "gemini-3.6-flash:generateContent" in seen["url"]
     assert seen["body"]["systemInstruction"]["parts"][0]["text"] == "Bạn là trợ lý của shop."
     assert seen["body"]["contents"][0]["parts"][0]["text"] == "Da dầu dùng kem chống nắng nào?"
-    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}  # mặc định, decisions #83
     assert "test-key" not in answer
 
 
@@ -197,3 +197,88 @@ def test_provider_error_does_not_include_api_key():
     with pytest.raises(RuntimeError, match="HTTP 401") as error:
         provider.generate(_request(), "prompt")
     assert "test-key" not in str(error.value)
+
+
+def test_gemini_thinking_level_from_env(monkeypatch):
+    # T-44.1: mặc định "minimal" (PO chốt, decisions #83); LLM_THINKING_LEVEL đổi được, giá trị lạ thì app không khởi động.
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_THINKING_LEVEL", raising=False)
+    assert get_provider().thinking_level == "minimal"
+    monkeypatch.setenv("LLM_THINKING_LEVEL", " Low ")
+    provider = get_provider()
+    assert provider.thinking_level == "low"
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    GeminiProvider("m", "k", transport=httpx.MockTransport(handler), thinking_level="minimal").generate(_request(), "p")
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "none")
+    with pytest.raises(ValueError, match="LLM_THINKING_LEVEL"):
+        get_provider()
+
+
+def test_prompt_does_not_name_internal_tools():
+    # T-44.1: model từng chép "Tool get_price_and_stock" ra cho khách.
+    from app.agent.graph import system_prompt_for
+
+    assert "get_" not in system_prompt_for(_request(), ["A — B — 100.000đ"])
+
+
+# ---------- US-42 (T-42.1): token của mỗi lần gọi LLM ----------
+
+
+def test_gemini_records_usage_with_thought_tokens_as_output():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Dạ được ạ."}]}}],
+                "usageMetadata": {"promptTokenCount": 812, "candidatesTokenCount": 40, "thoughtsTokenCount": 25},
+            },
+        )
+
+    from app.llm.base import usage_of
+
+    provider = GeminiProvider("gemini-3.6-flash", "test-key", transport=httpx.MockTransport(handler))
+    assert usage_of(provider) is None
+    provider.generate(_request(), "prompt")
+    usage = usage_of(provider)
+    assert usage is not None
+    assert (usage.model, usage.input_tokens, usage.output_tokens) == ("gemini-3.6-flash", 812, 65)
+
+
+def test_groq_records_usage_and_missing_usage_counts_zero():
+    bodies = [
+        {"choices": [{"message": {"content": "Dạ."}}], "usage": {"prompt_tokens": 300, "completion_tokens": 20}},
+        {"choices": [{"message": {"content": "Dạ."}}]},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=bodies.pop(0))
+
+    from app.llm.base import usage_of
+
+    provider = GroqProvider("qwen/qwen3.8-27b", "test-key", transport=httpx.MockTransport(handler))
+    provider.generate(_request(), "prompt")
+    assert usage_of(provider).input_tokens == 300
+    provider.generate(_request(), "prompt")
+    assert (usage_of(provider).input_tokens, usage_of(provider).output_tokens) == (0, 0)
+
+
+def test_usage_is_per_thread():
+    import threading
+
+    from app.llm.base import UsageTracker
+
+    tracker = UsageTracker()
+    tracker.record("m", 1, 2)
+    seen = {}
+    thread = threading.Thread(target=lambda: seen.setdefault("other", tracker.last_usage()))
+    thread.start()
+    thread.join()
+    assert seen["other"] is None
+    assert tracker.last_usage().input_tokens == 1

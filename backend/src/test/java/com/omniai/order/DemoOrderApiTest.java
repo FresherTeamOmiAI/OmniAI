@@ -42,7 +42,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)
-@TestPropertySource(properties = "omniai.images.base-url=https://test.supabase.co/")
+// Tắt worker đồng bộ: nó poll DB mỗi giây, chen câu SQL vào phép đếm của StoreFilterApiTest. Giữ giống nhau ở 3 test
+// (AdminProductApiTest, StoreFilterApiTest, DemoOrderApiTest) để dùng chung Spring context.
+@TestPropertySource(properties = {"omniai.images.base-url=https://test.supabase.co/", "omniai.sync.enabled=false"})
 @Transactional
 class DemoOrderApiTest {
 
@@ -206,10 +208,11 @@ class DemoOrderApiTest {
 
     // Ràng buộc V14 ở mức DB: mỗi test 1 câu bị chặn (câu lỗi làm hỏng cả transaction nên không gộp được).
 
+    /** V38 (T-57.5) bỏ CHECK trạng thái: trạng thái lạ của sàn vẫn lưu được, danh sách đã biết nằm trong code. */
     @Test
-    void unknownStatusIsRejectedByDatabase() {
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'PAID', 0)"))
-                .isInstanceOf(DataIntegrityViolationException.class);
+    void unknownStatusIsAcceptedByDatabaseSinceV38() {
+        assertThat(jdbc.update("INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'PAID', 0)"))
+                .isEqualTo(1);
     }
 
     @Test
@@ -224,7 +227,8 @@ class DemoOrderApiTest {
                 "INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'DEMO', 0) RETURNING id", Long.class);
         String item = "INSERT INTO customer_order_item (order_id, line_no, product_id, sku, product_name, unit_price, quantity, line_total)"
                 + " VALUES (?, 1, ?, 'X', 'X', 100, ?, ?)";
-        assertThatThrownBy(() -> jdbc.update(item, orderId, ceraId, 11, 1100)).isInstanceOf(DataIntegrityViolationException.class);
+        // V25: DB chỉ còn CHECK quantity >= 1 (đơn sàn lấy đúng số sàn gửi); tối đa 10 của web kiểm ở OrderService.
+        assertThatThrownBy(() -> jdbc.update(item, orderId, ceraId, 0, 0)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

@@ -35,3 +35,27 @@ def test_unknown_product_does_not_invent_a_price():
     text = answer_price_and_stock("giá bao nhiêu", rows, channel="WEB", owned=True)
     assert "mã hoặc tên" in text
     assert "000" not in text
+
+
+def test_name_without_suffix_still_resolves():
+    # E2E 07/12: khách bỏ "SPF50+" cuối tên thì trước đây bot hỏi lại mã sản phẩm.
+    from app.tools.price_stock import resolve_sku
+    rows = [
+        ProductRow("SKIN-SUN-01", "Skin1004", "SKIN1004 Madagascar Centella Air-Fit Suncream SPF50+", "sunscreen",
+                   "oily", "", "am", 399000, 415000, 387000),
+        ProductRow("SKIN-SUN-02", "Skin1004", "SKIN1004 Madagascar Centella Hyalu-Cica Water-Fit Sun Serum", "sunscreen",
+                   "dry", "", "am", 1, 1, 1),
+    ]
+    assert resolve_sku("SKIN1004 Madagascar Centella Air-Fit Suncream còn hàng không shop?", rows) == "SKIN-SUN-01"
+    # Chỉ trùng vài từ chung (hãng + dòng) thì không đoán.
+    assert resolve_sku("SKIN1004 Madagascar Centella còn hàng không", rows) is None
+    assert resolve_sku("kem chống nắng còn hàng không", rows) is None
+
+
+def test_two_products_equally_close_asks_again():
+    from app.tools.price_stock import resolve_sku
+    rows = [
+        ProductRow("A-MOI-01", "A", "Hydro Boost Water Gel Dry", "moisturizer", "dry", "", "am", 1, 1, 1),
+        ProductRow("A-MOI-02", "A", "Hydro Boost Water Gel Oily", "moisturizer", "oily", "", "am", 1, 1, 1),
+    ]
+    assert resolve_sku("Hydro Boost Water Gel còn không", rows) is None

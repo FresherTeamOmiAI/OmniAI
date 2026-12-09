@@ -47,6 +47,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Chống trùng webhook giữa nhiều instance (US-29, T-29.1) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
         <!-- Admin: HTTP Basic 1 tài khoản từ env (SRS Q-01). Người mua: email + OTP, JWT (US-13, decisions #39) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -148,6 +153,13 @@
                         <include>**/*Tests.java</include>
                         <include>**/*IT.java</include>
                     </includes>
+                    <!-- Test không cần Redis: chống trùng trong bộ nhớ. RedisIdempotencyIT tự bật Redis trong container. -->
+                    <systemPropertyVariables>
+                        <omniai.idempotency.store>memory</omniai.idempotency.store>
+                        <management.health.redis.enabled>false</management.health.redis.enabled>
+                        <!-- T-58.17: test không đọc .env của máy dev (vd. SPRING_PROFILES_ACTIVE=supabase). -->
+                        <omniai.dotenv>false</omniai.dotenv>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
         </plugins>

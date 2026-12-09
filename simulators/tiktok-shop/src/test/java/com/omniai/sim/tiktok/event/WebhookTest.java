@@ -71,14 +71,15 @@ class WebhookTest extends SimTestSupport {
     void retriesWhenReceiverFailsOrIsTooSlow() throws Exception {
         // Tạo hội thoại trước để tin sau chỉ còn 1 webhook NEW_MESSAGE
         buyer("b", "hi");
-        await().atMost(Duration.ofSeconds(5)).until(() -> deliveries().size() == 2);
+        // 5 s đôi khi không đủ trên máy CI chung (PR #371): cùng điều kiện, chờ lâu hơn.
+        await().atMost(Duration.ofSeconds(15)).until(() -> deliveries().size() == 2);
         RECEIVED.clear();
 
         REPLIES.add(new Reply(500, 0));     // lần 1: lỗi
         REPLIES.add(new Reply(200, 800));   // lần 2: quá timeout 500 ms
         // lần 3: mặc định 200 ngay
         String notificationId = buyer("b", "còn hàng không").get("tts_notification_id").asString();
-        await().atMost(Duration.ofSeconds(10)).until(() -> deliveries().size() == 3);
+        await().atMost(Duration.ofSeconds(20)).until(() -> deliveries().size() == 3);
 
         JsonNode delivery = deliveries().getFirst();
         assertThat(delivery.get("tts_notification_id").asString()).isEqualTo(notificationId);
@@ -98,6 +99,31 @@ class WebhookTest extends SimTestSupport {
         String id1 = json.readTree(messages.get(0).body()).get("tts_notification_id").asString();
         String id2 = json.readTree(messages.get(1).body()).get("tts_notification_id").asString();
         assertThat(id1).isEqualTo(id2);
+    }
+
+    @Test
+    void duplicatesFaultSendsTheSameNotificationNTimesInParallel() throws Exception {
+        // T-29.2: 2 bản thêm => 3 lần cùng tts_notification_id; xáo thứ tự vẫn giao đủ.
+        JsonNode faults = post("/sim/faults", "{\"webhook_duplicates\":2,\"webhook_reorder_ms\":300}");
+        assertThat(faults.get("webhook_duplicates").asInt()).isEqualTo(2);
+        assertThat(faults.get("webhook_duplicate").asBoolean()).isTrue();
+        buyer("b1", "hi");
+        List<Received> messages = nextOfType(14, 3);
+        assertThat(messages).extracting(m -> json.readTree(m.body()).get("tts_notification_id").asString())
+                .containsOnly(json.readTree(messages.get(0).body()).get("tts_notification_id").asString());
+        await().atMost(Duration.ofSeconds(5)).until(() -> deliveries().stream()
+                .filter(d -> d.get("event_type").asString().equals("NEW_MESSAGE")).count() == 3);
+        assertThat(deliveries()).filteredOn(d -> d.get("event_type").asString().equals("NEW_MESSAGE"))
+                .filteredOn(d -> d.get("duplicate").asBoolean()).hasSize(2);
+    }
+
+    @Test
+    void duplicatesAreCappedAndResetRestoresConfiguredDefaults() throws Exception {
+        assertThat(post("/sim/faults", "{\"webhook_duplicates\":50}").get("webhook_duplicates").asInt()).isEqualTo(5);
+        post("/sim/reset", "{}");
+        JsonNode after = getJson("/sim/faults");
+        assertThat(after.get("webhook_duplicates").asInt()).isZero();
+        assertThat(after.get("webhook_reorder_ms").asInt()).isZero();
     }
 
     @Test

@@ -16,6 +16,8 @@ export interface BotReply {
   violations: PolicyViolation[]
   blocked: boolean
   handoff: boolean
+  /** Thẻ sản phẩm cho các dòng gợi ý trong câu. Chỉ kênh WEB, câu không bị chặn; thiếu = rỗng (T-43.3). */
+  products?: ProductCard[]
 }
 
 /** Frame lỗi từ /ws/chat (tin JSON hỏng hoặc text rỗng). messageId null nếu server không đọc được. */
@@ -91,11 +93,75 @@ export interface OrderView {
   id: number
   status: 'DEMO'
   channel: string
+  /** Mã đơn phía sàn (T-23.1); đơn web là null. */
+  externalOrderId: string | null
   items: OrderLine[]
   total: number
   createdAt: string
   /** Câu nhắc "không thanh toán, không giao hàng" cho đơn DEMO. */
   notice: string | null
+}
+
+/** GET /api/me/orders (T-23.1): đơn mọi kênh đã liên kết, mới nhất trước. */
+export interface OrderHistoryView {
+  orders: OrderView[]
+  linkedChannels: string[]
+  hasMore: boolean
+}
+
+// Khuyến mãi theo kênh (GET /api/promotions, /api/admin/promotions, T-33.1, decisions #53). Mốc giờ dạng +07:00.
+export type PromotionType = 'VOUCHER' | 'FLASH_SALE'
+export type PromotionStatus = 'SCHEDULED' | 'ACTIVE' | 'EXPIRED' | 'DISABLED'
+
+export interface PromotionItem {
+  productId: number
+  sku: string
+  name: string
+  /** Giá niêm yết hiện tại ở kênh của khuyến mãi; null nếu sản phẩm chưa có giá ở kênh đó. */
+  listPrice: number | null
+  salePrice: number
+  /** % giảm so với listPrice, làm tròn xuống. */
+  discountPercent: number | null
+}
+
+export interface Promotion {
+  id: number
+  channel: string
+  type: PromotionType
+  name: string
+  /** Chỉ VOUCHER. */
+  voucherCode: string | null
+  discountAmount: number | null
+  minOrderAmount: number | null
+  startsAt: string
+  endsAt: string
+  status: PromotionStatus
+  enabled: boolean
+  /** Chỉ FLASH_SALE; voucher là []. */
+  items: PromotionItem[]
+}
+
+/** Body POST/PUT /api/admin/promotions. Giờ không offset được hiểu là giờ Việt Nam (ô datetime-local gửi thẳng). */
+export interface PromotionRequest {
+  channel: string
+  type: PromotionType
+  name: string
+  voucherCode?: string | null
+  discountAmount?: number | null
+  minOrderAmount?: number | null
+  startsAt: string
+  endsAt: string
+  enabled?: boolean
+  /** salePrice null = ô trống, backend báo "bắt buộc" ở items[i].salePrice. */
+  items?: { sku: string; salePrice: number | null }[]
+}
+
+/** GET /api/admin/products/{id}/price-history. oldPrice null = giá đầu tiên. */
+export interface PriceHistoryEntry {
+  channel: string
+  oldPrice: number | null
+  newPrice: number
+  changedAt: string
 }
 
 // Lỗi API theo ProblemDetail (RFC 9457). `errors` chỉ có ở lỗi 400 sai dữ liệu.

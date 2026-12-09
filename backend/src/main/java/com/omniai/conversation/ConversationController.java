@@ -4,7 +4,9 @@ import com.omniai.common.ChannelType;
 import com.omniai.common.PageResponse;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,9 +27,30 @@ public class ConversationController {
     static final int MAX_PAGE_SIZE = 100;
 
     private final ConversationService service;
+    private final HandoffService handoff;
 
-    public ConversationController(ConversationService service) {
+    public ConversationController(ConversationService service, HandoffService handoff) {
         this.service = service;
+        this.handoff = handoff;
+    }
+
+    /** Hàng chờ nhân viên (US-35, T-35.1): hội thoại WAITING / ASSIGNED, chuyển trước đứng trước. */
+    @GetMapping("/queue")
+    public PageResponse<ConversationView> queue(@RequestParam(defaultValue = "0") int page,
+                                                @RequestParam(defaultValue = "20") int size) {
+        return PageResponse.of(handoff.queue(checkPage(page), checkSize(size)));
+    }
+
+    /** Admin nhận hội thoại: bot ngừng trả lời, admin trả lời thay. Admin khác đã nhận: 409. */
+    @PostMapping("/{id}/claim")
+    public ConversationView claim(@PathVariable Long id, Authentication auth) {
+        return ConversationView.of(handoff.claim(id, auth.getName()));
+    }
+
+    /** Trả hội thoại cho bot. */
+    @PostMapping("/{id}/release")
+    public ConversationView release(@PathVariable Long id) {
+        return ConversationView.of(handoff.release(id));
     }
 
     /**

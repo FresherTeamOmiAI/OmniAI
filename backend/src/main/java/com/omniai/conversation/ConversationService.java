@@ -2,6 +2,7 @@ package com.omniai.conversation;
 
 import com.omniai.common.BotReply;
 import com.omniai.common.CanonicalMessage;
+import com.omniai.common.ReplyMetrics;
 import com.omniai.conversation.ConversationMessage.DeliveryStatus;
 import com.omniai.conversation.ConversationMessage.Direction;
 import org.slf4j.Logger;
@@ -31,6 +32,7 @@ public class ConversationService implements ConversationRecorder {
     private static final int MAX_ERROR_LENGTH = 1000;
     private static final Sort LIST_SORT = Sort.by(Sort.Order.desc("lastMessageAt"), Sort.Order.desc("id"));
     private static final Sort MESSAGE_SORT = Sort.by("createdAt", "id");
+    private static final tools.jackson.databind.json.JsonMapper META_JSON = tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final ConversationRepository conversations;
     private final ConversationMessageRepository messages;
@@ -46,12 +48,18 @@ public class ConversationService implements ConversationRecorder {
         Instant at = message.receivedAt() != null ? message.receivedAt() : Instant.now();
         ConversationMessage row = newRow(message, Direction.IN, at);
         row.setText(message.text() == null ? "" : message.text());
-        save(conversationIdOf(message, at), row);
+        save(message, at, row);
     }
 
     @Override
     @Transactional
     public void reply(CanonicalMessage message, BotReply reply) {
+        reply(message, reply, null);
+    }
+
+    @Override
+    @Transactional
+    public void reply(CanonicalMessage message, BotReply reply, ReplyMetrics metrics) {
         Instant at = Instant.now();
         ConversationMessage row = newRow(message, Direction.OUT, at);
         row.setText(reply.finalText() == null ? "" : reply.finalText());
@@ -61,7 +69,14 @@ public class ConversationService implements ConversationRecorder {
         if (reply.violations() != null) {
             reply.violations().forEach(v -> row.getViolations().add(StoredViolation.of(v)));
         }
-        save(conversationIdOf(message, at), row);
+        if (metrics != null) {
+            row.setLatencyMs(metrics.latencyMs());
+            row.setLlmProvider(truncate(metrics.provider(), 30));
+            row.setLlmModel(truncate(metrics.model(), 100));
+            row.setInputTokens(metrics.inputTokens());
+            row.setOutputTokens(metrics.outputTokens());
+        }
+        save(message, at, row);
     }
 
     @Override
@@ -83,6 +98,9 @@ public class ConversationService implements ConversationRecorder {
         row.setDeliveryError(error == null ? null : truncate(error));
         if (status == DeliveryStatus.FAILED) {
             row.setHandoff(true);
+            // Gửi tin lỗi hẳn: đưa hội thoại vào hàng chờ nhân viên (US-35). Câu của nhân viên không đi qua đây.
+            conversations.requestHandoff(message.channel(), externalIdOf(message),
+                    Conversation.HandoffReason.DELIVERY_FAILED, Instant.now());
         }
         if (sentText != null) {
             row.setText(sentText);
@@ -110,20 +128,31 @@ public class ConversationService implements ConversationRecorder {
                 .map(MessageView::of));
     }
 
-    private static String externalIdOf(CanonicalMessage message) {
+    static String externalIdOf(CanonicalMessage message) {
         return message.conversationId() != null
                 ? message.conversationId()
                 : message.channel().name().toLowerCase() + ":" + message.channelUserId();
     }
 
     private static String truncate(String error) {
-        return error.length() <= MAX_ERROR_LENGTH ? error : error.substring(0, MAX_ERROR_LENGTH);
+        return truncate(error, MAX_ERROR_LENGTH);
     }
 
-    private Long conversationIdOf(CanonicalMessage message, Instant at) {
-        String externalId = externalIdOf(message);
-        String userId = message.channelUserId() == null ? "" : message.channelUserId();
-        return conversations.upsert(message.channel().name(), externalId, userId, message.customerId(), at);
+    private static String truncate(String s, int max) {
+        return s == null || s.length() <= max ? s : s.substring(0, max);
+    }
+
+    /** Metadata của tin (shopId, id hội thoại trên sàn...) dạng JSON, để admin trả lời đúng chỗ (US-35); rỗng thì null. */
+    private static String metaJson(CanonicalMessage message) {
+        if (message.metadata() == null || message.metadata().isEmpty()) {
+            return null;
+        }
+        try {
+            return META_JSON.writeValueAsString(message.metadata());
+        } catch (RuntimeException e) {
+            log.warn("Không ghi được metadata của {}: {}", message.messageId(), e.toString());
+            return null;
+        }
     }
 
     private static ConversationMessage newRow(CanonicalMessage message, Direction direction, Instant at) {
@@ -134,10 +163,16 @@ public class ConversationService implements ConversationRecorder {
         return row;
     }
 
-    private void save(Long conversationId, ConversationMessage row) {
-        if (messages.existsByConversationIdAndDirectionAndMessageId(conversationId, row.getDirection(), row.getMessageId())) {
+    /** Tạo / tìm hội thoại và kiểm tin trùng trong 1 câu SQL (T-58.1), tin mới thì lưu rồi cập nhật đếm. */
+    private void save(CanonicalMessage message, Instant at, ConversationMessage row) {
+        String userId = message.channelUserId() == null ? "" : message.channelUserId();
+        ConversationRepository.Upserted upserted = conversations.upsertAndCheck(message.channel().name(),
+                externalIdOf(message), userId, message.customerId(), at, metaJson(message), row.getDirection().name(),
+                row.getMessageId());
+        if (Boolean.TRUE.equals(upserted.getDuplicate())) {
             return;
         }
+        Long conversationId = upserted.getId();
         row.setConversationId(conversationId);
         messages.save(row);
         conversations.touch(conversationId, row.getCreatedAt());

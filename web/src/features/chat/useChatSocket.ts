@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { wsUrl } from '../../shared/lib/http'
+import { requestJson, wsUrl } from '../../shared/lib/http'
 import { useCustomerSession } from '../account'
-import type { BotReply, WsErrorReply } from '../../shared/types'
+import type { BotReply, ProductCard, WsErrorReply } from '../../shared/types'
 
 export interface ChatLine {
   id: string
   from: 'me' | 'bot'
   text: string
   handoff?: boolean
+  /** Câu nhân viên shop gõ (admin trả lời thay bot, US-35), không phải bot. */
+  agent?: boolean
   error?: boolean
+  /** Thẻ sản phẩm của các dòng gợi ý trong câu (T-43.3); widget không tải catalog nữa. */
+  products?: ProductCard[]
 }
 
 export type ChatStatus = 'connecting' | 'open' | 'closed'
@@ -23,10 +27,39 @@ function isErrorReply(data: unknown): data is WsErrorReply {
   return typeof data === 'object' && data !== null && 'error' in data
 }
 
+/** Vé 1 lần (30 s) để mở WebSocket (T-24.7), đổi bằng cookie phiên HttpOnly (T-58.5): không có JWT trong JS / URL. */
+function fetchTicket(): Promise<{ ticket: string }> {
+  return requestJson('/api/me/ws-ticket', { method: 'POST' })
+}
+
+interface HistoryLine {
+  from: 'user' | 'bot'
+  text: string
+  agent: boolean
+  handoff: boolean
+  at: string
+}
+
+/**
+ * Tin cũ của hội thoại web (T-58.9): khách đăng nhập theo cookie phiên, khách vãng lai theo cookie omniai_guest (lần
+ * đầu backend cấp cookie này, nên gọi trước khi mở WebSocket). Lỗi thì coi như chưa có tin.
+ */
+function fetchHistory(): Promise<ChatLine[]> {
+  return requestJson<HistoryLine[]>('/api/chat/history')
+    .then((items) => items.map((h, i) => ({
+      id: `history-${i}-${h.at}`,
+      from: h.from === 'user' ? 'me' as const : 'bot' as const,
+      text: h.text,
+      agent: h.agent,
+      handoff: h.handoff,
+    })))
+    .catch(() => [])
+}
+
 // Kết nối kênh WEB qua WebSocket /ws/chat. Có tự kết nối lại và báo trạng thái rõ ràng.
-// Đã đăng nhập (US-13) thì gửi JWT qua ?token= để backend gắn hội thoại vào tài khoản.
+// Đã đăng nhập (US-13) thì lấy vé ở /api/me/ws-ticket rồi mở ?ticket= để backend gắn hội thoại vào tài khoản.
 export function useChatSocket() {
-  const token = useCustomerSession()?.token ?? null
+  const customerId = useCustomerSession()?.customer.id ?? null
   const [lines, setLines] = useState<ChatLine[]>([])
   const [status, setStatus] = useState<ChatStatus>('connecting')
   const [isPending, setIsPending] = useState(false)
@@ -35,6 +68,16 @@ export function useChatSocket() {
   const explicitlyClosedRef = useRef(false)
   const connectRef = useRef<() => void>(() => {})
   const replyTimerRef = useRef<number | null>(null)
+  // Lần nối đang chờ vé: bỏ kết quả của lần cũ nếu đã nối lại / đóng widget trong lúc chờ.
+  const attemptRef = useRef(0)
+  // Tin cũ chỉ tải 1 lần cho mỗi widget (widget dựng lại khi đổi tài khoản).
+  const historyRef = useRef<Promise<void> | null>(null)
+  const loadHistory = useCallback(() => {
+    historyRef.current ??= fetchHistory().then((old) => {
+      if (old.length) setLines((prev) => [...old, ...prev])
+    })
+    return historyRef.current
+  }, [])
 
   const clearReplyTimer = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -43,22 +86,8 @@ export function useChatSocket() {
     }
   }, [])
 
-  const connect = useCallback(() => {
-    if (reconnectTimerRef.current !== null) {
-      window.clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
-
-    if (
-      socketRef.current &&
-      (socketRef.current.readyState === WebSocket.OPEN ||
-        socketRef.current.readyState === WebSocket.CONNECTING)
-    ) {
-      return
-    }
-
-    setStatus('connecting')
-    const socket = new WebSocket(wsUrl(token ? `/ws/chat?token=${encodeURIComponent(token)}` : '/ws/chat'))
+  const open = useCallback((url: string) => {
+    const socket = new WebSocket(url)
     socketRef.current = socket
 
     socket.onopen = () => {
@@ -96,7 +125,9 @@ export function useChatSocket() {
           ])
           return
         }
-        const reply = data as BotReply
+        const reply = data as BotReply & { agent?: boolean }
+        // US-35: nhân viên đang lo hội thoại thì bot không trả lời (finalText rỗng): chỉ tắt trạng thái chờ.
+        if (!reply.finalText) return
         setLines((prev) => [
           ...prev,
           {
@@ -104,13 +135,53 @@ export function useChatSocket() {
             from: 'bot',
             text: reply.finalText,
             handoff: reply.handoff,
+            agent: reply.agent === true,
+            products: reply.products ?? [],
           },
         ])
       } catch (err) {
         console.error('Lỗi giải mã phản hồi WebSocket:', err)
       }
     }
-  }, [clearReplyTimer, token])
+  }, [clearReplyTimer])
+
+  const connect = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
+
+    if (
+      socketRef.current &&
+      (socketRef.current.readyState === WebSocket.OPEN ||
+        socketRef.current.readyState === WebSocket.CONNECTING)
+    ) {
+      return
+    }
+
+    setStatus('connecting')
+    const attempt = ++attemptRef.current
+    if (customerId) {
+      void loadHistory()
+      fetchTicket()
+        .then(({ ticket }) => {
+          if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+          open(wsUrl(`/ws/chat?ticket=${encodeURIComponent(ticket)}`))
+        })
+        .catch(() => {
+          if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+          // Không lấy được vé: thử lại như mất kết nối, không lặng lẽ nối thành khách vãng lai.
+          setStatus('closed')
+          reconnectTimerRef.current = window.setTimeout(() => connectRef.current(), RECONNECT_INTERVAL_MS)
+        })
+      return
+    }
+    // Khách vãng lai: tải tin cũ trước để có cookie omniai_guest, WebSocket mới gắn đúng hội thoại cũ (T-58.9).
+    void loadHistory().then(() => {
+      if (attempt !== attemptRef.current || explicitlyClosedRef.current) return
+      open(wsUrl('/ws/chat'))
+    })
+  }, [customerId, open, loadHistory])
 
   useEffect(() => {
     connectRef.current = connect

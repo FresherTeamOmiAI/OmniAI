@@ -17,8 +17,14 @@ import java.util.Map;
 @Component
 public class TiktokChatAdapter implements ChannelAdapter<TiktokChatAdapter.Inbound> {
 
-    /** Payload kèm thông tin của envelope. */
-    public record Inbound(String shopId, String notificationId, NewMessageEvent event) {
+    /**
+     * Payload kèm thông tin của envelope. {@code buyerUserId}: user_id của người mua (trùng user_id trên đơn,
+     * {@link TiktokBuyerIds}); null thì dùng {@code sender.im_user_id} như trước.
+     */
+    public record Inbound(String shopId, String notificationId, NewMessageEvent event, String buyerUserId) {
+        public Inbound(String shopId, String notificationId, NewMessageEvent event) {
+            this(shopId, notificationId, event, null);
+        }
     }
 
     @Override
@@ -41,7 +47,8 @@ public class TiktokChatAdapter implements ChannelAdapter<TiktokChatAdapter.Inbou
         return new CanonicalMessage(
                 e.messageId(),
                 ChannelType.TIKTOK,
-                e.sender().imUserId(),
+                payload.buyerUserId() != null && !payload.buyerUserId().isBlank()
+                        ? payload.buyerUserId() : e.sender().imUserId(),
                 null,
                 "tiktok:" + e.conversationId(),
                 textOf(e.content()),
@@ -49,6 +56,7 @@ public class TiktokChatAdapter implements ChannelAdapter<TiktokChatAdapter.Inbou
                 Map.of("source", "tiktok-webhook",
                         "shopId", payload.shopId(),
                         "tiktokConversationId", e.conversationId(),
+                        "tiktokImUserId", String.valueOf(e.sender().imUserId()),
                         "notificationId", payload.notificationId()));
     }
 

@@ -17,7 +17,8 @@ final class CatalogVocabulary {
     static final Pattern SKU = Pattern.compile("^[A-Z]{3,4}-[A-Z]{3}-\\d{2}$");
     /** Cùng ý với luật no-medical-claim trong shared/policies/common.yaml: mô tả sản phẩm không được nói như thuốc. */
     static final Pattern MEDICAL_CLAIM = Pattern.compile(
-            "\\b(điều trị|chữa khỏi|chữa|đặc trị|trị (mụn|nám|thâm|sẹo|tàn nhang))\\b",
+            // Giống no-medical-claim trong shared/policies/common.yaml (T-20.2): "sửa chữa" không phải tuyên bố chữa bệnh.
+            "(?<!sửa )\\b(điều trị|chữa khỏi|chữa|đặc trị|trị dứt điểm|khỏi hẳn|khỏi 100%|trị (mụn|nám|thâm|sẹo|tàn nhang))\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
     static final int MIN_INCI = 2;
 

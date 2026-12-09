@@ -40,18 +40,63 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             """, nativeQuery = true)
     List<Stats> statsOf(Collection<Long> ids);
 
+    /** Kết quả của {@link #upsertAndCheck}: id hội thoại và tin này đã được lưu trước đó chưa. */
+    interface Upserted {
+        Long getId();
+
+        Boolean getDuplicate();
+    }
+
     /**
-     * Tạo hội thoại nếu chưa có, trả id. Dùng ON CONFLICT để 2 tin đầu tiên của cùng hội thoại đến đồng thời
-     * (vd. webhook gửi lại) không tạo 2 dòng hoặc làm hỏng transaction.
+     * Tạo hội thoại nếu chưa có (ON CONFLICT: 2 tin đầu của cùng hội thoại đến đồng thời không tạo 2 dòng hay làm hỏng
+     * transaction), trả id, và kiểm luôn tin (chiều, mã tin) đã lưu chưa, trong 1 câu SQL (T-58.1): trước đây là 2 câu,
+     * mỗi câu 1 vòng mạng tới DB ở xa (~170 ms). Bảng tin không bị sửa trong câu này nên EXISTS đọc đúng dữ liệu đã có.
      */
     @Query(value = """
-            INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at, message_count)
-            VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0)
-            ON CONFLICT (channel, external_id) DO UPDATE
-                SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id)
-            RETURNING id
+            WITH c AS (
+                INSERT INTO conversation (channel, external_id, channel_user_id, customer_id, started_at, last_message_at,
+                                          message_count, channel_meta)
+                VALUES (:channel, :externalId, :channelUserId, :customerId, :at, :at, 0, :channelMeta)
+                ON CONFLICT (channel, external_id) DO UPDATE
+                    SET customer_id = COALESCE(EXCLUDED.customer_id, conversation.customer_id),
+                        channel_meta = COALESCE(EXCLUDED.channel_meta, conversation.channel_meta)
+                RETURNING id)
+            SELECT c.id AS id,
+                   EXISTS (SELECT 1 FROM conversation_message m
+                            WHERE m.conversation_id = c.id AND m.direction = :direction
+                              AND m.message_id = :messageId) AS duplicate
+              FROM c
             """, nativeQuery = true)
-    Long upsert(String channel, String externalId, String channelUserId, Long customerId, Instant at);
+    Upserted upsertAndCheck(String channel, String externalId, String channelUserId, Long customerId, Instant at,
+                            String channelMeta, String direction, String messageId);
+
+    /**
+     * Chuyển sang chờ nhân viên (US-35). Đang ASSIGNED thì giữ người đã nhận, chỉ đổi lý do / mốc; trả số dòng đổi.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE Conversation c
+               SET c.handoffStatus = CASE WHEN c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.NONE
+                                          THEN com.omniai.conversation.Conversation.HandoffStatus.WAITING
+                                          ELSE c.handoffStatus END,
+                   c.handoffReason = :reason,
+                   c.handoffAt = CASE WHEN c.handoffStatus = com.omniai.conversation.Conversation.HandoffStatus.NONE
+                                      THEN :at ELSE c.handoffAt END
+             WHERE c.channel = :channel AND c.externalId = :externalId
+            """)
+    int requestHandoff(ChannelType channel, String externalId, Conversation.HandoffReason reason, Instant at);
+
+    @Query("SELECT c.handoffStatus FROM Conversation c WHERE c.channel = :channel AND c.externalId = :externalId")
+    java.util.Optional<Conversation.HandoffStatus> handoffStatusOf(ChannelType channel, String externalId);
+
+    /** Hàng chờ nhân viên: WAITING trước ASSIGNED không quan trọng, xếp theo lúc chuyển, cũ trước. */
+    org.springframework.data.domain.Page<Conversation> findByHandoffStatusIn(
+            Collection<Conversation.HandoffStatus> statuses, org.springframework.data.domain.Pageable pageable);
+
+    /** Khoá dòng khi admin nhận / trả / trả lời để 2 admin không cùng nhận một hội thoại. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Conversation c WHERE c.id = :id")
+    java.util.Optional<Conversation> lockById(Long id);
 
     /** Tăng số tin và dời mốc tin cuối (không lùi khi tin đến trễ). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -64,4 +109,12 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     void touch(Long id, Instant at);
 
     java.util.Optional<Conversation> findByChannelAndExternalId(ChannelType channel, String externalId);
+
+    /** Hội thoại của 1 khách ở mọi kênh, mới nhất trước (T-58.9). */
+    java.util.List<Conversation> findByCustomerIdOrderByLastMessageAtDesc(Long customerId);
+
+    /** Xoá tin của hội thoại trước khi xoá hội thoại (DB có CASCADE, gọi rõ để không phụ thuộc thứ tự flush của JPA). */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value = "DELETE FROM conversation_message WHERE conversation_id = :id", nativeQuery = true)
+    int deleteMessagesOf(@org.springframework.data.repository.query.Param("id") Long id);
 }

@@ -10,6 +10,14 @@ import java.util.Optional;
 public enum TiktokErrorCode {
     // docv2
     INTERNAL_ERROR(36009003),
+    // Promotion (docv2, US-52): tắt activity đã tắt / đã hết hạn / không còn thì coi như xong
+    PROMO_NOT_EXIST(17029009),
+    PROMO_DEACTIVATED(17029010),
+    PROMO_EXPIRED(17029012),
+    PROMO_INTERNAL_ERROR(17027107),
+    // Product (docv2, Edit Product / Activate): sản phẩm đã bị xoá trên sàn → hub tạo lại (T-58.4)
+    PRODUCT_ID_NOT_EXIST(12019150),
+    PRODUCT_NOT_EXIST(12052032),
     CS_INVALID_PARAMS(45101002),
     CS_RECORD_NOT_FOUND(45101003),
     CS_DAILY_QUOTA_REACHED(45101004),
@@ -18,6 +26,8 @@ public enum TiktokErrorCode {
     CS_CONVERSATION_RULES(45109001),
     // chưa đối chiếu
     INVALID_PARAMS(36009004),
+    // Simulator trả mã này khi product_id không có (Update Price / Inventory); docv2 chưa liệt kê
+    PRODUCT_ID_NOT_FOUND(12052260),
     TOO_MANY_REQUESTS(36009006),
     ACCESS_TOKEN_INVALID(105001),
     ACCESS_TOKEN_EXPIRED(105002),

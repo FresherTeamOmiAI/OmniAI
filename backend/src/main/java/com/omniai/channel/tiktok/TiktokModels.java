@@ -112,6 +112,112 @@ public final class TiktokModels {
     public record SendMessageResponse(String messageId) {
     }
 
+    // ---------- Orders (docv2 Get Order Detail 202507, US-51) ----------
+
+    public record OrderPayment(String currency, String subTotal, String totalAmount) {
+    }
+
+    /** TikTok không có quantity: mỗi đơn vị hàng là 1 line item. */
+    public record OrderLineItem(String id, String skuId, String productId, String productName, String sellerSku,
+                                String salePrice, String originalPrice, String currency) {
+    }
+
+    /** {@code recipient_address}: SĐT đã che, vd. {@code (+84)9***-**456}. Không có khi đơn UNPAID / ON_HOLD. */
+    public record RecipientAddress(String name, String phoneNumber, String fullAddress, String regionCode) {
+    }
+
+    /** {@code packages[].id}: Ship Package dùng id này (US-53). */
+    public record OrderPackage(String id) {
+    }
+
+    public record Order(String id, String status, String userId, long createTime, long updateTime,
+                        OrderPayment payment, List<OrderLineItem> lineItems, RecipientAddress recipientAddress,
+                        List<OrderPackage> packages) {
+
+        public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
+                     List<OrderLineItem> lineItems) {
+            this(id, status, userId, createTime, updateTime, payment, lineItems, null, List.of());
+        }
+
+        public Order(String id, String status, String userId, long createTime, long updateTime, OrderPayment payment,
+                     List<OrderLineItem> lineItems, RecipientAddress recipientAddress) {
+            this(id, status, userId, createTime, updateTime, payment, lineItems, recipientAddress, List.of());
+        }
+    }
+
+    /** Body của Ship Package (docv2 Fulfillment 202309). */
+    public record ShipPackageBody(String handoverMethod) {
+    }
+
+    /** Body của Cancel Order (Return &amp; Refund 202309, CHƯA ĐỐI CHIẾU docv2). */
+    public record CancelOrderBody(String orderId, String cancelReason) {
+    }
+
+    public record CancelOrderResult(String cancelId, String cancelStatus) {
+    }
+
+    public record OrderList(List<Order> orders) {
+    }
+
+    /** data của webhook ORDER_STATUS_CHANGE (type 1). Hub chỉ dùng order_id rồi gọi Get Order Detail. */
+    public record OrderStatusChangeEvent(String orderId, String orderStatus, boolean isOnHoldOrder, long updateTime) {
+    }
+
+    // ---------- Promotion (docv2 202309, US-52) ----------
+
+    public record ActivityBody(String title, String activityType, String productLevel, String durationType,
+                               Long beginTime, Long endTime) {
+    }
+
+    public record ActivityResult(String activityId, String title, String status, long createTime, long updateTime) {
+    }
+
+    public record ActivitySkuPrice(String id, String activityPriceAmount, Integer quantityLimit,
+                                   Integer quantityPerUser) {
+    }
+
+    public record ActivityProduct(String id, Integer quantityLimit, Integer quantityPerUser,
+                                  List<ActivitySkuPrice> skus) {
+    }
+
+    public record ActivityProductsBody(List<ActivityProduct> products) {
+    }
+
+    public record RemoveActivityProductsBody(List<String> productIds, List<String> skuIds) {
+    }
+
+    /** Get Activity (các trường hub dùng). */
+    public record Activity(String activityId, String title, String status, long beginTime, long endTime) {
+    }
+
+    // ---------- Product audit (US-54) ----------
+
+    /** Get Product (202309): chỉ các trường hub dùng cho trạng thái duyệt. {@code status} là trạng thái bán (ACTIVATE...). */
+    public record ProductDetail(String id, String status, long updateTime, ProductAudit audit,
+                                List<AuditFailedReason> auditFailedReasons) {
+    }
+
+    /** Trang đánh giá của API riêng simulator (US-55, T-55.2); {@code next_page_token} rỗng / null khi hết. */
+    public record ReviewList(List<Review> reviews, String nextPageToken) {
+    }
+
+    /** 1 đánh giá; {@code create_time} là giây Unix, {@code rating} 1–5. Không phải schema TikTok (TikTok không có API này). */
+    public record Review(String reviewId, String productId, String skuId, String orderId, int rating, String content,
+                         String buyerNickname, long createTime) {
+    }
+
+    /** {@code audit.status}: NONE, AUDITING, FAILED, PRE_APPROVED, APPROVED. */
+    public record ProductAudit(String status) {
+    }
+
+    public record AuditFailedReason(String listingPlatform, String position, List<String> reasons,
+                                    List<String> suggestions) {
+    }
+
+    /** data của PRODUCT_AUDIT_STATUS_CHANGE (type 35, tên trường chưa đối chiếu). Hub chỉ cần product_id. */
+    public record ProductAuditEvent(String productId, String status, long updateTime) {
+    }
+
     // ---------- Webhook (chưa đối chiếu) ----------
 
     public record WebhookEnvelope(int type, String ttsNotificationId, String shopId, long timestamp, JsonNode data) {

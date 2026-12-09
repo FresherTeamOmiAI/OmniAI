@@ -1,6 +1,11 @@
 spring:
   application:
     name: omniai-backend
+  # Virtual thread cho request Tomcat, @Async, @Scheduled (T-57.4): mỗi câu chat chờ brain 1–5 s, virtual thread không
+  # giữ 1 thread hệ điều hành trong lúc chờ. Code không dùng synchronized quanh I/O (Java 21 sẽ ghim carrier thread).
+  threads:
+    virtual:
+      enabled: true
   # Mặc định: Postgres Docker local. Dùng Postgres trên Supabase: SPRING_PROFILES_ACTIVE=supabase
   # (application-supabase.yml đọc SUPABASE_DB_*, decisions #33).
   datasource:
@@ -16,11 +21,23 @@ spring:
         # Nạp quan hệ theo lô (US-43, T-43.1): brandRef (@ManyToOne) của 20 SP trên 1 trang store chỉ còn 1 câu SELECT
         # thay cho 1 câu / hãng (N+1, đo 16 câu ngày 18/11).
         default_batch_fetch_size: 50
+        # Ghi theo lô (T-58.1): nhiều INSERT / UPDATE cùng bảng gửi chung 1 vòng mạng. Quan trọng khi DB ở xa
+        # (Supabase ~170 ms mỗi vòng): resync 364 sản phẩm ghi ~1.000 dòng trạng thái.
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
   data:
     web:
       pageable:
         # Không cho 1 request kéo cả catalog (?size=2000). size > 100 bị hạ về 100.
         max-page-size: 100
+    # Redis của docker-compose (US-29). Timeout ngắn: Redis treo thì chuyển sang chống trùng trong bộ nhớ ngay.
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 500ms
+      timeout: 500ms
   flyway:
     enabled: true
   # SMTP cho OTP (OTP_SENDER=smtp): host/port/tài khoản lấy từ env SPRING_MAIL_*, vd Gmail + App Password.
@@ -62,6 +79,10 @@ omniai:
   admin:
     username: ${ADMIN_USERNAME:admin}
     password: ${ADMIN_PASSWORD:admin}
+  # Token service-to-service cho /api/internal/** (ai-brain đọc/ghi hồ sơ da, US-19, decisions #48).
+  # ai-brain gửi header X-Internal-Token cùng giá trị. Trống thì mọi request /api/internal/** bị 401.
+  internal:
+    token: ${INTERNAL_API_TOKEN:}
   # Đăng nhập người mua bằng email + OTP (US-13, SRS NFR-08, decisions #39).
   # OTP_SENDER=log (mặc định): in mã ra log backend. OTP_SENDER=smtp: gửi mail, cần SPRING_MAIL_HOST/PORT/USERNAME/PASSWORD.
   otp:
@@ -76,18 +97,26 @@ omniai:
   auth:
     jwt-secret: ${JWT_SECRET:omniai-dev-jwt-secret-change-me-32bytes!}
     token-ttl: 7d
-  # Khóa test của simulator Shopee. Không dùng khóa sàn thật.
+    # Cookie phiên HttpOnly của khách web chỉ gửi qua HTTPS (T-58.5). Dev chạy http://localhost nên mặc định false;
+    # profile prod bắt buộc true (StartupSafetyCheck).
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
+  # Job dọn OTP, mã liên kết (trừ CONFIRMED), lần gõ sai mã cũ hơn retention (IdentityCleanup, decisions #51).
+  identity:
+    cleanup:
+      retention: 7d
+      cron: "0 0 3 * * *"   # giờ Asia/Ho_Chi_Minh
+  # Khóa test của simulator Shopee, phải trùng với simulators/shopee. Không dùng khóa sàn thật.
   channels:
+    # Khoá AES-256 mã hoá token OAuth của sàn khi lưu DB (T-58.8): base64 của 32 byte. Prod bắt buộc.
+    token-key: ${CHANNEL_TOKEN_KEY:}
     shopee:
       partner-id: ${SHOPEE_PARTNER_ID:2000001}
       partner-key: ${SHOPEE_PARTNER_KEY:test-partner-key}
       shop-id: ${SHOPEE_SHOP_ID:10001}
       access-token: ${SHOPEE_ACCESS_TOKEN:test-access-token}
       push-callback-url: ${SHOPEE_PUSH_CALLBACK_URL:http://127.0.0.1:8080/api/channels/shopee/push}
-      datasource:
-        url: ${SHOPEE_DB_URL:jdbc:postgresql://localhost:5432/shopee}
-        username: ${SHOPEE_DB_USERNAME:omniai}
-        password: ${SHOPEE_DB_PASSWORD:omniai}
+      # Simulator simulators/shopee (app riêng, DB shopee của riêng nó). Hub không cần DB shopee để khởi động.
+      api-base-url: ${SHOPEE_SIM_URL:http://localhost:8091}
   # Kênh TikTok Shop (US-25). S2 trỏ tới simulator simulators/tiktok-shop (decisions #22, #28).
   # Khóa app phải trùng với simulator; giá trị mặc định là khóa test, không phải bí mật.
   tiktok:
@@ -99,12 +128,67 @@ omniai:
     webhook-max-skew: 5m
     max-concurrent: 40
     timeout: 10s
+  # Đọc đánh giá sản phẩm từ sàn (US-55, T-55.3): job ProductRatingJob
+  rating:
+    enabled: ${RATING_ENABLED:true}
+    poll-interval-ms: 300000
+    page-size: 50
+    max-pages: 20
+  # Inbox bền cho webhook / push của sàn (T-29.4, V39): controller INSERT rồi trả 200, worker xử lý + thử lại.
+  inbox:
+    enabled: ${INBOX_ENABLED:true}
+    poll-interval-ms: 250
+    lease: 2m
+    max-attempts: 5
+    retry-backoff: 2s
+    concurrency: 8
+    done-retention: 7d
+    dead-retention: 30d
+  # Gửi lại câu bot còn RETRYING sau restart (T-29.5, StuckDeliveryJob). resend-after phải dài hơn hẳn lượt thử lại
+  # trong bộ nhớ của kênh (TikTok: vài giây) để không gửi trùng; max-attempts tính cả các lần đã thử trước restart.
+  delivery:
+    resend-enabled: ${DELIVERY_RESEND_ENABLED:true}
+    resend-after: 2m
+    resend-interval-ms: 60000
+    max-attempts: 6
+  # Nhắc mua lại / hạn dùng (US-39, T-39.2, ReminderJob): mỗi sáng tính nhắc cho khách đã bật, chỉ ghi DB (web đọc).
+  reminder:
+    enabled: ${REMINDER_ENABLED:true}
+    cron: "0 30 6 * * *"
   # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
   sync:
     enabled: ${SYNC_ENABLED:true}
     poll-interval-ms: 1000
     max-attempts: 4
     retry-backoff: 2s
+    # Số dòng gửi song song mỗi lượt (T-58.1); 1 = tuần tự.
+    concurrency: ${SYNC_CONCURRENCY:4}
+  # Cửa chặn trước AI Brain (T-24.4, decisions #84): mỗi người gửi tối đa per-minute tin/phút, per-day tin/ngày; khách WEB
+  # chưa đăng nhập còn bị đếm theo IP; tin dài hơn max-chars ký tự thì trả câu nhắc, không gọi Brain. Giá trị <= 0 là tắt.
+  chat:
+    rate-store: ${CHAT_RATE_STORE:${IDEMPOTENCY_STORE:redis}}
+    per-minute: ${CHAT_RATE_PER_MINUTE:12}
+    per-day: ${CHAT_RATE_PER_DAY:300}
+    ip-per-minute: ${CHAT_RATE_IP_PER_MINUTE:60}
+    max-chars: ${CHAT_MAX_CHARS:1000}
+    retry-after: 30s
+  # Chống trùng webhook/tin của kênh (US-29, T-29.1). redis (mặc định): đúng cả khi chạy nhiều instance, Redis lỗi thì
+  # tạm dùng bộ nhớ (decisions #66). memory: một instance, test.
+  idempotency:
+    store: ${IDEMPOTENCY_STORE:redis}
+    ttl: 24h
+    wait-timeout: 35s
+    retry-after: 30s
+  # US-42 (T-42.1, decisions #91): chi phí LLM = token × giá USD / 1 triệu token × tỉ giá. Free tier thì chi phí thật 0đ,
+  # API vẫn trả chi phí ước tính nếu trả phí. Giá là THAM KHẢO, cập nhật theo bảng giá hiện hành của nhà cung cấp.
+  # Thêm model: pricing."[tên-model]".input-per-1m / output-per-1m (tên khớp usage.model của ai-brain).
+  metrics:
+    free-tier: ${METRICS_FREE_TIER:true}
+    usd-vnd: ${METRICS_USD_VND:26000}
+    default-price:
+      input-per-1m: 0.30
+      output-per-1m: 2.50
+    pricing: {}
   # Ảnh sản phẩm trên Supabase Storage (decisions #26). Backend chỉ ghép URL public, không cần khoá service.
   # SUPABASE_URL trống thì imageUrl = null (web hiện khung trống).
   images:

@@ -1,3 +1,5 @@
+import re
+
 from fastapi.testclient import TestClient
 
 from app.agent.graph import system_prompt_for
@@ -62,9 +64,26 @@ def test_shopee_prompt_forbids_off_platform_contact():
         text="Có Zalo không shop?",
     )
     prompt = system_prompt_for(request)
-    assert "Zalo" in prompt
+    assert "zalo" in prompt.lower()
     assert "http" in prompt
     assert "1000" in prompt
+    assert "tiktok" in prompt.lower()
+
+
+def test_tiktok_prompt_forbids_shopee_not_tiktok():
+    """T-21.7: luật trong prompt lấy từ tiktok.yaml, không dùng lại câu viết cho Shopee."""
+    request = ChatRequest(message_id="m-tt", channel="TIKTOK", channel_owned=False, user_id="u1", text="hi")
+    prompt = system_prompt_for(request)
+    forbidden = prompt.split("Tuyệt đối không viết các từ:")[1].split(";")[0].lower()
+    assert "shopee" in forbidden
+    assert "tiktok" not in forbidden
+    assert "TikTok Shop" in prompt
+    assert "1000 ký tự" in prompt
+
+
+def test_owned_channel_prompt_has_no_marketplace_rules():
+    request = ChatRequest(message_id="m-web", channel="WEB", channel_owned=True, user_id="u1", text="hi")
+    assert "Tuyệt đối không viết" not in system_prompt_for(request)
 
 
 def test_price_question_does_not_invent_a_number():
@@ -122,6 +141,30 @@ def test_unmatched_request_does_not_invent_a_name(monkeypatch):
     body = chat("nước hoa nam dưới 10k")
     assert "chưa có sản phẩm" in body["reply"]
     assert "Lumi Lab" not in body["reply"]
+
+
+def test_llm_naming_a_brand_outside_the_catalog_does_not_reach_the_customer(monkeypatch):
+    """T-10.4: câu LLM viết sau danh sách gợi ý không được nêu hãng ngoài catalog."""
+    from app.main import provider
+
+    monkeypatch.setattr("app.agent.graph.load_search_rows", _sun_rows)
+    monkeypatch.setattr(
+        provider,
+        "generate",
+        lambda request, prompt: "Lumi Lab hợp da dầu. Anessa Perfect UV cũng rất tốt nhé. Thoa lại sau 2 giờ.",
+    )
+    body = chat("kem chống nắng cho da dầu dưới 300k")
+    assert "Anessa" not in body["reply"]
+    assert "Thoa lại sau 2 giờ." in body["reply"]
+    assert "grounding:product" in body["warnings"]
+
+
+def test_one_million_budget_is_not_read_as_one_thousand(monkeypatch):
+    """T-10.4: "dưới 1 triệu" trước đây thành 1.000đ và bot trả "chưa có sản phẩm"."""
+    monkeypatch.setattr("app.agent.graph.load_search_rows", _sun_rows)
+    body = chat("kem chống nắng cho da dầu dưới 1 triệu")
+    assert body["reply"].startswith("Gợi ý trong shop:")
+    assert "chưa có sản phẩm" not in body["reply"]
 
 
 def _sun_rows():
@@ -214,3 +257,66 @@ def test_price_from_the_backend_is_kept(monkeypatch):
     assert "còn 12" in body["reply"]
     assert "450.000" not in body["reply"]
     assert "grounding:price" not in body["warnings"]
+
+
+def test_prompt_tells_llm_not_to_repeat_cards(monkeypatch):
+    # T-44.1: thẻ gợi ý đã có tên + giá; LLM chép lại cả danh sách làm câu dài, vượt mốc 5 giây.
+    import app.agent.graph as graph
+    from tests.test_search import catalog_rows
+
+    rows = catalog_rows()
+    monkeypatch.setattr(graph, "load_search_rows", lambda: rows)
+    seen = {}
+
+    def capture(request, system_prompt):
+        seen["prompt"] = system_prompt
+        return "Dạ các sản phẩm này hợp da dầu ạ."
+
+    monkeypatch.setattr("app.main.provider.generate", capture)
+    body = chat("Kem chống nắng cho da dầu")
+    assert body["reply"].startswith("Gợi ý trong shop:")
+    assert "Không liệt kê lại danh sách" in seen["prompt"]
+    # Thẻ đã có giá: dòng sản phẩm trong prompt không còn giá, LLM không có giá để chép lại.
+    assert body["products"] and not re.search(r"\d{2,3}\.000đ", seen["prompt"])
+
+    request = ChatRequest(message_id="m", channel="WEB", channel_owned=True, user_id="u", text="chào shop")
+    assert "Không liệt kê lại" not in system_prompt_for(request, ["Lumi Lab — A — 100.000đ"])
+
+
+def test_llm_repeating_card_price_is_kept(monkeypatch):
+    # Prompt không có giá nhưng LLM lỡ nêu đúng giá trên thẻ thì giữ; giá bịa vẫn bị bỏ.
+    import app.agent.graph as graph
+    from tests.test_search import catalog_rows
+
+    rows = catalog_rows()
+    monkeypatch.setattr(graph, "load_search_rows", lambda: rows)
+    monkeypatch.setattr("app.main.provider.generate", lambda request, system_prompt: "Dạ ạ.")
+    price = chat("Kem chống nắng cho da dầu")["reply"].split("\n")[1].rsplit("— ", 1)[1]
+
+    monkeypatch.setattr(
+        "app.main.provider.generate",
+        lambda request, system_prompt: f"Sản phẩm đầu giá {price}. Sản phẩm khác giá 123.000đ.",
+    )
+    text = chat("Kem chống nắng cho da dầu")["reply"]
+    assert f"Sản phẩm đầu giá {price}." in text and "123.000đ" not in text
+
+
+def test_chat_returns_llm_usage_only_when_llm_was_called(monkeypatch):
+    """US-42 (T-42.1): backend tính chi phí từ `usage`; câu không qua LLM thì `usage` null."""
+    import app.main
+    from app.llm.base import UsageTracker
+    from tests.stubs import StubProvider
+
+    class MeteredStub(StubProvider):
+        def __init__(self) -> None:
+            self.usage = UsageTracker()
+
+        def generate(self, request, system_prompt):
+            self.usage.record("stub-model", 500, 42)
+            return super().generate(request, system_prompt)
+
+    monkeypatch.setattr(app.main, "provider", MeteredStub())
+    body = chat("Kem chống nắng cho da dầu")
+    assert body["usage"] == {"model": "stub-model", "input_tokens": 500, "output_tokens": 42}
+    # Câu bị luật phạm vi chặn: không gọi LLM.
+    assert chat("1 + 1 bằng mấy")["usage"] is None

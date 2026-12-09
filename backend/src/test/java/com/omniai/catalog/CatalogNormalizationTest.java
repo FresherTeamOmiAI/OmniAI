@@ -94,12 +94,9 @@ class CatalogNormalizationTest {
     /** Nhóm hoạt chất cho luật thành phần (khớp ai-brain/app/rules/ingredients.py) gắn đúng số SKU. */
     @Test
     void activeGroupsMatchCsvCounts() {
-        Map<String, Set<String>> groups = Map.of(
-                "retinoid", Set.of("retinol", "retinal", "retinaldehyde", "tretinoin", "adapalene", "retinyl palmitate"),
-                "aha", Set.of("glycolic acid", "lactic acid", "mandelic acid"),
-                "bha", Set.of("salicylic acid"),
-                "vitamin_c", Set.of("ascorbic acid"),
-                "azelaic", Set.of("azelaic acid"));
+        // Danh sách đầy đủ ở ActiveGroups (V15 + V24 + V43, T-58.14).
+        Map<String, Set<String>> groups = new HashMap<>();
+        ActiveGroups.BY_INCI.forEach((name, group) -> groups.computeIfAbsent(group, g -> new HashSet<>()).add(name));
         groups.forEach((group, names) -> {
             long expected = TestCatalog.rows().stream()
                     .filter(r -> r.inci().stream().anyMatch(n -> names.contains(n.toLowerCase(Locale.ROOT)))).count();
@@ -107,6 +104,34 @@ class CatalogNormalizationTest {
                     + " JOIN ingredient i ON i.id = x.ingredient_id WHERE i.active_group = ?", Long.class, group))
                     .as(group).isEqualTo(expected);
         });
+    }
+
+    // --- V24 chuẩn hoá tên INCI (T-27.4, decisions #54) ---
+
+    /** Không còn tên cũ nào đã được đổi sang tên khác: mọi ingredient đang dùng đều là tên chuẩn, đúng cách viết hoa. */
+    @Test
+    void everyIngredientInUseIsCanonical() {
+        assertThat(jdbc.queryForList("""
+                SELECT i.inci_name FROM ingredient i
+                WHERE EXISTS (SELECT 1 FROM product_ingredient p WHERE p.ingredient_id = i.id)
+                  AND NOT EXISTS (SELECT 1 FROM ingredient_alias a
+                                  WHERE a.alias_lower = lower(i.inci_name) AND a.seq = 1 AND a.canonical = i.inci_name)
+                """, String.class)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ingredient i WHERE NOT EXISTS"
+                + " (SELECT 1 FROM product_ingredient p WHERE p.ingredient_id = i.id)", Integer.class)).isZero();
+    }
+
+    @Test
+    void synonymsAndJunkAreMerged() {
+        assertThat(jdbc.queryForList("SELECT inci_name FROM ingredient WHERE lower(inci_name) IN"
+                + " ('aqua', 'water', 'aqua/water', 'water (aqua)', 'aqua/water/eau', 'parfum/fragrance', '(f.i.l')",
+                String.class)).containsExactly("Aqua");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ingredient WHERE inci_name ~* '(f\\.i\\.l|\\d\\s*%|ppm)'",
+                Integer.class)).isZero();
+        // Mọi SKU vẫn có ít nhất 2 thành phần, position liên tục từ 1.
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM (SELECT product_id, COUNT(*) AS n, MAX(position) AS m FROM product_ingredient
+                                      GROUP BY product_id) t WHERE n < 2 OR n <> m""", Integer.class)).isZero();
     }
 
     /** ai-brain đọc view như cũ: cùng tên cột, chuỗi CSV theo sort_order. */

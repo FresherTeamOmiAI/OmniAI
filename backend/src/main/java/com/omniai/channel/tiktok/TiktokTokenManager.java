@@ -11,10 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /**
@@ -22,7 +21,8 @@ import java.util.function.Function;
  * <ul>
  *   <li>Token còn dưới {@code refresh-before} (5 phút) thì refresh trước khi gọi.</li>
  *   <li>Sàn báo token sai/hết hạn thì refresh 1 lần rồi gọi lại.</li>
- *   <li>Mỗi shop chỉ 1 luồng refresh; luồng khác chờ rồi dùng token mới (refresh làm token cũ mất hiệu lực).</li>
+ *   <li>Mỗi shop chỉ 1 luồng refresh, kể cả khi chạy nhiều instance ({@link TiktokRefreshLock}, T-29.5); luồng khác
+ *       chờ rồi dùng token mới (refresh làm token cũ mất hiệu lực).</li>
  *   <li>Refresh token hết hạn → NEEDS_REAUTH; seller gỡ app → REVOKED. Hai trạng thái này không gọi API nữa.</li>
  * </ul>
  */
@@ -49,18 +49,44 @@ public class TiktokTokenManager {
     private final TiktokApi api;
     private final TiktokProperties props;
     private final Clock clock;
-    private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
+    private final TiktokRefreshLock lock;
+
+    /**
+     * T-58.1: credential vừa đọc được dùng lại trong {@code credentialCacheTtl} thay vì mỗi lượt gọi sàn 1 câu SQL (DB ở
+     * xa ~170 ms; job đọc đánh giá gọi sàn cho từng sản phẩm). Token bị instance khác refresh trong lúc đó thì sàn báo
+     * token sai và {@link #withCredential} refresh rồi gọi lại như trước, nên bản nhớ cũ tự khắc phục.
+     */
+    static final Duration CREDENTIAL_CACHE_TTL = Duration.ofSeconds(30);
+
+    private record Cached(ChannelCredential credential, Instant loadedAt) {
+    }
+
+    private final Duration credentialCacheTtl;
+    private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
 
     @Autowired
-    public TiktokTokenManager(ChannelCredentialRepository repository, TiktokApi api, TiktokProperties props) {
-        this(repository, api, props, Clock.systemUTC());
+    TiktokTokenManager(ChannelCredentialRepository repository, TiktokApi api, TiktokProperties props,
+                       TiktokRefreshLock lock) {
+        this(repository, api, props, Clock.systemUTC(), lock, CREDENTIAL_CACHE_TTL);
     }
 
     TiktokTokenManager(ChannelCredentialRepository repository, TiktokApi api, TiktokProperties props, Clock clock) {
+        this(repository, api, props, clock, TiktokRefreshLock.inMemory());
+    }
+
+    TiktokTokenManager(ChannelCredentialRepository repository, TiktokApi api, TiktokProperties props, Clock clock,
+                       TiktokRefreshLock lock) {
+        this(repository, api, props, clock, lock, Duration.ZERO);
+    }
+
+    TiktokTokenManager(ChannelCredentialRepository repository, TiktokApi api, TiktokProperties props, Clock clock,
+                       TiktokRefreshLock lock, Duration credentialCacheTtl) {
         this.repository = repository;
         this.api = api;
         this.props = props;
         this.clock = clock;
+        this.lock = lock;
+        this.credentialCacheTtl = credentialCacheTtl;
     }
 
     /** Lưu (hoặc ghi đè) credential sau khi seller ủy quyền. */
@@ -72,6 +98,7 @@ public class TiktokTokenManager {
         c.setShopName(shop.name());
         c.setShopCipher(shop.cipher());
         apply(c, token);
+        cache.remove(shop.id());
         return repository.save(c);
     }
 
@@ -95,7 +122,11 @@ public class TiktokTokenManager {
     }
 
     ChannelCredential validCredential(String shopId) {
-        ChannelCredential c = load(shopId);
+        ChannelCredential c = cached(shopId);
+        if (c == null) {
+            c = load(shopId);
+            remember(shopId, c);
+        }
         if (c.getAccessExpiresAt().isBefore(clock.instant().plus(props.refreshBefore()))) {
             return refresh(shopId, c.getAccessToken());
         }
@@ -106,30 +137,36 @@ public class TiktokTokenManager {
      * Refresh nếu token hiện tại vẫn là staleAccessToken. Luồng đến sau (token đã được luồng trước đổi) dùng luôn token mới.
      */
     ChannelCredential refresh(String shopId, String staleAccessToken) {
-        ReentrantLock lock = locks.computeIfAbsent(shopId, k -> new ReentrantLock());
-        lock.lock();
+        ChannelCredential c = lock.run(shopId, () -> refreshLocked(shopId, staleAccessToken));
+        remember(shopId, c);
+        if (c.getStatus() == ChannelCredential.Status.NEEDS_REAUTH) {
+            // Ném sau khi nhả khoá: trạng thái NEEDS_REAUTH đã commit, không bị rollback cùng exception.
+            log.warn("Refresh token TikTok của shop {} đã hết hạn, seller phải ủy quyền lại", shopId);
+            throw new NotAuthorizedException(shopId, ChannelCredential.Status.NEEDS_REAUTH);
+        }
+        return c;
+    }
+
+    private ChannelCredential refreshLocked(String shopId, String staleAccessToken) {
+        // Đọc lại sau khi có khoá: luồng / instance trước có thể vừa refresh xong.
+        ChannelCredential c = load(shopId);
+        if (!c.getAccessToken().equals(staleAccessToken)
+                && c.getAccessExpiresAt().isAfter(clock.instant().plus(props.refreshBefore()))) {
+            return c;
+        }
+        if (c.getRefreshExpiresAt().isBefore(clock.instant())) {
+            return markNeedsReauth(c);
+        }
         try {
-            ChannelCredential c = load(shopId);
-            if (!c.getAccessToken().equals(staleAccessToken)
-                    && c.getAccessExpiresAt().isAfter(clock.instant().plus(props.refreshBefore()))) {
-                return c;
-            }
-            if (c.getRefreshExpiresAt().isBefore(clock.instant())) {
+            apply(c, api.refreshToken(c.getRefreshToken()));
+        } catch (TiktokApiException e) {
+            if (e.is(TiktokErrorCode.REFRESH_TOKEN_EXPIRED)) {
                 return markNeedsReauth(c);
             }
-            try {
-                apply(c, api.refreshToken(c.getRefreshToken()));
-            } catch (TiktokApiException e) {
-                if (e.is(TiktokErrorCode.REFRESH_TOKEN_EXPIRED)) {
-                    return markNeedsReauth(c);
-                }
-                throw e;
-            }
-            log.info("Đã refresh token TikTok cho shop {}", shopId);
-            return repository.save(c);
-        } finally {
-            lock.unlock();
+            throw e;
         }
+        log.info("Đã refresh token TikTok cho shop {}", shopId);
+        return repository.save(c);
     }
 
     /** Shop TikTok đang ACTIVE đầu tiên (demo có 1 shop). Rỗng nếu chưa ủy quyền hoặc đã bị gỡ. */
@@ -141,6 +178,7 @@ public class TiktokTokenManager {
     }
 
     public void markStatus(String shopId, ChannelCredential.Status status) {
+        cache.remove(shopId);
         repository.findByChannelAndShopId(ChannelType.TIKTOK, shopId).ifPresent(c -> {
             c.setStatus(status);
             c.setUpdatedAt(clock.instant());
@@ -149,11 +187,33 @@ public class TiktokTokenManager {
     }
 
     private ChannelCredential markNeedsReauth(ChannelCredential c) {
+        cache.remove(c.getShopId());
         c.setStatus(ChannelCredential.Status.NEEDS_REAUTH);
         c.setUpdatedAt(clock.instant());
-        repository.save(c);
-        log.warn("Refresh token TikTok của shop {} đã hết hạn, seller phải ủy quyền lại", c.getShopId());
-        throw new NotAuthorizedException(c.getShopId(), ChannelCredential.Status.NEEDS_REAUTH);
+        return repository.save(c);
+    }
+
+    private ChannelCredential cached(String shopId) {
+        if (credentialCacheTtl.isZero()) {
+            return null;
+        }
+        Cached entry = cache.get(shopId);
+        if (entry == null || entry.loadedAt().plus(credentialCacheTtl).isBefore(clock.instant())
+                || entry.credential().getStatus() != ChannelCredential.Status.ACTIVE) {
+            return null;
+        }
+        return entry.credential();
+    }
+
+    private void remember(String shopId, ChannelCredential c) {
+        if (credentialCacheTtl.isZero()) {
+            return;
+        }
+        if (c.getStatus() == ChannelCredential.Status.ACTIVE) {
+            cache.put(shopId, new Cached(c, clock.instant()));
+        } else {
+            cache.remove(shopId);
+        }
     }
 
     private ChannelCredential load(String shopId) {

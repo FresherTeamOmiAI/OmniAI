@@ -39,6 +39,7 @@
   --color-danger: #b42318;
   --color-danger-soft: #fef3f2;
   --color-danger-border: #fecdca;
+  --color-on-danger: #ffffff;
   --color-backdrop: rgb(43 27 36 / 0.45);
   /* Chấm trạng thái kết nối chat: chỉ là chấm tô màu, luôn có chữ trạng thái đi kèm */
   --color-dot-open: #34d399;
@@ -51,6 +52,46 @@
   --tone-3: #185fa5;
   --tone-4: #533ab7;
   --tone-5: #993556;
+
+  /* Màu mô phỏng sàn (T-56.2): CHỈ dùng cho trang mô phỏng Shopee / TikTok Shop (features/marketplace) và dòng giá
+     sàn trong chat (.mkt-*), để giống giao diện sàn thật. Giao diện của shop không dùng các màu này.
+     Không đưa vào PAIRS của tools/web/check_contrast.py: đây là màu thương hiệu của sàn, không phải design system. */
+  --sp-brand: #ee4d2d;
+  --sp-brand-hover: #f05d40;
+  --sp-brand-soft: #ffeee8;
+  --sp-brand-soft-hover: #fde3d8;
+  --sp-row: #fff4f0;
+  --sp-page: #f5f5f5;
+  --sp-surface: #ffffff;
+  --sp-surface-2: #fafafa;
+  --sp-border: #f0f0f0;
+  --sp-border-2: #eeeeee;
+  --sp-border-strong: #e0e0e0;
+  --sp-text: rgb(0 0 0 / 0.8);
+  --sp-text-strong: #222222;
+  --sp-text-2: #333333;
+  --sp-text-3: #555555;
+  --sp-muted: #757575;
+  --sp-muted-2: #929292;
+  --sp-faint: #bbbbbb;
+  --sp-on-brand: #ffffff;
+  --sp-shadow: rgb(0 0 0 / 0.05);
+  --sp-backdrop: rgb(0 0 0 / 0.45);
+  --tt-brand: #fe2c55;
+  --tt-brand-hover: #e0244b;
+  --tt-brand-soft: #fff2f5;
+  --tt-cyan: #25f4ee;
+  --tt-orange: #ff6a3d;
+  --tt-ink: #161823;
+  --tt-ink-deep: #111111;
+  --tt-text-2: #333333;
+  --tt-muted: #8a8b91;
+  --tt-surface: #ffffff;
+  --tt-surface-2: #f8f8f8;
+  --tt-chip: #f1f1f2;
+  --tt-border: #e3e3e4;
+  --tt-on-brand: #ffffff;
+  --tt-backdrop: rgb(0 0 0 / 0.55);
 
   /* Chữ */
   --font-sans: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;

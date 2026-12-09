@@ -48,7 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfig.class)
-@TestPropertySource(properties = "omniai.images.base-url=https://test.supabase.co/")
+// Tắt worker đồng bộ: nó poll DB mỗi giây, chen câu SQL vào phép đếm của StoreFilterApiTest. Giữ giống nhau ở 3 test
+// (AdminProductApiTest, StoreFilterApiTest, DemoOrderApiTest) để dùng chung Spring context.
+@TestPropertySource(properties = {"omniai.images.base-url=https://test.supabase.co/", "omniai.sync.enabled=false"})
 @Transactional
 class AdminProductApiTest {
 
@@ -86,12 +88,16 @@ class AdminProductApiTest {
     }
 
     @Test
-    void storeSimulatorAndActuatorStayOpenWithoutAuth() throws Exception {
+    void storeAndActuatorStayOpenButSimulatorNeedsAdmin() throws Exception {
         when(brainClient.ask(any(), any())).thenReturn(new BrainResponse("Chào bạn", "stub", List.of(), false));
 
         mvc.perform(get("/api/products")).andExpect(status().isOk());
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        // T-24.3 (decisions #85): simulator nhận userId tuỳ ý nên chỉ admin/bench gọi được.
         mvc.perform(post("/api/simulator/web/messages").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"u1\",\"text\":\"xin chào\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/simulator/web/messages").contentType(MediaType.APPLICATION_JSON).with(ADMIN)
                         .content("{\"userId\":\"u1\",\"text\":\"xin chào\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.finalText").value("Chào bạn"));
@@ -363,6 +369,16 @@ class AdminProductApiTest {
         mvc.perform(admin(post("/api/admin/products"), p)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.brand").value("Hãng Thử Nghiệm"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM brand WHERE lower(name) = 'hãng thử nghiệm'", Integer.class)).isEqualTo(1);
+    }
+
+    /** Tên INCI admin gõ được đổi theo bảng bí danh V24 (T-27.4): đồng nghĩa -> tên chuẩn, %, mã lô bỏ, trùng bỏ. */
+    @Test
+    void ingredientAliasesNormalizeAdminInput() throws Exception {
+        Map<String, Object> p = validProduct();
+        p.put("ingredientsInci", "Aqua/Water/Eau, glycerin 1 %, (F.I.L, Water, salicylicacid, Chiết xuất thử nghiệm XYZ");
+        mvc.perform(admin(post("/api/admin/products"), p))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ingredientsInci").value("Aqua, Glycerin, Salicylic Acid, Chiết xuất thử nghiệm XYZ"));
     }
 
     /** Sửa đổi thứ tự INCI và loại da: DB lưu đúng thứ tự mới, JSON trả loại da theo sort_order. */

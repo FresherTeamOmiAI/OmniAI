@@ -12,8 +12,11 @@ import java.util.List;
  */
 public interface TiktokShopClient {
 
-    /** Send Message (202606), type TEXT, sender_role ROBOT. Trả message_id. */
+    /** Send Message (202606), type TEXT, sender_role ROBOT (câu bot). Trả message_id. */
     String sendText(String shopId, String conversationId, String text);
+
+    /** Send Message (202606), type TEXT, sender_role CUSTOMER_SERVICE: câu nhân viên gõ (US-35, T-58.4). Trả message_id. */
+    String sendAgentText(String shopId, String conversationId, String text);
 
     /** Get Conversation Messages, đi hết các trang, sắp tăng dần theo index. */
     List<Message> listMessages(String shopId, String conversationId);
@@ -46,4 +49,60 @@ public interface TiktokShopClient {
 
     /** Update Inventory (202309), 1 kho. */
     void updateInventory(String shopId, String productId, String skuId, String warehouseId, int quantity);
+
+    // ---------- Promotion (US-52) ----------
+
+    default TiktokModels.ActivityResult createActivity(String shopId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("createActivity");
+    }
+
+    default TiktokModels.ActivityResult updateActivity(String shopId, String activityId, TiktokModels.ActivityBody body) {
+        throw new UnsupportedOperationException("updateActivity");
+    }
+
+    default TiktokModels.Activity getActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("getActivity");
+    }
+
+    default void updateActivityProducts(String shopId, String activityId, TiktokModels.ActivityProductsBody body) {
+        throw new UnsupportedOperationException("updateActivityProducts");
+    }
+
+    default void removeActivityProducts(String shopId, String activityId, TiktokModels.RemoveActivityProductsBody body) {
+        throw new UnsupportedOperationException("removeActivityProducts");
+    }
+
+    default void deactivateActivity(String shopId, String activityId) {
+        throw new UnsupportedOperationException("deactivateActivity");
+    }
+
+    /** Get Product (202309), để đọc trạng thái duyệt và lý do từ chối (US-54). */
+    default TiktokModels.ProductDetail getProduct(String shopId, String productId) {
+        throw new UnsupportedOperationException("getProduct");
+    }
+
+    /**
+     * Đánh giá của 1 sản phẩm, mới trước (US-55). <b>Không phải API TikTok</b>: TikTok không cho seller đọc đánh giá,
+     * đây là API riêng của simulator (T-55.2). {@code pageToken} null cho trang đầu.
+     */
+    default TiktokModels.ReviewList listReviews(String shopId, String productId, String pageToken, int pageSize) {
+        throw new UnsupportedOperationException("listReviews");
+    }
+
+    // ---------- Orders (US-51) ----------
+
+    /** Ship Package (Fulfillment 202309): shop xác nhận giao package, bên vận chuyển đến lấy (PICKUP). */
+    default void shipPackage(String shopId, String packageId) {
+        throw new UnsupportedOperationException("shipPackage");
+    }
+
+    /** Cancel Order (Return &amp; Refund 202309, chưa đối chiếu docv2): seller huỷ đơn. */
+    default TiktokModels.CancelOrderResult cancelOrder(String shopId, String orderId, String cancelReason) {
+        throw new UnsupportedOperationException("cancelOrder");
+    }
+
+    /** Get Order Detail (202507), tối đa 50 id. Id không có thì sàn bỏ qua. */
+    default List<TiktokModels.Order> getOrders(String shopId, List<String> orderIds) {
+        throw new UnsupportedOperationException("getOrders");
+    }
 }

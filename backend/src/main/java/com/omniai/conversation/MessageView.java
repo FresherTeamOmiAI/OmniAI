@@ -23,11 +23,14 @@ public record MessageView(
         boolean handoff,
         DeliveryStatus deliveryStatus,
         int deliveryAttempts,
-        Instant createdAt) {
+        Instant createdAt,
+        ConversationMessage.Author author,
+        String agentName) {
 
     static MessageView of(ConversationMessage m) {
         return new MessageView(m.getId(), m.getDirection(), m.getMessageId(), m.getText(), m.getRawText(),
                 m.getViolations().stream().map(StoredViolation::toViolation).toList(),
-                m.isBlocked(), m.isHandoff(), m.getDeliveryStatus(), m.getDeliveryAttempts(), m.getCreatedAt());
+                m.isBlocked(), m.isHandoff(), m.getDeliveryStatus(), m.getDeliveryAttempts(), m.getCreatedAt(),
+                m.getAuthor(), m.getAgentName());
     }
 }

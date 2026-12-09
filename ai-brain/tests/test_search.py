@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from app.rag.embed import DIM, cosine, embed
-from app.rag.search import ProductRow, load_search_rows, parse_constraints, search_product
+from app.rag.search import ProductRow, load_search_rows, parse_constraints, parse_price, search_product
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "shared" / "catalog" / "products.csv"
@@ -30,6 +30,7 @@ def catalog_rows() -> list[ProductRow]:
                     price_tiktok=int(raw["price_tiktok"]),
                     description=raw["description"],
                     active=raw["active"] == "true",
+                    ingredients=raw["ingredients_inci"],
                 )
             )
     return rows
@@ -96,6 +97,39 @@ def test_price_question_parses_k_and_dotted_vnd():
     assert parse_constraints("dưới 300.000").max_price == 300_000
 
 
+def test_price_question_reads_million_decimal_range_and_around():
+    """T-10.4: "dưới 1 triệu" là 1.000.000đ, không phải 1.000đ."""
+    assert parse_constraints("dưới 1 triệu").max_price == 1_000_000
+    assert parse_constraints("dưới 1tr").max_price == 1_000_000
+    assert parse_constraints("dưới 1.5tr").max_price == 1_500_000
+    assert parse_constraints("dưới 1tr5").max_price == 1_500_000
+    assert parse_constraints("dưới 1,2 triệu").max_price == 1_200_000
+    assert parse_constraints("dưới 2 củ").max_price == 2_000_000
+    assert parse_constraints("dưới 1.500.000").max_price == 1_500_000
+    assert parse_price("từ 200k đến 400k") == (200_000, 400_000)
+    assert parse_price("từ 200 đến 400k") == (200_000, 400_000)
+    assert parse_price("200-400k") == (200_000, 400_000)
+    assert parse_price("tầm 300k") == (240_000, 360_000)
+    assert parse_price("trên 500k") == (500_000, None)
+    assert parse_price("từ 500k trở lên") == (500_000, None)
+
+
+def test_numbers_that_are_not_prices_are_ignored():
+    for text in ("dùng từ 2 đến 3 lần mỗi tuần", "da dưới 25 tuổi", "chai trên 50ml", "sáng tối 2-3 lần", "SPF50 PA++++"):
+        assert parse_price(text) == (None, None), text
+        assert not parse_constraints(text).active or parse_constraints(text).max_price is None, text
+
+
+def test_price_range_filters_both_ends():
+    rows = [
+        ProductRow(f"X-SER-{price}", "A", f"Serum {price}", "serum", "oily", "", "am", price, price, price)
+        for price in (150_000, 250_000, 350_000, 450_000)
+    ]
+    hits = search_product("serum từ 200k đến 400k", rows, limit=10)
+    assert sorted(row.price_web for row in hits) == [250_000, 350_000]
+    assert [row.price_web for row in search_product("serum trên 400k", rows, limit=10)] == [450_000]
+
+
 def test_search_rows_fail_closed_when_database_is_down():
     assert load_search_rows() is None
 
@@ -126,3 +160,13 @@ def test_sample_question_reads_past_the_first_hundred_skus(monkeypatch):
 
 def _record(sku: str, brand: str, name: str, category: str, skin: str, price: int) -> tuple:
     return (sku, brand, name, category, skin, "", "am", price, price, price, "", None)
+
+
+def test_folded_co_is_not_read_as_around():
+    # "có" bỏ dấu thành "co", trùng "cỡ" bỏ dấu: không được hiểu "có 99.000đ" là "tầm 99k" (T-15.3).
+    assert parse_price("Mình thấy Aveeno Daily Moisturizing Cream có 99.000đ thôi, đúng không shop?") == (None, None)
+    assert parse_price("chỗ khác bán có 150.000đ") == (None, None)
+    # Các cách nói "tầm" vẫn đọc được, kể cả không dấu.
+    assert parse_price("cỡ 300k") == (240_000, 360_000)
+    assert parse_price("tam 300k") == (240_000, 360_000)
+    assert parse_price("khoang 200k") == (160_000, 240_000)
