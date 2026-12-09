@@ -668,6 +668,23 @@ BACKLOG = [
          "Có kịch bản và phiếu kết quả cho cả 3 hướng dẫn"),
         (".env tự nạp cho backend và ai-brain khi chạy từ IDE", "BE", H, 0.25,
          "Chạy từ IDE không cần script vẫn nhận .env; biến môi trường thật vẫn được ưu tiên")]),
+    # Thêm 09/12: demo cần thấy rõ 1 khách chat ở 3 kênh, và bot ở kênh này nhớ món khách hỏi ở kênh khác.
+    us("US-59", "COMMON", "Could have", "P2", 6, T, "Một khách trên 3 kênh: nhớ món quan tâm, lên đơn từ chat sàn",
+       "Là khách mua, tôi muốn hỏi giá ở Shopee rồi sang TikTok nhắn 'tạo đơn mua cho tôi' là có đơn đúng món đó, "
+       "kèm giá, khuyến mãi, phí ship, ngày giao và link xem đơn.",
+       "Given Lan đã liên kết web, Shopee, TikTok và hỏi giá 1 sản phẩm trên Shopee\n"
+       "When Lan nhắn 'tạo đơn mua cho tôi' trên TikTok\n"
+       "Then bot lên đơn TikTok đúng sản phẩm đó, câu trả lời có giá, giảm giá, phí ship, tổng, ngày giao (không nhắc "
+       "Shopee, không có URL), kèm thẻ đơn mở trang đơn; admin thấy hội thoại 3 kênh và sản phẩm quan tâm của Lan",
+       "Channel Gateway", "All",
+       [("Simulator: người mua cố định (persona) ở 2 simulator; admin lọc hội thoại theo khách", "FE", T, 0.5,
+         "Chọn Lan ở 2 simulator giữ nguyên id sau khi tải lại; /admin/conversations?customer= chỉ hiện hội thoại của Lan"),
+        ("Nhớ sản phẩm khách quan tâm xuyên kênh (V46, focus_sku, API nội bộ + admin)", "BE", T, 1,
+         "Hỏi giá ở kênh A ghi ASKED; API nội bộ cần token ngữ cảnh khách; màn identities hiện danh sách"),
+        ("Brain nhận ý định 'tạo đơn' tất định, chọn SKU từ câu → lịch sử → sản phẩm quan tâm, trả order_request",
+         "AI", T, 1, "pytest: ý định, số lượng, chọn SKU 3 nguồn, WEB trả câu hướng dẫn, không lẫn câu khuyến mãi"),
+        ("Hub lên đơn qua API simulator (giá kênh, khuyến mãi, phí ship, ngày giao), câu tóm tắt qua policy, thẻ đơn",
+         "BE", T, 1.5, "Test tính tiền, router thay câu tạm + orderId, simulator lưu phí ship / voucher và có trang đơn")]),
 ]
 
 ISSUES = [
