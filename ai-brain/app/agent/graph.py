@@ -45,7 +45,8 @@ from app.rules.product_names import (
 from app.rules.ingredients import RuleWarning
 from app.rules.safety import PREGNANCY_NOTE, safe_rows
 from app.rules.scope import scope_block
-from app.schemas import ChatRequest, ChatResponse, HistoryTurn, Usage
+from app.agent.place_order import pick_product, place_order_reply
+from app.schemas import ChatRequest, ChatResponse, HistoryTurn, OrderRequest, Usage
 from app.tools.customer_profile import SkinProfile, fetch_profile, save_profile
 from app.tools.check_ingredients import check_ingredients
 from app.tools.orders import answer_orders
@@ -192,9 +193,20 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         tool = "get_price_and_stock"  # "so giá X ..." có nêu đích danh sản phẩm (T-58.2)
     unknown_note = requested_unknown(request.text, rows)
     attach_cards = True
+    order_request: OrderRequest | None = None
+    focus_sku = _focus_sku(request.text, rows)
     conflict = any(w.code.startswith(("conflict:", "duplicate:")) for w in warnings)
+    if tool == "place_order":
+        # T-59.3: brain chọn sản phẩm + số lượng, hub lên đơn và ghép câu tóm tắt (decisions #110).
+        pick = pick_product(request.text, history, rows, request.customer_id)
+        reply, place = place_order_reply(pick, request.channel, request.channel_owned)
+        attach_cards = request.channel_owned or request.channel.upper() == "WEB"
+        grounding = [f"order:{pick.source}"] if pick is not None else ["order:ask_which"]
+        focus_sku = None  # hub ghi ORDERED khi lên đơn xong, không ghi ASKED cho lượt này
+        if place and pick is not None:
+            order_request = OrderRequest(sku=pick.row.sku, quantity=pick.quantity)
     # Câu hỏi phối hoạt chất ("dùng retinol cùng AHA được không") không phải câu hỏi cách dùng 1 sản phẩm.
-    if continues_usage(request.text, history) and not conflict:
+    elif continues_usage(request.text, history) and not conflict:
         attach_cards = False
         targets = resolve_usage_targets(request.text, history, rows)
         reply = (
@@ -323,4 +335,18 @@ def respond(request: ChatRequest, provider: LLMProvider) -> ChatResponse:
         usage=usage,
         warnings=[w.code for w in warnings] + grounding,
         products=card_products(reply, rows, request.channel, request.channel_owned),
+        focus_sku=focus_sku,
+        order_request=order_request,
     )
+
+
+def _focus_sku(text: str, rows: list) -> str | None:
+    """SKU khi câu khách nêu đúng 1 sản phẩm có trong catalog (T-59.2); nêu 0 hay nhiều món thì None."""
+    named = {row.sku for row in mentioned_rows(text, rows)}
+    if len(named) > 1:
+        return None
+    if len(named) == 1:
+        return next(iter(named))
+    sku = resolve_sku(text, rows)
+    known = {row.sku.upper(): row.sku for row in rows}
+    return known.get(sku.upper()) if sku else None

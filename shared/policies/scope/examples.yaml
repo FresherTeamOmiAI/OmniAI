@@ -49,6 +49,10 @@ in_scope:
   - "lịch sử đơn hàng của mình"
   - "đơn của mình giao tới đâu rồi"
   - "mình muốn huỷ đơn"
+  # Khách nhờ lên đơn trong chat sàn (T-59.3)
+  - "tạo đơn mua cho tôi"
+  - "chốt đơn giúp mình nhé"
+  - "lấy cho mình 2 hộp"
   - "bao lâu thì giao hàng tới Hà Nội"
   - "phí ship bao nhiêu"
   - "làm sao liên kết tài khoản"
