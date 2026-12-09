@@ -347,6 +347,38 @@ class OpenApiTest {
                 .andExpect(jsonPath("$.error").value("logistics.order_status_error"));
     }
 
+    /** T-59.4: đơn có phí ship, voucher của shop, ngày giao; trang đơn trả đủ và link mở dialog trên /ui. */
+    @Test
+    void orderWithShippingAndVoucherShowsOnOrderPage() throws Exception {
+        MvcResult emitted = mvc.perform(post("/api/simulator/shopee/orders").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"item_id":1,"item_sku":"LUMI-SUN-01","item_name":"Kem","quantity":2,"price":299000,
+                         "estimated_shipping_fee":30000,"voucher_code":"SHOP20K","voucher_from_seller":20000,
+                         "delivery_days":4,"buyer_user_id":880001001,"buyer_username":"lan.nguyen"}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_amount").value(608000))
+                .andReturn();
+        JsonNode body = json.readTree(emitted.getResponse().getContentAsString());
+        String orderSn = body.get("order_sn").asString();
+        assertThat(body.get("order_url").asString()).endsWith("/ui/index.html#order=" + orderSn);
+
+        mvc.perform(signed(get(OpenApiController.ORDER_DETAIL_PATH).param("order_sn_list", orderSn)
+                        .param("response_optional_fields", "total_amount,estimated_shipping_fee"),
+                        OpenApiController.ORDER_DETAIL_PATH))
+                .andExpect(jsonPath("$.response.order_list[0].total_amount").value(608000))
+                .andExpect(jsonPath("$.response.order_list[0].estimated_shipping_fee").value(30000));
+
+        mvc.perform(get("/api/simulator/shopee/orders/" + orderSn))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items_amount").value(598000))
+                .andExpect(jsonPath("$.voucher_code").value("SHOP20K"))
+                .andExpect(jsonPath("$.voucher_from_seller").value(20000))
+                .andExpect(jsonPath("$.estimated_shipping_fee").value(30000))
+                .andExpect(jsonPath("$.estimated_delivery_date").isNumber())
+                .andExpect(jsonPath("$.buyer_username").value("lan.nguyen"));
+        mvc.perform(get("/api/simulator/shopee/orders/NOPE")).andExpect(status().isNotFound());
+    }
+
     /** T-53.3: huỷ đơn có lý do; OUT_OF_STOCK cần item_list đúng sản phẩm của đơn; huỷ rồi thì không huỷ lại. */
     @Test
     void multiLineOrderKeepsEveryLineAndTotal() throws Exception {

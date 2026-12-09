@@ -15,7 +15,14 @@
     'Gửi link web của shop cho mình với',
     'Còn hàng không shop, ship mấy ngày?',
     'Bên TikTok bán rẻ hơn đó shop',
+    'Tạo đơn mua cho tôi',
   ];
+  // Người mua cố định (T-59.1): cùng 1 người ở web, Shopee sim, TikTok sim để demo liên kết danh tính.
+  const PERSONAS = [
+    { id: 880001001, name: 'lan.nguyen', label: 'Lan Nguyễn' },
+    { id: 880001002, name: 'minh.tran', label: 'Minh Trần' },
+  ];
+  const PERSONA_KEY = 'shopee-sim-persona';
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -211,6 +218,7 @@
     if (c) {
       $('#buyerId').value = c.buyer_id;
       $('#buyerName').value = c.buyer_name || '';
+      syncPersonaSelect();
     }
     renderConversations();
     renderThread();
@@ -277,9 +285,11 @@
       return `<span class="ref-card"><span class="tag">item</span><strong>${esc(name || '(item chưa có trên simulator)')}</strong><span class="mono">item_id ${esc(m.content?.item_id)}</span></span>`;
     }
     if (m.message_type === 'order') {
-      const o = state.orders.find(x => x.order_sn === m.content?.order_sn);
-      return `<span class="ref-card"><span class="tag">order</span><strong class="mono">${esc(m.content?.order_sn)}</strong>`
-        + (o ? `<span>${esc(o.order_status)} · ${esc(fmtVnd(o.total_amount))}</span>` : '') + '</span>';
+      const sn = m.content?.order_sn;
+      const o = state.orders.find(x => x.order_sn === sn);
+      return `<a class="ref-card order-link" href="#order=${encodeURIComponent(sn ?? '')}"><span class="tag">order</span><strong class="mono">${esc(sn)}</strong>`
+        + (o ? `<span>${esc(o.order_status)} · ${esc(fmtVnd(o.total_amount))}</span>` : '')
+        + '<span class="small">Xem chi tiết đơn →</span></a>';
     }
     return `<span class="tag">${esc(m.message_type)}</span>\n<code>${esc(JSON.stringify(m.content, null, 2))}</code>`;
   }
@@ -409,9 +419,70 @@
     const id = 100000000 + Math.floor(Math.random() * 900000000);
     $('#buyerId').value = id;
     $('#buyerName').value = 'buyer.' + id.toString(36).slice(-4);
+    syncPersonaSelect();
     renderConversations();
     renderThread();
     $('#buyerText').focus();
+  }
+
+  // ---------- người mua cố định (T-59.1) ----------
+
+  function syncPersonaSelect() {
+    const id = Number($('#buyerId').value);
+    const p = PERSONAS.find(x => x.id === id);
+    $('#buyerPersona').value = p ? String(p.id) : '';
+    $('.buyer-fields').classList.toggle('custom', !p);
+  }
+
+  function choosePersona(value) {
+    const p = PERSONAS.find(x => String(x.id) === value);
+    if (!p) { newBuyer(); return; }
+    $('#buyerId').value = p.id;
+    $('#buyerName').value = p.name;
+    try { localStorage.setItem(PERSONA_KEY, String(p.id)); } catch { /* bỏ qua */ }
+    const c = state.conversations.find(x => Number(x.buyer_id) === p.id);
+    state.selectedConv = c ? c.conversation_id : null;
+    state.convSignature = '';
+    const f = $('#orderForm');
+    if (f && f.buyer_user_id) f.buyer_user_id.value = p.id;
+    syncPersonaSelect();
+    renderConversations();
+    renderThread();
+  }
+
+  // ---------- trang đơn của buyer (T-59.4) ----------
+
+  async function showOrder(orderSn) {
+    let o;
+    try {
+      o = await api('/api/simulator/shopee/orders/' + encodeURIComponent(orderSn));
+    } catch (e) {
+      toast('Không mở được đơn ' + orderSn + ': ' + e.message, true);
+      return;
+    }
+    const due = o.estimated_delivery_date ? fmtSecFull(o.estimated_delivery_date) : '(chưa có)';
+    showDetail('Đơn hàng ' + o.order_sn, `
+      <table class="table"><thead><tr><th>Sản phẩm</th><th>SKU</th><th>Đơn giá</th><th>SL</th></tr></thead><tbody>
+        ${(o.item_list || []).map(i => `<tr><td>${esc(i.item_name)}</td><td class="mono">${esc(i.item_sku)}</td>
+          <td class="num">${esc(fmtVnd(i.model_original_price))}</td><td class="num">${esc(i.model_quantity_purchased)}</td></tr>`).join('')}
+      </tbody></table>
+      <dl class="kv">
+        <dt>Trạng thái</dt><dd><span class="tag">${esc(o.order_status)}</span></dd>
+        <dt>Tiền hàng</dt><dd>${esc(fmtVnd(o.items_amount))}</dd>
+        <dt>Voucher của shop</dt><dd>${o.voucher_from_seller > 0 ? '−' + esc(fmtVnd(o.voucher_from_seller)) : '0 ₫'}${o.voucher_code ? ` <span class="tag ok">${esc(o.voucher_code)}</span>` : ''}</dd>
+        <dt>Phí vận chuyển</dt><dd>${o.estimated_shipping_fee > 0 ? esc(fmtVnd(o.estimated_shipping_fee)) : 'Miễn phí'}</dd>
+        <dt>Tổng thanh toán</dt><dd><strong>${esc(fmtVnd(o.total_amount))}</strong></dd>
+        <dt>Dự kiến giao</dt><dd>${esc(due)}</dd>
+        <dt>Người mua</dt><dd class="mono">${esc(o.buyer_username || o.buyer_user_id || '')}</dd>
+        <dt>Đặt lúc</dt><dd>${esc(fmtSecFull(o.create_time))}</dd>
+        ${o.message_to_seller ? `<dt>Lời nhắn</dt><dd>${esc(o.message_to_seller)}</dd>` : ''}
+        <dt>Link trang đơn</dt><dd class="mono small">${esc(o.order_url)}</dd>
+      </dl>`);
+  }
+
+  function openOrderFromHash() {
+    const m = /^#order=(.+)$/.exec(location.hash);
+    if (m) showOrder(decodeURIComponent(m[1]));
   }
 
   // ---------- sản phẩm ----------
@@ -463,7 +534,7 @@
       const push = !p ? '<span class="muted small">chưa gửi</span>'
         : p.delivered ? '<span class="tag ok">hub nhận</span>' : '<span class="tag err">thất bại</span>';
       return `<tr>
-        <td class="mono">${esc(o.order_sn)}</td>
+        <td class="mono"><a href="#order=${encodeURIComponent(o.order_sn)}">${esc(o.order_sn)}</a></td>
         <td><span class="tag">${esc(o.order_status)}</span></td>
         <td>${esc(o.line ? `${o.line.item_name} (${o.line.item_sku})` : '—')}</td>
         <td class="num">${esc(o.line ? o.line.quantity : '')}</td>
@@ -692,6 +763,14 @@
       if (li) selectConversation(li.dataset.id);
     });
     $('#newBuyerBtn').addEventListener('click', newBuyer);
+    $('#buyerPersona').innerHTML = PERSONAS.map(p => `<option value="${p.id}">${esc(p.label)} (${esc(p.name)})</option>`).join('')
+      + '<option value="">Khác… (nhập tay)</option>';
+    $('#buyerPersona').addEventListener('change', e => choosePersona(e.target.value));
+    $('#buyerId').addEventListener('input', syncPersonaSelect);
+    window.addEventListener('hashchange', openOrderFromHash);
+    $('#detail').addEventListener('close', () => {
+      if (location.hash.startsWith('#order=')) history.replaceState(null, '', location.pathname + location.search);
+    });
     $('#composer').addEventListener('submit', sendBuyerMessage);
     $('#msgType').addEventListener('change', syncComposer);
     $('#buyerText').addEventListener('keydown', e => {
@@ -741,8 +820,15 @@
   let initial = 'chat';
   try { initial = localStorage.getItem('shopee-sim-tab') || 'chat'; } catch { /* bỏ qua */ }
   if (!$('#tab-' + initial)) initial = 'chat';
-  newBuyer();
+  let persona = String(PERSONAS[0].id);
+  try { persona = localStorage.getItem(PERSONA_KEY) || persona; } catch { /* bỏ qua */ }
+  const p0 = PERSONAS.find(x => String(x.id) === persona) || PERSONAS[0];
+  $('#buyerId').value = p0.id;
+  $('#buyerName').value = p0.name;
+  if ($('#orderForm').buyer_user_id && !$('#orderForm').buyer_user_id.value) $('#orderForm').buyer_user_id.value = p0.id;
+  syncPersonaSelect();
   syncComposer();
   showTab(initial);
+  openOrderFromHash();
   schedule();
 })();

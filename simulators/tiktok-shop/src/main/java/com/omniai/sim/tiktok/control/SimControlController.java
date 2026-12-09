@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.time.Duration;
 import java.util.List;
@@ -124,12 +125,31 @@ public class SimControlController {
 
     /** Buyer đặt đơn (T-51.2): sàn giữ hàng, lưu đơn, bắn ORDER_STATUS_CHANGE. status: UNPAID hoặc AWAITING_SHIPMENT. */
     public record PlaceOrderRequest(@NotBlank String buyerUserId, List<OrderBook.Item> items, String buyerMessage,
-                                    String status) {
+                                    String status, @Min(0) Long shippingFee, @Min(0) Long sellerDiscount,
+                                    @Size(max = 64) String voucherCode, Long deliveryDueTime) {
     }
 
+    /**
+     * T-59.4: nhận thêm phí ship, giảm giá của shop (flash sale + voucher), mã voucher và hạn giao (Unix giây), để hub
+     * đặt đơn thay khách khi khách nhắn "tạo đơn" trong chat. Không truyền thì như cũ (bằng 0).
+     */
     @PostMapping("/orders")
     public OrderModels.Order placeOrder(@Valid @RequestBody PlaceOrderRequest body) {
-        return orders.place(body.buyerUserId(), body.items(), body.buyerMessage(), body.status());
+        OrderModels.Pricing pricing = new OrderModels.Pricing(
+                body.shippingFee() == null ? 0 : body.shippingFee(),
+                body.sellerDiscount() == null ? 0 : body.sellerDiscount(),
+                body.voucherCode(), body.deliveryDueTime());
+        return orders.place(body.buyerUserId(), body.items(), body.buyerMessage(), body.status(), pricing);
+    }
+
+    /** Trang đơn cho buyer (T-59.4): đơn + mã voucher + link mở thẳng dialog đơn trên /ui. */
+    @GetMapping("/orders/{orderId}")
+    public ResponseEntity<OrderModels.SimOrderView> order(@PathVariable String orderId) {
+        return orders.get(orderId)
+                .map(o -> ResponseEntity.ok(new OrderModels.SimOrderView(o, orders.voucherCode(o.id()).orElse(null),
+                        ServletUriComponentsBuilder.fromCurrentContextPath().path("/ui/index.html")
+                                .fragment("order=" + o.id()).toUriString())))
+                .orElse(ResponseEntity.notFound().build());
     }
 
     public record StatusRequest(@NotBlank String status) {

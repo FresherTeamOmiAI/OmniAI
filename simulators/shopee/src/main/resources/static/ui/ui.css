@@ -286,6 +286,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
   border-radius: 8px; background: var(--surface); white-space: normal;
 }
 .ref-card strong { font-size: 13px; }
+/* T-59: thẻ đơn bấm được, mở trang đơn; ô id/tên chỉ hiện khi chọn "Khác…". */
+a.order-link { color: inherit; text-decoration: none; }
+a.order-link:hover { border-color: #ee4d2d; }
+a.order-link .small { color: #ee4d2d; }
+.buyer-fields:not(.custom) .persona-custom { display: none; }
 .form-grid.four { grid-template-columns: repeat(4, 1fr); }
 .form-grid .span4 { grid-column: 1 / -1; }
 #tab-orders .card { margin-bottom: 14px; }

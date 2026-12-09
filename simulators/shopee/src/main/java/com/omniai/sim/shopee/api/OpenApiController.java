@@ -6,6 +6,8 @@ import com.omniai.sim.shopee.push.PushDispatcher;
 import com.omniai.sim.shopee.review.ItemReviewer;
 import com.omniai.sim.shopee.store.ShopeeStore;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -239,9 +241,23 @@ public class OpenApiController {
         ShopeeStore.Buyer buyer = new ShopeeStore.Buyer(body.path("buyer_user_id").asLong(0),
                 body.path("buyer_username").asString(""), body.path("recipient_name").asString(""),
                 body.path("recipient_phone").asString("").replaceAll("[^0-9+]", ""));
+        // T-59.4: phí ship, voucher của shop, số ngày giao (hub đặt đơn thay khách khi khách nhắn "tạo đơn").
+        long shippingFee = body.path("estimated_shipping_fee").asLong(0);
+        long voucherFromSeller = body.path("voucher_from_seller").asLong(0);
+        long deliveryDays = body.path("delivery_days").asLong(0);
+        if (shippingFee < 0 || voucherFromSeller < 0 || deliveryDays < 0 || deliveryDays > 60) {
+            throw new IllegalArgumentException(
+                    "Wrong parameters, detail: estimated_shipping_fee, voucher_from_seller >= 0, delivery_days 0..60.");
+        }
+        String voucherCode = body.path("voucher_code").asString("");
+        if (voucherCode.length() > 64) {
+            throw new IllegalArgumentException("Wrong parameters, detail: voucher_code at most 64 characters.");
+        }
+        ShopeeStore.Fees fees = new ShopeeStore.Fees(shippingFee, voucherCode, voucherFromSeller,
+                deliveryDays > 0 ? now + deliveryDays * 86400L : 0);
         ShopeeStore.Order order = new ShopeeStore.Order(
                 orderSn, status, now, body.path("cod").asBoolean(false), body.path("message_to_seller").asString(""),
-                daysToShip, now + daysToShip * 86400L, lines, buyer);
+                daysToShip, now + daysToShip * 86400L, lines, buyer, fees);
 
         ShopeeStore.Push push = orderStatusPush(orderSn, status, now);
         String raw = push.rawBody();
@@ -250,6 +266,8 @@ public class OpenApiController {
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("order_sn", orderSn);
+        response.put("total_amount", order.totalAmount());
+        response.put("order_url", orderUrl(orderSn));
         response.put("callback_url", properties.pushCallbackUrl());
         response.put("authorization", authorization);
         response.put("raw_body", raw);
@@ -1403,6 +1421,30 @@ public class OpenApiController {
         return error(error.code, error.getMessage());
     }
 
+    /**
+     * Trang đơn cho buyer (T-59.4, không có trên sàn thật): dòng hàng, tiền hàng, voucher, phí ship, tổng, ngày giao,
+     * kèm link mở thẳng dialog đơn trên /ui.
+     */
+    @GetMapping("/api/simulator/shopee/orders/{orderSn}")
+    public ResponseEntity<Map<String, Object>> orderPage(@PathVariable String orderSn) {
+        return store.order(orderSn).map(order -> {
+            Map<String, Object> page = orderBody(order, Set.of("item_list", "total_amount", "buyer_user_id",
+                    "buyer_username", "recipient_address", "estimated_shipping_fee"));
+            ShopeeStore.Fees fees = order.fees() == null ? ShopeeStore.Fees.NONE : order.fees();
+            page.put("items_amount", order.itemsAmount());
+            page.put("voucher_code", fees.voucherCode());
+            page.put("voucher_from_seller", fees.voucherFromSeller());
+            page.put("estimated_delivery_date", fees.estimatedDeliveryDate());
+            page.put("order_url", orderUrl(order.orderSn()));
+            return ResponseEntity.ok(page);
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+    private static String orderUrl(String orderSn) {
+        return ServletUriComponentsBuilder.fromCurrentContextPath().path("/ui/index.html")
+                .fragment("order=" + orderSn).toUriString();
+    }
+
     @GetMapping("/api/simulator/shopee/items/{itemId}")
     public ShopeeStore.Item item(@PathVariable long itemId) {
         return store.item(itemId).orElseThrow(() -> new IllegalArgumentException("Shopee chưa nhận item " + itemId));
@@ -1430,6 +1472,9 @@ public class OpenApiController {
         detail.put("ship_by_date", order.shipByDate());
         if (optional.contains("total_amount")) {
             detail.put("total_amount", order.totalAmount());
+        }
+        if (optional.contains("estimated_shipping_fee")) {
+            detail.put("estimated_shipping_fee", order.fees() == null ? 0 : order.fees().estimatedShippingFee());
         }
         ShopeeStore.Buyer buyer = order.buyer();
         if (optional.contains("buyer_user_id")) {

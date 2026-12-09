@@ -56,9 +56,11 @@
         <div class="messages" id="messages"></div>
         <form class="composer" id="composer" autocomplete="off">
           <div class="composer-row buyer-fields">
-            <label>buyer_user_id <input id="buyerId" required maxlength="64"></label>
-            <label>Tên hiển thị <input id="buyerNick" maxlength="64" placeholder="(tùy chọn)"></label>
+            <label>Người mua <select id="buyerPersona"></select></label>
+            <label class="persona-custom">buyer_user_id <input id="buyerId" required maxlength="64"></label>
+            <label class="persona-custom">Tên hiển thị <input id="buyerNick" maxlength="64" placeholder="(tùy chọn)"></label>
           </div>
+          <div class="muted small" id="personaHint"></div>
           <div class="samples" id="samples"></div>
           <div class="composer-row">
             <textarea id="buyerText" rows="2" maxlength="2000" placeholder="Nhập tin của buyer… (Enter để gửi, Shift+Enter xuống dòng)" required></textarea>

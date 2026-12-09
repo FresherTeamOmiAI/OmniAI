@@ -36,7 +36,20 @@ public final class OrderModels {
     public record Order(String id, String status, String userId, String buyerMessage, String buyerEmail,
                         long createTime, Long paidTime, long updateTime, Payment payment,
                         RecipientAddress recipientAddress, List<LineItem> lineItems, List<OrderPackage> packages,
-                        Long rtsTime, String cancellationInitiator, String cancelReason) {
+                        Long rtsTime, String cancellationInitiator, String cancelReason, Long deliveryDueTime) {
+    }
+
+    /**
+     * Phí và giảm giá khi đặt đơn qua {@code POST /sim/orders} (T-59.4). Sàn thật tự tính; simulator nhận từ bên gọi
+     * (trang /ui, hoặc hub khi bot tạo đơn thay khách). {@code sellerDiscount} là tổng giảm của shop cho cả đơn
+     * (flash sale + voucher). {@code voucherCode} chỉ simulator giữ, để trang đơn hiện tên voucher.
+     */
+    public record Pricing(long shippingFee, long sellerDiscount, String voucherCode, Long deliveryDueTime) {
+        public static final Pricing NONE = new Pricing(0, 0, null, null);
+    }
+
+    /** {@code GET /sim/orders/{id}}: đơn + phần chỉ simulator có (mã voucher, link trang đơn trên /ui). */
+    public record SimOrderView(Order order, String voucherCode, String orderUrl) {
     }
 
     /** Body của Ship Package (docv2 Fulfillment 202309), các trường simulator nhận. */

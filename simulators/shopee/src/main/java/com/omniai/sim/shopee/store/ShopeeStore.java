@@ -76,11 +76,30 @@ public class ShopeeStore {
         public static final Buyer NONE = new Buyer(0, "", "", "");
     }
 
+    /**
+     * Phí ship, voucher của shop, ngày giao dự kiến (V10, T-59.4). {@code estimatedDeliveryDate} = 0 khi không có.
+     */
+    public record Fees(long estimatedShippingFee, String voucherCode, long voucherFromSeller, long estimatedDeliveryDate) {
+        public static final Fees NONE = new Fees(0, "", 0, 0);
+    }
+
     /** Đơn có 1..n dòng hàng (T-51.1), thứ tự như lúc phát đơn. */
     public record Order(String orderSn, String status, long updateTime, boolean cod, String messageToSeller,
-                        int daysToShip, long shipByDate, List<OrderLine> lines, Buyer buyer) {
-        public long totalAmount() {
+                        int daysToShip, long shipByDate, List<OrderLine> lines, Buyer buyer, Fees fees) {
+        public Order(String orderSn, String status, long updateTime, boolean cod, String messageToSeller,
+                     int daysToShip, long shipByDate, List<OrderLine> lines, Buyer buyer) {
+            this(orderSn, status, updateTime, cod, messageToSeller, daysToShip, shipByDate, lines, buyer, Fees.NONE);
+        }
+
+        public long itemsAmount() {
             return lines.stream().mapToLong(l -> l.price() * l.quantity()).sum();
+        }
+
+        /** Tiền hàng - voucher (không quá tiền hàng) + phí ship. */
+        public long totalAmount() {
+            long items = itemsAmount();
+            Fees f = fees == null ? Fees.NONE : fees;
+            return items - Math.min(f.voucherFromSeller(), items) + f.estimatedShippingFee();
         }
 
         public boolean hasItem(long itemId) {
@@ -182,13 +201,16 @@ public class ShopeeStore {
                     INSERT INTO tbl_shopee_order
                         (order_sn, shop_id, order_status, region, currency, total_amount, create_time, update_time,
                          cod, message_to_seller, days_to_ship, ship_by_date,
-                         buyer_user_id, buyer_username, recipient_name, recipient_phone)
-                    VALUES (?, ?, ?, 'VN', 'VND', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         buyer_user_id, buyer_username, recipient_name, recipient_phone,
+                         estimated_shipping_fee, voucher_code, voucher_from_seller, estimated_delivery_date)
+                    VALUES (?, ?, ?, 'VN', 'VND', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, order.orderSn(), shopId, order.status(), order.totalAmount(),
                     order.updateTime(), order.updateTime(), order.cod(), order.messageToSeller(),
                     order.daysToShip(), order.shipByDate(),
                     order.buyer().buyerUserId() > 0 ? order.buyer().buyerUserId() : null, order.buyer().buyerUsername(),
-                    order.buyer().recipientName(), order.buyer().recipientPhone());
+                    order.buyer().recipientName(), order.buyer().recipientPhone(),
+                    fees(order).estimatedShippingFee(), nz(fees(order).voucherCode()),
+                    fees(order).voucherFromSeller(), fees(order).estimatedDeliveryDate());
             for (OrderLine line : order.lines()) {
                 jdbc.update("""
                         INSERT INTO tbl_shopee_order_item
@@ -212,13 +234,16 @@ public class ShopeeStore {
     public Optional<Order> order(String orderSn) {
         List<Order> orders = jdbc.query("""
                 SELECT order_sn, order_status, update_time, cod, message_to_seller, days_to_ship, ship_by_date,
-                       buyer_user_id, buyer_username, recipient_name, recipient_phone
+                       buyer_user_id, buyer_username, recipient_name, recipient_phone,
+                       estimated_shipping_fee, voucher_code, voucher_from_seller, estimated_delivery_date
                 FROM tbl_shopee_order WHERE order_sn = ?
                 """, (rs, row) -> new Order(rs.getString("order_sn"), rs.getString("order_status"),
                 rs.getLong("update_time"), rs.getBoolean("cod"), rs.getString("message_to_seller"),
                 rs.getInt("days_to_ship"), rs.getLong("ship_by_date"), null,
                 new Buyer(rs.getLong("buyer_user_id"), nz(rs.getString("buyer_username")),
-                        nz(rs.getString("recipient_name")), nz(rs.getString("recipient_phone")))), orderSn);
+                        nz(rs.getString("recipient_name")), nz(rs.getString("recipient_phone"))),
+                new Fees(rs.getLong("estimated_shipping_fee"), nz(rs.getString("voucher_code")),
+                        rs.getLong("voucher_from_seller"), rs.getLong("estimated_delivery_date"))), orderSn);
         if (orders.isEmpty()) {
             return Optional.empty();
         }
@@ -230,7 +255,12 @@ public class ShopeeStore {
                 rs.getLong("model_original_price"), rs.getString("model_name"), rs.getString("model_sku")), orderSn);
         Order stored = orders.getFirst();
         return Optional.of(new Order(stored.orderSn(), stored.status(), stored.updateTime(), stored.cod(),
-                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), lines, stored.buyer()));
+                stored.messageToSeller(), stored.daysToShip(), stored.shipByDate(), lines, stored.buyer(),
+                stored.fees()));
+    }
+
+    private static Fees fees(Order order) {
+        return order.fees() == null ? Fees.NONE : order.fees();
     }
 
     /** Huỷ đơn: người huỷ ({@code seller}/{@code buyer}/{@code system}) và mã lý do. Chưa huỷ thì rỗng. */

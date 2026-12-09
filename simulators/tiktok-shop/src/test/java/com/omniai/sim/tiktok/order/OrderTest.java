@@ -74,6 +74,30 @@ class OrderTest extends SimTestSupport {
     }
 
     @Test
+    void placeOrderWithShippingVoucherAndDueTimeShowsOnOrderPage() throws Exception {
+        long due = 1_800_000_000L;
+        JsonNode order = post("/sim/orders", json.writeValueAsString(Map.of("buyer_user_id", "lan.nguyen",
+                "items", List.of(Map.of("seller_sku", "CERA-SER-01", "quantity", 2)),
+                "shipping_fee", 30000, "seller_discount", 50000, "voucher_code", "TTS50K",
+                "delivery_due_time", due)));
+
+        assertThat(order.at("/payment/sub_total").asString()).isEqualTo("578000");
+        assertThat(order.at("/payment/shipping_fee").asString()).isEqualTo("30000");
+        assertThat(order.at("/payment/seller_discount").asString()).isEqualTo("50000");
+        assertThat(order.at("/payment/total_amount").asString()).isEqualTo("558000");
+        assertThat(order.get("delivery_due_time").asLong()).isEqualTo(due);
+
+        String id = order.get("id").asString();
+        JsonNode page = getJson("/sim/orders/" + id);
+        assertThat(page.at("/order/id").asString()).isEqualTo(id);
+        assertThat(page.get("voucher_code").asString()).isEqualTo("TTS50K");
+        assertThat(page.get("order_url").asString()).endsWith("/ui/index.html#order=" + id);
+        JsonNode detail = get("/order/202507/orders", Map.of("ids", id), token);
+        assertThat(detail.at("/data/orders/0/payment/shipping_fee").asString()).isEqualTo("30000");
+        assertThat(detail.at("/data/orders/0/delivery_due_time").asLong()).isEqualTo(due);
+    }
+
+    @Test
     void getOrderDetailAndListThroughGateway() throws Exception {
         String a = place("buyer-1", 1).get("id").asString();
         String b = place("buyer-2", 1).get("id").asString();

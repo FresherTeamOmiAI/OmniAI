@@ -57,8 +57,9 @@
         <div class="messages" id="messages"></div>
         <form class="composer" id="composer" autocomplete="off">
           <div class="composer-row buyer-fields">
-            <label>from_id (buyer) <input id="buyerId" type="number" min="1" step="1" required></label>
-            <label>from_user_name <input id="buyerName" maxlength="64" required></label>
+            <label>Người mua <select id="buyerPersona"></select></label>
+            <label class="persona-custom">from_id (buyer) <input id="buyerId" type="number" min="1" step="1" required></label>
+            <label class="persona-custom">from_user_name <input id="buyerName" maxlength="64" required></label>
             <label>message_type
               <select id="msgType">
                 <option value="text">text</option>
