@@ -25,6 +25,12 @@ def _policy(channel: str) -> dict | None:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+def max_length(channel: str) -> int:
+    """Độ dài tối đa (ký tự) hub cắt câu trả lời của kênh, cùng `max_length` trong YAML hub dùng."""
+    doc = _policy(channel) or {}
+    return int(doc.get("max_length") or DEFAULT_MAX_LENGTH)
+
+
 def forbidden_words(channel: str) -> list[str]:
     """Các từ luật no-other-channel của kênh chặn, giữ thứ tự trong YAML."""
     doc = _policy(channel) or {}

@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Kênh chat trên website demo qua WebSocket /ws/chat. Owner: TuTM.
@@ -65,6 +66,12 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     private final JsonMapper jsonMapper;
     /** Hội thoại → các session đang mở (1 khách có thể mở nhiều tab). */
     private final Map<String, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
+    /**
+     * Khoá gửi theo session: WebSocketSession không cho 2 luồng gửi cùng lúc (câu bot và câu nhân viên có thể trùng
+     * lúc). Dùng ReentrantLock thay {@code synchronized} vì chạy trên virtual thread (T-57.4): Java 21 ghim virtual
+     * thread vào carrier khi chờ I/O trong khối synchronized.
+     */
+    private final Map<String, ReentrantLock> sendLocks = new ConcurrentHashMap<>();
 
     public WebChatAdapter(MessageRouter router, JsonMapper jsonMapper) {
         this.router = router;
@@ -113,11 +120,8 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
         int sent = 0;
         for (WebSocketSession session : open) {
             try {
-                synchronized (session) {
-                    if (session.isOpen()) {
-                        session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(frame)));
-                        sent++;
-                    }
+                if (sendIfOpen(session, frame)) {
+                    sent++;
                 }
             } catch (Exception e) {
                 log.warn("Không gửi được tin nhân viên tới session {}: {}", session.getId(), e.toString());
@@ -166,11 +170,28 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
     }
 
     private void send(WebSocketSession session, Object payload) throws Exception {
-        synchronized (session) {
-            if (session.isOpen()) {
-                session.sendMessage(new TextMessage(jsonMapper.writeValueAsString(payload)));
+        sendIfOpen(session, payload);
+    }
+
+    /** Gửi 1 frame dưới khoá của session; false nếu session đã đóng. */
+    private boolean sendIfOpen(WebSocketSession session, Object payload) throws Exception {
+        TextMessage message = new TextMessage(jsonMapper.writeValueAsString(payload));
+        ReentrantLock lock = sendLocks.computeIfAbsent(session.getId(), id -> new ReentrantLock());
+        lock.lock();
+        try {
+            if (!session.isOpen()) {
+                return false;
             }
+            session.sendMessage(message);
+            return true;
+        } finally {
+            lock.unlock();
         }
+    }
+
+    /** Số khoá gửi đang giữ, để test kiểm khoá được dọn khi đóng kết nối. */
+    int sendLockCount() {
+        return sendLocks.size();
     }
 
     @Override
@@ -179,6 +200,7 @@ public class WebChatAdapter extends TextWebSocketHandler implements ChannelAdapt
             set.remove(session);
             return set.isEmpty() ? null : set;
         });
+        sendLocks.remove(session.getId());
         log.info("WebSocket chat đóng kết nối: session={}, status={}", session.getId(), status);
     }
 

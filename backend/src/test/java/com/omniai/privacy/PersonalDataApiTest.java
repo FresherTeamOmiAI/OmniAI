@@ -134,6 +134,16 @@ class PersonalDataApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"confirmEmail\":\"" + email + "\"}"));
     }
 
+    @Test
+    void malformedEraseBodyKeepsPrivacyMessageBeforeGlobalHandler() throws Exception {
+        // T-57.1: PrivacyExceptionHandler có @Order cao hơn ApiExceptionHandler nên vẫn trả câu riêng của API này.
+        mvc.perform(post("/api/me/data/erase").header("Authorization", lanBearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{khong phai json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Yêu cầu không hợp lệ"))
+                .andExpect(jsonPath("$.detail").value("Cần gõ lại email tài khoản để xác nhận"));
+    }
+
     // ---------- xem, tải về ----------
 
     @Test
@@ -168,7 +178,8 @@ class PersonalDataApiTest {
                 .andExpect(jsonPath("$.orders[1].recipient.phone").value("*******456"))
                 .andExpect(jsonPath("$.orders[1].recipient.district").value("Quận 1"))
                 .andExpect(jsonPath("$.orders[0].recipient").doesNotExist())
-                .andExpect(jsonPath("$.orders[0].items[0].quantity").value(2));
+                .andExpect(jsonPath("$.orders[0].items[0].quantity").value(2))
+                .andExpect(jsonPath("$.reminders").isArray());
     }
 
     @Test
@@ -215,6 +226,10 @@ class PersonalDataApiTest {
     @Test
     void eraseDeletesPersonalDataAnonymizesOrdersAndKeepsOnlyAnonymousConsentLog() throws Exception {
         UUID ref = jdbc.queryForObject("SELECT privacy_ref FROM customer WHERE id = ?", UUID.class, lan.getId());
+        // US-39: khách đã bật nhắc mua lại thì xoá tài khoản cũng ghi rút đồng ý REMINDER
+        mvc.perform(put("/api/me/reminders/consent").header("Authorization", lanBearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
 
         erase("  PRIVACY-LAN@example.com ")
                 .andExpect(status().isOk())
@@ -239,7 +254,8 @@ class PersonalDataApiTest {
         List<String> log = jdbc.queryForList("SELECT consent_type || ':' || action FROM consent_log WHERE subject_ref = ? "
                 + "ORDER BY occurred_at, id", String.class, ref);
         assertThat(log).contains("HEALTH_DATA:GRANTED", "PERSONAL_DATA:WITHDRAWN", "CHANNEL_LINK:WITHDRAWN",
-                "HEALTH_DATA:WITHDRAWN");
+                "HEALTH_DATA:WITHDRAWN", "REMINDER:GRANTED", "REMINDER:WITHDRAWN");
+        assertThat(count("SELECT count(*) FROM purchase_reminder WHERE customer_id = ?", id)).isZero();
         assertThat(count("SELECT count(*) FROM customer WHERE privacy_ref = ?", ref)).isZero();
         // Dữ liệu của Mai còn nguyên
         assertThat(count("SELECT count(*) FROM conversation WHERE customer_id = ?", mai.getId())).isEqualTo(1);

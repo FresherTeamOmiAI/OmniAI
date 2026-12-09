@@ -1,6 +1,6 @@
 # Luồng dữ liệu hub ↔ sàn: loại dữ liệu × sàn × endpoint / webhook
 
-> Cập nhật: 2026-12-05 · T-48.3 (US-48) · Owner: HungDQ · tổng hợp từ code `dev` 5da9fe2
+> Cập nhật: 2026-12-07 · T-29.4 tin chat chiều về qua inbox bền `inbound_event`; 2026-12-05 · T-48.3 (US-48) · Owner: HungDQ · tổng hợp từ code `dev` 5da9fe2
 > Nguồn: `backend/src/main/java/com/omniai/channel/shopee/*`, `channel/tiktok/*`, `sync/*`, `order/*`, `rating/*`, `docs/channel-api/shopee.md`, `docs/channel-api/tiktok.md`
 
 ## Trách nhiệm
@@ -22,7 +22,7 @@ Hub (backend) là nguồn dữ liệu gốc (decisions #23). Bảng dưới cho 
 
 | Dữ liệu | Shopee | TikTok Shop | Lớp ở hub | US · quyết định |
 |---|---|---|---|---|
-| Tin chat của khách | push **code 10** → `POST /api/channels/shopee/push` (kiểm HMAC, trả 200 ngay, `ShopeePushQueue`) | webhook **type 14** `NEW_MESSAGE` (13 `NEW_CONVERSATION`) → `POST /api/channels/tiktok/webhook` (kiểm chữ ký, 200 ngay, `TiktokWebhookQueue`) | `ShopeeChatAdapter`, `TiktokChatAdapter` → `MessageRouter` | US-21, US-25 · #76 |
+| Tin chat của khách | push **code 10** → `POST /api/channels/shopee/push` (kiểm HMAC, ghi inbox `inbound_event`, trả 200 ngay, T-29.4) | webhook **type 14** `NEW_MESSAGE` (13 `NEW_CONVERSATION`) → `POST /api/channels/tiktok/webhook` (kiểm chữ ký, ghi inbox `inbound_event`, 200 ngay, T-29.4) | `ShopeeChatAdapter`, `TiktokChatAdapter` → `MessageRouter` | US-21, US-25 · #76 |
 | Đơn hàng (kéo theo trừ tồn) | push **code 3** → `order/get_order_detail` | webhook **type 1** `ORDER_STATUS_CHANGE` → Get Order Detail `order/202507/orders` | `order.MarketplaceOrderService` (V25) → `MarketplaceStockListener` → `catalog.StockService` (V26) | US-51 · #55, #63 |
 | Trạng thái duyệt / vi phạm sản phẩm | push **code 16** (`item_status`, `item_status_details[]`; thiếu thì `product/get_item_base_info`) **chưa đối chiếu** | webhook **type 35** `PRODUCT_AUDIT_STATUS_CHANGE` → Get Product `product/202309/products/{id}` (bản mới `202509`) | `sync.ProductReviewService` + `ShopeeReviewConnector`, `TiktokReviewConnector` (V29) | US-54 · #59, #67, #74 |
 | Đánh giá sản phẩm | đọc chủ động 5 phút: `product/get_comment` (`cursor`, `more`) **chưa đối chiếu** | đọc chủ động 5 phút: `product/202309/reviews` (**API riêng của simulator**: TikTok không cho seller đọc đánh giá) | `rating.ProductRatingJob` + `ShopeeRatingSource`, `TiktokRatingSource` (V30) | US-55 · #61, #69 |
@@ -34,4 +34,5 @@ Hub (backend) là nguồn dữ liệu gốc (decisions #23). Bảng dưới cho 
 - Chiều đi luôn qua hàng đợi `product_channel_sync` / `promotion_channel_sync` (outbox): ghi cùng transaction với thay đổi trên hub, worker lấy bằng `FOR UPDATE SKIP LOCKED` + lease, thử lại có backoff, chống gửi trùng bằng hash nội dung (#42).
 - Giá theo kênh chỉ gửi sang đúng kênh đó; kênh sở hữu (WEB) không có connector (UC-26).
 - Nội dung đẩy ra sàn phải qua luật của kênh (UC-26, US-54): `sync.ContentPolicyCheck` (T-54.4, decisions #89), vi phạm thì không gửi, FAILED kèm lý do.
-- Rủi ro đã biết: hàng đợi nhận push/webhook nằm trong bộ nhớ nên app tắt sau khi đã trả 200 thì mất việc (T-29.4 làm bảng inbox bền); Shopee `add_item` không có idempotency key; cache `uri` ảnh TikTok / `image_id` Shopee chỉ trong bộ nhớ; danh mục, kho, kênh vận chuyển là giá trị giả định trong cấu hình.
+- Chiều về (tin chat): push / webhook ghi bảng `inbound_event` trước khi trả 200 (T-29.4, decisions #94), worker xử lý bằng SKIP LOCKED + lease, lỗi thì thử lại, hết lượt DEAD, nên app tắt giữa chừng không mất tin. Push đơn Shopee (code 3) và vi phạm (code 16) vẫn xử lý trong request (lỗi 500 để sàn gửi lại).
+- Rủi ro đã biết: Shopee `add_item` không có idempotency key; cache `uri` ảnh TikTok / `image_id` Shopee chỉ trong bộ nhớ; danh mục, kho, kênh vận chuyển là giá trị giả định trong cấu hình.

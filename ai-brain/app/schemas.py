@@ -67,3 +67,5 @@ class RewriteRequest(BaseModel):
 
 class RewriteResponse(BaseModel):
     reply: str = ""
+    # Token của lượt viết lại (T-42.1 bổ sung), có cả khi câu bị bỏ vì bịa số; hub cộng vào chi phí của câu trả lời.
+    usage: Usage | None = None

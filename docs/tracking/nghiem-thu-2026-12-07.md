@@ -28,9 +28,12 @@
 ## B. Chưa nghiệm thu (để mở)
 | US | Thiếu gì | Kế hoạch |
 |---|---|---|
-| US-19 Bộ nhớ hồ sơ da | Phần hồ sơ đã chạy: E2E bước 2–3, hồ sơ khai trên web được dùng trên Shopee và TikTok. Còn thiếu **10 ca bench memory recall ≥ 90%** | Dataset `memory.jsonl` của T-32.1 |
+| US-19 Bộ nhớ hồ sơ da | Đã đủ: E2E bước 2–3 (hồ sơ khai trên web dùng trên Shopee và TikTok) + bench memory recall **12/12 = 100%** (≥ 90%, `docs/testcases/US-32.md`), chờ #376 merge | Đóng khi #376 vào `dev` |
 | US-15 Giá, tồn đúng từ DB | Đã đủ bằng chứng (`price-stock` 20/20, 0 bịa số, hết hàng nói hết hàng), chờ PR #374 merge | Đóng khi #374 vào `dev` |
 | US-45 Kiểm thử E2E | Đã đủ (7/7, 0 Critical / Major còn mở), chờ PR #374 merge | Đóng khi #374 vào `dev` |
-| US-42 Đo độ trễ & chi phí | Dashboard đã có số (p95 theo kênh, ≈ 7,5đ / hội thoại). Còn thiếu: lượt `/rewrite` chưa cộng token | T-42.1 bổ sung |
-| US-46 Tài liệu & demo | Còn diễn tập lần 2 trên code cuối | T-46.2 |
-| US-29, US-32, US-39, US-40, US-57 | Task còn mở (T-29.4/29.5, T-32.1/32.2, T-39.1/39.2, T-40.1, T-57.1–57.5) | Làm theo thứ tự trong kế hoạch W6 |
+| US-42 Đo độ trễ & chi phí | Dashboard đã có số (p95 theo kênh, ≈ 7,5đ / hội thoại). Token lượt `/rewrite` đã cộng (T-42.1 bổ sung, `MessageRouterRewriteTest.rewriteTokensAreAddedToTheReplyCost`, `tests/test_rewrite.py`), chờ PR nợ kỹ thuật merge | Đóng khi PR vào `dev` |
+| US-46 Tài liệu & demo | Đã đủ: diễn tập 2 trên code cuối `3648b5c` 11/11 bước (`docs/guides/demo/README.md` mục F), báo cáo cuối có số liệu P8, slide ở `hoc-tap/` (không push). Chờ #374 và #376 merge | Đóng T-46.1, T-46.2, US-46 khi vào `dev` |
+| US-29, US-57 | Đủ bằng chứng: T-29.4 `InboxIT` 6 ca, T-29.5 `TiktokRefreshLockIT` + `StuckDeliveryJobIT`, T-57.1–57.5 (`ApiExceptionHandlerTest`, `RetryTest`, `ProductViewTest`, `WebChatAdapterTest`, `MarketplaceOrderStatusesTest`); chờ PR nợ kỹ thuật merge | Đóng khi PR vào `dev` |
+| US-32 Metric bộ nhớ & xung đột | Đã đủ: 18 ca nhiều lượt, đổi kênh (có WEB → SHOPEE); báo cáo có memory recall 12/12, conflict recall 6/6 (`bench/history/20261207T1537-memory-W6.json`, `bench/tests/test_memory.py`). Chờ #376 merge | Đóng khi #376 vào `dev` |
+| US-39 Nhắc mua lại & hạn dùng | Đã đủ: 10 ca mẫu ước tính đúng (`UsageEstimatorTest`); chỉ khách bật consent `REMINDER` mới có nhắc, chỉ hiện trên web, không gửi ra kênh sàn (`ReminderIT` 8 ca, `ReminderPage.test.tsx`). Chờ #376 merge | Đóng khi #376 vào `dev` |
+| US-40 Metric danh tính | Đã đủ: bảng + biểu đồ P/R/F1 theo ngưỡng 0,50–0,95 (`docs/testcases/US-40.md`), T-40.2 đã đóng. Chờ #376 merge | Đóng khi #376 vào `dev` |

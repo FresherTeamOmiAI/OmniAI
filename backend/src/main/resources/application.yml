@@ -1,6 +1,11 @@
 spring:
   application:
     name: omniai-backend
+  # Virtual thread cho request Tomcat, @Async, @Scheduled (T-57.4): mỗi câu chat chờ brain 1–5 s, virtual thread không
+  # giữ 1 thread hệ điều hành trong lúc chờ. Code không dùng synchronized quanh I/O (Java 21 sẽ ghim carrier thread).
+  threads:
+    virtual:
+      enabled: true
   # Mặc định: Postgres Docker local. Dùng Postgres trên Supabase: SPRING_PROFILES_ACTIVE=supabase
   # (application-supabase.yml đọc SUPABASE_DB_*, decisions #33).
   datasource:
@@ -118,6 +123,27 @@ omniai:
     poll-interval-ms: 300000
     page-size: 50
     max-pages: 20
+  # Inbox bền cho webhook / push của sàn (T-29.4, V39): controller INSERT rồi trả 200, worker xử lý + thử lại.
+  inbox:
+    enabled: ${INBOX_ENABLED:true}
+    poll-interval-ms: 250
+    lease: 2m
+    max-attempts: 5
+    retry-backoff: 2s
+    concurrency: 8
+    done-retention: 7d
+    dead-retention: 30d
+  # Gửi lại câu bot còn RETRYING sau restart (T-29.5, StuckDeliveryJob). resend-after phải dài hơn hẳn lượt thử lại
+  # trong bộ nhớ của kênh (TikTok: vài giây) để không gửi trùng; max-attempts tính cả các lần đã thử trước restart.
+  delivery:
+    resend-enabled: ${DELIVERY_RESEND_ENABLED:true}
+    resend-after: 2m
+    resend-interval-ms: 60000
+    max-attempts: 6
+  # Nhắc mua lại / hạn dùng (US-39, T-39.2, ReminderJob): mỗi sáng tính nhắc cho khách đã bật, chỉ ghi DB (web đọc).
+  reminder:
+    enabled: ${REMINDER_ENABLED:true}
+    cron: "0 30 6 * * *"
   # Đồng bộ sản phẩm hub -> sàn (US-49, T-49.1). Chỉ gửi ra kênh có connector; S3 chưa có connector nào (Shopee sau T-49.2).
   sync:
     enabled: ${SYNC_ENABLED:true}

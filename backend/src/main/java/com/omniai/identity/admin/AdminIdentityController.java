@@ -1,5 +1,6 @@
 package com.omniai.identity.admin;
 
+import com.omniai.common.Problems;
 import com.omniai.common.ChannelType;
 import com.omniai.common.PageResponse;
 import com.omniai.identity.admin.IdentityAdminService.AuditRow;
@@ -102,16 +103,12 @@ public class AdminIdentityController {
 
     @ExceptionHandler(AdminIdentityErrors.AdminIdentityError.class)
     ProblemDetail adminError(AdminIdentityErrors.AdminIdentityError e) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
-        pd.setProperty("code", e.code());
-        return pd;
+        return Problems.of(e.status(), "Không thực hiện được", e.getMessage(), e.code());
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail badRequest(Exception e) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
-        pd.setProperty("code", "invalid_request");
-        return pd;
+        return Problems.of(HttpStatus.BAD_REQUEST, "Yêu cầu không hợp lệ", e.getMessage(), "invalid_request");
     }
 
     private static String note(NoteRequest body) {

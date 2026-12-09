@@ -11,9 +11,10 @@ public interface BrainClient {
 
     /**
      * Nhờ brain viết lại câu {@code draft} cho đúng luật kênh (US-28, T-28.1), gọi tối đa 1 lần mỗi lượt khi bỏ câu vi
-     * phạm bằng code không đủ. Rỗng = không viết lại được (lỗi, brain từ chối): hub dùng câu fallback như trước.
+     * phạm bằng code không đủ. Câu rỗng = không viết lại được (lỗi, brain từ chối): hub dùng câu fallback như trước.
+     * Token của lượt viết lại được cộng vào metric của câu trả lời (T-42.1).
      */
-    default java.util.Optional<String> rewrite(CanonicalMessage message, String draft, List<String> rules) {
-        return java.util.Optional.empty();
+    default BrainRewrite rewrite(CanonicalMessage message, String draft, List<String> rules) {
+        return BrainRewrite.NONE;
     }
 }

@@ -179,8 +179,7 @@ public class TiktokPromotionConnector implements PromotionChannelConnector {
         try {
             return body.run();
         } catch (TiktokApiException e) {
-            boolean transientError = e.isRateLimited() || e.is(TiktokErrorCode.INTERNAL_ERROR)
-                    || e.is(TiktokErrorCode.PROMO_INTERNAL_ERROR) || e.httpStatus() >= 500 || e.code() == -1;
+            boolean transientError = e.isTransient() || e.is(TiktokErrorCode.PROMO_INTERNAL_ERROR) || e.code() == -1;
             throw new SyncException(e.getMessage(), transientError, e);
         } catch (NotAuthorizedException e) {
             throw new SyncException(e.getMessage(), false, e);

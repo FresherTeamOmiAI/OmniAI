@@ -34,32 +34,32 @@ public class AdminProductController {
     }
 
     @GetMapping
-    public PageResponse<Product> list(@RequestParam(required = false) String q,
+    public PageResponse<ProductView> list(@RequestParam(required = false) String q,
                                       @RequestParam(required = false) Boolean active,
                                       @PageableDefault(size = 20, sort = "id") Pageable pageable) {
         Page<Product> page = service.search(q, active, pageable);
-        return PageResponse.of(page);
+        return PageResponse.of(page.map(ProductView::of));
     }
 
     @GetMapping("/{id}")
-    public Product get(@PathVariable Long id) {
-        return service.get(id);
+    public ProductView get(@PathVariable Long id) {
+        return ProductView.of(service.get(id));
     }
 
     @PostMapping
-    public ResponseEntity<Product> create(@Valid @RequestBody ProductRequest request) {
+    public ResponseEntity<ProductView> create(@Valid @RequestBody ProductRequest request) {
         Product created = service.create(request);
-        return ResponseEntity.created(URI.create("/api/admin/products/" + created.getId())).body(created);
+        return ResponseEntity.created(URI.create("/api/admin/products/" + created.getId())).body(ProductView.of(created));
     }
 
     @PutMapping("/{id}")
-    public Product update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
-        return service.update(id, request);
+    public ProductView update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
+        return ProductView.of(service.update(id, request));
     }
 
     @PatchMapping("/{id}/active")
-    public Product setActive(@PathVariable Long id, @Valid @RequestBody ActiveRequest request) {
-        return service.setActive(id, request.active());
+    public ProductView setActive(@PathVariable Long id, @Valid @RequestBody ActiveRequest request) {
+        return ProductView.of(service.setActive(id, request.active()));
     }
 
     public record ActiveRequest(@NotNull(message = "bắt buộc") Boolean active) {

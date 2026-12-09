@@ -15,7 +15,6 @@ import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 
 @Component
 public class HttpBrainClient implements BrainClient {
@@ -78,11 +77,11 @@ public class HttpBrainClient implements BrainClient {
                           List<String> rules) {
     }
 
-    record RewriteResponse(String reply) {
+    record RewriteResponse(String reply, BrainUsage usage) {
     }
 
     @Override
-    public Optional<String> rewrite(CanonicalMessage message, String draft, List<String> rules) {
+    public BrainRewrite rewrite(CanonicalMessage message, String draft, List<String> rules) {
         try {
             RewriteResponse response = restClient.post()
                     .uri("/rewrite")
@@ -95,11 +94,10 @@ public class HttpBrainClient implements BrainClient {
                     .body(new RewriteRequest(message.messageId(), message.channel().name(), draft, rules))
                     .retrieve()
                     .body(RewriteResponse.class);
-            return response == null || response.reply() == null || response.reply().isBlank()
-                    ? Optional.empty() : Optional.of(response.reply().strip());
+            return response == null ? BrainRewrite.NONE : new BrainRewrite(response.reply(), response.usage());
         } catch (RestClientException e) {
             log.warn("AI Brain không viết lại được câu {}: {}", message.messageId(), e.getMessage());
-            return Optional.empty();
+            return BrainRewrite.NONE;
         }
     }
 }

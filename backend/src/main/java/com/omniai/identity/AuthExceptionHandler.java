@@ -1,5 +1,6 @@
 package com.omniai.identity;
 
+import com.omniai.common.Problems;
 import com.omniai.catalog.ProductErrors.FieldViolation;
 import com.omniai.identity.AuthErrors.AuthError;
 import com.omniai.identity.AuthErrors.OtpInvalid;
@@ -10,7 +11,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mail.MailException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,17 +29,8 @@ class AuthExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail invalidBody(MethodArgumentNotValidException e) {
-        List<FieldViolation> errors = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> new FieldViolation(f.getField(), f.getDefaultMessage()))
-                .toList();
-        ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ", "Có " + errors.size() + " lỗi");
-        pd.setProperty("errors", errors);
-        return pd;
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    ProblemDetail badRequest(HttpMessageNotReadableException e) {
-        return problem(HttpStatus.BAD_REQUEST, "Yêu cầu không hợp lệ", "Body không phải JSON hợp lệ hoặc sai kiểu dữ liệu");
+        List<FieldViolation> errors = Problems.fieldErrors(e);
+        return Problems.invalid("Dữ liệu không hợp lệ", "Có " + errors.size() + " lỗi", errors);
     }
 
     @ExceptionHandler(AuthError.class)
@@ -55,7 +46,7 @@ class AuthExceptionHandler {
         } else {
             status = HttpStatus.UNAUTHORIZED;
         }
-        ProblemDetail pd = problem(status, "Không đăng nhập được", e.getMessage());
+        ProblemDetail pd = Problems.of(status, "Không đăng nhập được", e.getMessage());
         pd.setProperty("code", e.code());
         if (e instanceof OtpInvalid i) {
             pd.setProperty("attemptsLeft", i.attemptsLeft());
@@ -71,14 +62,8 @@ class AuthExceptionHandler {
     @ExceptionHandler(MailException.class)
     ProblemDetail mailFailed(MailException e) {
         log.error("Không gửi được email OTP: {}", e.getMessage());
-        ProblemDetail pd = problem(HttpStatus.SERVICE_UNAVAILABLE, "Không gửi được mã", "Chưa gửi được email, hãy thử lại sau");
+        ProblemDetail pd = Problems.of(HttpStatus.SERVICE_UNAVAILABLE, "Không gửi được mã", "Chưa gửi được email, hãy thử lại sau");
         pd.setProperty("code", "otp_send_failed");
-        return pd;
-    }
-
-    private static ProblemDetail problem(HttpStatus status, String title, String detail) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
-        pd.setTitle(title);
         return pd;
     }
 }

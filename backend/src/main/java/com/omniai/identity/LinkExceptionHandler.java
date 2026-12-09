@@ -1,5 +1,6 @@
 package com.omniai.identity;
 
+import com.omniai.common.Problems;
 import com.omniai.catalog.ProductErrors.FieldViolation;
 import com.omniai.catalog.ProductErrors.Invalid;
 import com.omniai.identity.LinkErrors.CustomerGone;
@@ -17,11 +18,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.List;
 
@@ -37,19 +36,12 @@ class LinkExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail invalidBody(MethodArgumentNotValidException e) {
-        return withErrors(e.getBindingResult().getFieldErrors().stream()
-                .map(f -> new FieldViolation(f.getField(), f.getDefaultMessage()))
-                .toList());
+        return withErrors(Problems.fieldErrors(e));
     }
 
     @ExceptionHandler(Invalid.class)
     ProblemDetail invalid(Invalid e) {
         return withErrors(e.violations());
-    }
-
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    ProblemDetail badRequest(Exception e) {
-        return problem(HttpStatus.BAD_REQUEST, "Yêu cầu không hợp lệ", "Body không phải JSON hợp lệ hoặc sai kiểu dữ liệu");
     }
 
     @ExceptionHandler(LinkError.class)
@@ -64,7 +56,7 @@ class LinkExceptionHandler {
             case SuggestionStale ignored -> HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };
-        ProblemDetail pd = problem(status, "Không liên kết được", e.getMessage());
+        ProblemDetail pd = Problems.of(status, "Không liên kết được", e.getMessage());
         pd.setProperty("code", e.code());
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
         if (e instanceof LinkCodeInvalid i) {
@@ -88,23 +80,15 @@ class LinkExceptionHandler {
 
     @ExceptionHandler(LinkRequestNotFound.class)
     ProblemDetail notFound(LinkRequestNotFound e) {
-        return problem(HttpStatus.NOT_FOUND, "Không tìm thấy", e.getMessage());
+        return Problems.of(HttpStatus.NOT_FOUND, "Không tìm thấy", e.getMessage());
     }
 
     @ExceptionHandler(CustomerGone.class)
     ProblemDetail customerGone(CustomerGone e) {
-        return problem(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập", e.getMessage());
+        return Problems.of(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập", e.getMessage());
     }
 
     private static ProblemDetail withErrors(List<FieldViolation> errors) {
-        ProblemDetail pd = problem(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ", "Có " + errors.size() + " lỗi");
-        pd.setProperty("errors", errors);
-        return pd;
-    }
-
-    private static ProblemDetail problem(HttpStatus status, String title, String detail) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
-        pd.setTitle(title);
-        return pd;
+        return Problems.invalid("Dữ liệu không hợp lệ", "Có " + errors.size() + " lỗi", errors);
     }
 }

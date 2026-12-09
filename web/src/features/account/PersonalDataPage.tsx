@@ -14,6 +14,7 @@ const CONSENT_LABEL: Record<ConsentType, string> = {
   PERSONAL_DATA: 'Xử lý dữ liệu cá nhân (tài khoản web)',
   CHANNEL_LINK: 'Liên kết tài khoản sàn',
   HEALTH_DATA: 'Lưu hồ sơ da (dữ liệu sức khoẻ)',
+  REMINDER: 'Nhắc mua lại, hạn dùng',
 }
 
 const dateTime = (iso: string) =>

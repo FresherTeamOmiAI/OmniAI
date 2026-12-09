@@ -28,7 +28,6 @@ public record TiktokProperties(
         @DefaultValue("3") int maxRetries,
         @DefaultValue("200ms") Duration retryBackoff,
         @DefaultValue("5m") Duration refreshBefore,
-        @DefaultValue("200") int webhookQueueCapacity,
         @DefaultValue("4") int sendAttempts,
         @DefaultValue("2s") Duration sendRetryBackoff) {
 

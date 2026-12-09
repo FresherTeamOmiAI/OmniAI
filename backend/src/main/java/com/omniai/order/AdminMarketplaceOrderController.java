@@ -1,5 +1,6 @@
 package com.omniai.order;
 
+import com.omniai.common.Problems;
 import com.omniai.common.PageResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -48,29 +49,22 @@ public class AdminMarketplaceOrderController {
 
     @ExceptionHandler(AdminMarketplaceOrderService.OrderNotFound.class)
     ProblemDetail notFound(RuntimeException e) {
-        return problem(HttpStatus.NOT_FOUND, "Không tìm thấy", e.getMessage(), "order_not_found");
+        return Problems.of(HttpStatus.NOT_FOUND, "Không tìm thấy", e.getMessage(), "order_not_found");
     }
 
     @ExceptionHandler(AdminMarketplaceOrderService.OrderActionNotAllowed.class)
     ProblemDetail notAllowed(RuntimeException e) {
-        return problem(HttpStatus.CONFLICT, "Không thực hiện được", e.getMessage(), "order_action_not_allowed");
+        return Problems.of(HttpStatus.CONFLICT, "Không thực hiện được", e.getMessage(), "order_action_not_allowed");
     }
 
     @ExceptionHandler(AdminMarketplaceOrderService.ChannelNotSupported.class)
     ProblemDetail notSupported(RuntimeException e) {
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Kênh chưa hỗ trợ", e.getMessage(), "channel_not_supported");
+        return Problems.of(HttpStatus.SERVICE_UNAVAILABLE, "Kênh chưa hỗ trợ", e.getMessage(), "channel_not_supported");
     }
 
     /** Sàn từ chối hoặc lỗi khi đẩy trạng thái: hub không đổi gì. */
     @ExceptionHandler(OrderStatusPushFailed.class)
     ProblemDetail pushFailed(RuntimeException e) {
-        return problem(HttpStatus.BAD_GATEWAY, "Sàn không nhận", e.getMessage(), "marketplace_rejected");
-    }
-
-    private static ProblemDetail problem(HttpStatus status, String title, String detail, String code) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail);
-        pd.setTitle(title);
-        pd.setProperty("code", code);
-        return pd;
+        return Problems.of(HttpStatus.BAD_GATEWAY, "Sàn không nhận", e.getMessage(), "marketplace_rejected");
     }
 }

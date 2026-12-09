@@ -153,4 +153,43 @@ class WebChatAdapterTest {
 
         verify(session).close(CloseStatus.SERVER_ERROR);
     }
+
+    @Test
+    void guiDongThoiTuNhieuVirtualThreadKhongChongNhauVaDonKhoaKhiDong() throws Exception {
+        // T-57.4: câu bot và câu nhân viên có thể gửi cùng lúc vào 1 session; WebSocketSession không cho gửi song song.
+        java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger maxInFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        when(session.getAttributes()).thenReturn(new java.util.HashMap<>());
+        org.mockito.Mockito.doAnswer(inv -> {
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            Thread.sleep(2);
+            inFlight.decrementAndGet();
+            sent.incrementAndGet();
+            return null;
+        }).when(session).sendMessage(any());
+        when(router.handle(any(CanonicalMessage.class)))
+                .thenReturn(new BotReply("m", ChannelType.WEB, "Raw", "Dạ", List.of(), false, false));
+        adapter.afterConnectionEstablished(session);
+
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 20; i++) {
+                int n = i;
+                pool.submit(() -> {
+                    if (n % 2 == 0) {
+                        adapter.handleTextMessage(session, new TextMessage("{\"messageId\":\"m" + n + "\",\"text\":\"chào\"}"));
+                    } else {
+                        adapter.sendText("sess-123", java.util.Map.of("conversationId", "web:sess-123"), "Nhân viên đây");
+                    }
+                    return null;
+                });
+            }
+        }
+
+        assertThat(sent.get()).isEqualTo(20);
+        assertThat(maxInFlight.get()).isEqualTo(1);
+        assertThat(adapter.sendLockCount()).isEqualTo(1);
+        adapter.afterConnectionClosed(session, CloseStatus.NORMAL);
+        assertThat(adapter.sendLockCount()).isZero();
+    }
 }

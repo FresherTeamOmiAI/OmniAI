@@ -55,14 +55,14 @@ public class ProductController {
 
     /** Đủ field để vẽ trang giả lập Shopee/TikTok. Cùng quy tắc ẩn như GET /{id}. */
     @GetMapping("/sku/{sku}/card")
-    public ResponseEntity<Product> card(@PathVariable String sku) {
-        return ResponseEntity.of(repository.findBySkuAndActiveTrue(sku));
+    public ResponseEntity<ProductView> card(@PathVariable String sku) {
+        return ResponseEntity.of(repository.findBySkuAndActiveTrue(sku).map(ProductView::of));
     }
 
     /** Sản phẩm ẩn trả 404 như không tồn tại (SRS G-06). Admin xem qua /api/admin/products/{id}. */
     @GetMapping("/{id}")
-    public ResponseEntity<Product> get(@PathVariable Long id) {
-        return ResponseEntity.of(repository.findByIdAndActiveTrue(id));
+    public ResponseEntity<ProductView> get(@PathVariable Long id) {
+        return ResponseEntity.of(repository.findByIdAndActiveTrue(id).map(ProductView::of));
     }
 
     public record PriceStockView(String sku, String brand, String name, String category,

@@ -208,10 +208,11 @@ class DemoOrderApiTest {
 
     // Ràng buộc V14 ở mức DB: mỗi test 1 câu bị chặn (câu lỗi làm hỏng cả transaction nên không gộp được).
 
+    /** V38 (T-57.5) bỏ CHECK trạng thái: trạng thái lạ của sàn vẫn lưu được, danh sách đã biết nằm trong code. */
     @Test
-    void unknownStatusIsRejectedByDatabase() {
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'PAID', 0)"))
-                .isInstanceOf(DataIntegrityViolationException.class);
+    void unknownStatusIsAcceptedByDatabaseSinceV38() {
+        assertThat(jdbc.update("INSERT INTO customer_order (channel_code, status, total_amount) VALUES ('WEB', 'PAID', 0)"))
+                .isEqualTo(1);
     }
 
     @Test

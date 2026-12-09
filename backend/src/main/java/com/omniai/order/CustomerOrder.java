@@ -54,7 +54,7 @@ public class CustomerOrder {
     private Long customerId;
 
     /** {@link #STATUS_DEMO} cho đơn web; đơn sàn giữ trạng thái gốc của sàn (V25, T-51.3). */
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = MarketplaceOrderStatuses.MAX_LENGTH)
     private String status;
 
     @Column(name = "total_amount", nullable = false)

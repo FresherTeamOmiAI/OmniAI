@@ -212,8 +212,7 @@ public class TiktokProductConnector implements ProductChannelConnector {
         try {
             return body.run();
         } catch (TiktokApiException e) {
-            boolean transientError = e.isRateLimited() || e.is(TiktokErrorCode.INTERNAL_ERROR) || e.httpStatus() >= 500
-                    || e.code() == -1;
+            boolean transientError = e.isTransient() || e.code() == -1;
             throw new SyncException(e.getMessage(), transientError, e);
         } catch (NotAuthorizedException e) {
             throw new SyncException(e.getMessage(), false, e);

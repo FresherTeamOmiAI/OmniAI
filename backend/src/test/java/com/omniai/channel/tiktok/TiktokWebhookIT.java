@@ -1,5 +1,9 @@
 package com.omniai.channel.tiktok;
 
+import com.omniai.inbox.InboxWorker;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import com.omniai.TestcontainersConfig;
 import com.omniai.brain.BrainClient;
 import com.omniai.brain.BrainResponse;
@@ -21,7 +25,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.client.ResourceAccessException;
@@ -39,7 +42,6 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.after;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.timeout;
@@ -78,8 +80,12 @@ class TiktokWebhookIT {
     ChannelCredentialRepository credentials;
     @Autowired
     ConversationMessageRepository messages;
-    @MockitoSpyBean
-    TiktokWebhookQueue queue;
+    @Autowired
+    InboxWorker inbox;
+    @Autowired
+    JdbcTemplate jdbc;
+    /** Worker nền tắt trong test (T-29.4): mỗi webhook xong thì xử lý inbox trên luồng riêng, như worker thật. */
+    private final ExecutorService drainer = Executors.newCachedThreadPool();
 
     @MockitoBean
     BrainClient brainClient;
@@ -88,7 +94,8 @@ class TiktokWebhookIT {
 
     @BeforeEach
     void setUp() {
-        reset(brainClient, shopClient, queue);
+        reset(brainClient, shopClient);
+        jdbc.update("DELETE FROM inbound_event");
         when(brainClient.ask(any(), any())).thenReturn(new BrainResponse(REPLY, "test", List.of(), false));
     }
 
@@ -140,9 +147,11 @@ class TiktokWebhookIT {
     }
 
     private ResultActions postSigned(String body) throws Exception {
-        return mvc.perform(post(WEBHOOK).contentType(MediaType.APPLICATION_JSON)
+        ResultActions result = mvc.perform(post(WEBHOOK).contentType(MediaType.APPLICATION_JSON)
                 .header("Authorization", TiktokSigner.signWebhook("test-app", body, "test-secret"))
                 .content(body));
+        drainer.execute(inbox::drain);
+        return result;
     }
 
     // ---------- bảo mật ----------
@@ -353,21 +362,6 @@ class TiktokWebhookIT {
             assertThat(row.getDeliveryAttempts()).as(code.name()).isEqualTo(1);
             verify(shopClient, after(200).times(1)).sendText(SHOP, conversation, REPLY);
         }
-    }
-
-    @Test
-    void fullQueueReturns503AndSameNotificationIsAcceptedLater() throws Exception {
-        String conversation = id();
-        String body = newMessage(id(), conversation, "BUYER", "hi");
-        doReturn(false).when(queue).offer(any());
-
-        postSigned(body).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("busy"));
-        verify(brainClient, after(300).never()).ask(any(), any());
-
-        // Sàn gửi lại cùng tts_notification_id khi hàng đợi đã rảnh: không bị coi là trùng.
-        reset(queue);
-        postSigned(body).andExpect(status().isOk());
-        verify(shopClient, timeout(3_000)).sendText(SHOP, conversation, REPLY);
     }
 
     // ---------- ủy quyền ----------

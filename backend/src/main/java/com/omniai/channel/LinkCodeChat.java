@@ -2,6 +2,7 @@ package com.omniai.channel;
 
 import com.omniai.common.CanonicalMessage;
 import com.omniai.common.ChannelType;
+import com.omniai.common.ExpiringValues;
 import com.omniai.customer.ChannelIdentity;
 import com.omniai.customer.ChannelIdentityRepository;
 import com.omniai.identity.LinkCodeService;
@@ -14,12 +15,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.time.Clock;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 
 /**
@@ -29,8 +30,9 @@ import java.util.regex.Matcher;
  *       và AI Brain dùng hồ sơ hợp nhất.</li>
  *   <li>{@link #replyFor}: câu có mã thì gọi {@link LinkCodeService#claim} và trả câu cố định, không hỏi AI Brain.
  *       Câu không nhắc "web" vì luật sàn chặn nhắc kênh khác; câu vẫn đi qua PolicyEngine ở {@link MessageRouter}.</li>
- *   <li>Nơi trả lời (shop, hội thoại sàn) được nhớ trong bộ nhớ tới hết hạn xác nhận để {@link LinkConfirmedNotifier}
- *       báo "đã liên kết" khi khách xác nhận trên web. Restart thì mất, khách chỉ không nhận câu báo đó.</li>
+ *   <li>Nơi trả lời (shop, hội thoại sàn) được nhớ tới hết hạn xác nhận để {@link LinkConfirmedNotifier} báo
+ *       "đã liên kết" khi khách xác nhận trên web. Lưu ở Redis qua {@link ExpiringValues} (T-29.5), nên restart hay
+ *       xác nhận rơi vào instance khác vẫn báo được; Redis lỗi thì nhớ trong bộ nhớ.</li>
  * </ul>
  */
 @Component
@@ -51,18 +53,15 @@ public class LinkCodeChat {
     static final String CONFIRMED = "Tài khoản của bạn đã được liên kết thành công. Từ giờ shop sẽ tư vấn theo hồ sơ "
             + "của bạn nhé!";
 
-    record Target(Map<String, Object> metadata, Instant until) {
-    }
-
     private final LinkCodeService links;
     private final ChannelIdentityRepository identities;
-    private final Clock clock;
-    private final Map<String, Target> targets = new ConcurrentHashMap<>();
+    private final ExpiringValues targets;
+    private final JsonMapper json = JsonMapper.builder().build();
 
-    public LinkCodeChat(LinkCodeService links, ChannelIdentityRepository identities, Clock clock) {
+    public LinkCodeChat(LinkCodeService links, ChannelIdentityRepository identities, ExpiringValues targets) {
         this.links = links;
         this.identities = identities;
-        this.clock = clock;
+        this.targets = targets;
     }
 
     /**
@@ -134,23 +133,32 @@ public class LinkCodeChat {
         }
     }
 
-    /** Nơi trả lời đã nhớ lúc khách gõ mã (lấy rồi xoá); rỗng nếu đã quá hạn hoặc app đã restart. */
+    /** Nơi trả lời đã nhớ lúc khách gõ mã (lấy rồi xoá); rỗng nếu đã quá hạn. */
     public Optional<Map<String, Object>> takeTarget(ChannelType channel, String externalId) {
-        Target t = targets.remove(key(channel, externalId));
-        if (t == null || clock.instant().isAfter(t.until())) {
-            return Optional.empty();
-        }
-        return Optional.of(t.metadata());
+        return targets.take(key(channel, externalId)).flatMap(this::parse);
     }
 
     private void remember(CanonicalMessage message) {
-        Instant now = clock.instant();
-        targets.values().removeIf(t -> now.isAfter(t.until()));
-        targets.put(key(message.channel(), message.channelUserId()), new Target(message.metadata(), now.plus(TARGET_TTL)));
+        try {
+            targets.put(key(message.channel(), message.channelUserId()), json.writeValueAsString(message.metadata()),
+                    TARGET_TTL);
+        } catch (RuntimeException e) {
+            log.warn("Không nhớ được nơi báo đã liên kết cho {} {}: {}", message.channel(), message.channelUserId(),
+                    e.toString());
+        }
+    }
+
+    private Optional<Map<String, Object>> parse(String value) {
+        try {
+            return Optional.of(json.readValue(value, new TypeReference<Map<String, Object>>() { }));
+        } catch (RuntimeException e) {
+            log.warn("Nơi báo đã liên kết hỏng: {}", e.toString());
+            return Optional.empty();
+        }
     }
 
     private static String key(ChannelType channel, String externalId) {
-        return channel + ":" + externalId;
+        return "link-target:" + channel + ":" + externalId;
     }
 
     private static CanonicalMessage copy(CanonicalMessage m, Long customerId, String text) {

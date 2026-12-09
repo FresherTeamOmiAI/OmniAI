@@ -18,6 +18,7 @@ export function AccountMenu() {
       <span className="account-menu">
         <NavLink to="/account/profile" className={tabClass}>Hồ sơ da</NavLink>
         <NavLink to="/account/link" className={tabClass}>Liên kết sàn</NavLink>
+        <NavLink to="/account/reminders" className={tabClass}>Nhắc mua lại</NavLink>
         <NavLink to="/account/data" className={tabClass}>Dữ liệu của tôi</NavLink>
         <span className="account-email" title={session.customer.email}>{session.customer.email}</span>
         <button type="button" className="tab" onClick={logout}>Đăng xuất</button>

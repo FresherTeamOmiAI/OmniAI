@@ -1,5 +1,6 @@
 package com.omniai.metrics;
 
+import com.omniai.common.Problems;
 import com.omniai.common.ChannelType;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -46,10 +47,9 @@ public class AdminMetricsController {
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail badRequest(Exception e) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
-                e instanceof MethodArgumentTypeMismatchException ? "Ngày phải dạng yyyy-MM-dd" : e.getMessage());
-        pd.setProperty("code", "invalid_request");
-        return pd;
+        return Problems.of(HttpStatus.BAD_REQUEST, "Yêu cầu không hợp lệ",
+                e instanceof MethodArgumentTypeMismatchException ? "Ngày phải dạng yyyy-MM-dd" : e.getMessage(),
+                "invalid_request");
     }
 
     private static ChannelType parseChannel(String channel) {

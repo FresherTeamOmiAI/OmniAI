@@ -1,5 +1,6 @@
 package com.omniai.channel.shopee;
 
+import com.omniai.common.Retry;
 import com.omniai.channel.MessageRouter;
 import com.omniai.common.BotReply;
 import org.slf4j.Logger;
@@ -77,22 +78,10 @@ public class ShopeePushProcessor {
     }
 
     private void send(long buyerId, String text) {
-        for (int attempt = 1; ; attempt++) {
-            try {
-                chat.sendText(buyerId, text);
-                return;
-            } catch (ShopeeApiClient.ShopeeApiException e) {
-                if (!e.retryable() || attempt >= SEND_ATTEMPTS) {
-                    throw e;
-                }
-                log.warn("Shopee: send_message lần {} lỗi ({}), thử lại", attempt, e.error());
-                try {
-                    Thread.sleep(retryBackoff.toMillis() * attempt);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw e;
-                }
-            }
-        }
+        Retry.run(SEND_ATTEMPTS, e -> e instanceof ShopeeApiClient.ShopeeApiException s && s.retryable(),
+                Retry.linear(retryBackoff),
+                (attempt, e) -> log.warn("Shopee: send_message lần {} lỗi ({}), thử lại", attempt,
+                        ((ShopeeApiClient.ShopeeApiException) e).error()),
+                () -> chat.sendText(buyerId, text));
     }
 }

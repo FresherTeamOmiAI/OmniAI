@@ -50,3 +50,34 @@ def test_only_the_hub_can_ask_for_a_rewrite(monkeypatch):
     monkeypatch.setenv("INTERNAL_API_TOKEN", "hub-secret")
     assert client.post("/rewrite", json=BODY).status_code == 401
     assert client.post("/rewrite", json=BODY, headers={"X-Internal-Token": "hub-secret"}).status_code == 200
+
+
+class MeteredRewriter(Rewriter):
+    """Rewriter có đo token như provider thật (UsageTracker)."""
+
+    def __init__(self, answer):
+        super().__init__(answer)
+        from app.llm.base import UsageTracker
+
+        self.usage = UsageTracker()
+
+    def generate(self, request, system_prompt):
+        self.usage.record("gemini-test", 300, 20)
+        return super().generate(request, system_prompt)
+
+
+def test_rewrite_reports_tokens_even_when_the_rewrite_is_dropped(monkeypatch):
+    # T-42.1 bổ sung: hub cộng token của lượt viết lại vào chi phí câu trả lời.
+    monkeypatch.setattr(app.main, "provider", MeteredRewriter("Serum BHA 2% giá 250.000đ, đặt trên Shopee nhé"))
+    body = client.post("/rewrite", json=BODY).json()
+    assert body["usage"] == {"model": "gemini-test", "input_tokens": 300, "output_tokens": 20}
+
+    monkeypatch.setattr(app.main, "provider", MeteredRewriter("Chỉ còn 199.000đ trên Shopee nhé"))
+    body = client.post("/rewrite", json=BODY).json()
+    assert body["reply"] == ""
+    assert body["usage"]["input_tokens"] == 300
+
+
+def test_rewrite_without_metering_has_no_usage(monkeypatch):
+    monkeypatch.setattr(app.main, "provider", Rewriter("Dạ bạn đặt trên Shopee nhé"))
+    assert client.post("/rewrite", json=BODY).json()["usage"] is None

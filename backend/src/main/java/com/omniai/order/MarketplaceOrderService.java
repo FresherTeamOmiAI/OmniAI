@@ -23,6 +23,8 @@ import java.util.Optional;
  *   <li>Dòng đơn gắn sản phẩm hub theo SKU (kể cả SKU đang ẩn); không có thì {@code product_id} null.</li>
  *   <li>Người nhận (V33, T-37.3): lưu bản mới nhất sàn trả, kể cả khi trạng thái không đổi; dùng cho hồ sơ danh
  *       tính (US-37).</li>
+ *   <li>Trạng thái lạ (sàn thêm trạng thái mới) vẫn lưu nguyên văn + log cảnh báo, không làm mất đơn
+ *       ({@link MarketplaceOrderStatuses}, T-57.5).</li>
  *   <li>Trừ tồn / cộng lại khi huỷ: {@link MarketplaceStockListener} (T-51.4) nghe {@link MarketplaceOrderEvents}
  *       trong cùng transaction.</li>
  * </ul>
@@ -53,6 +55,14 @@ public class MarketplaceOrderService {
     @Transactional
     public Saved save(MarketplaceOrder in) {
         validate(in);
+        String status = MarketplaceOrderStatuses.normalize(in.status());
+        if (!MarketplaceOrderStatuses.isKnown(in.channel(), status)) {
+            log.warn("Đơn {} {}: trạng thái lạ '{}', vẫn lưu. Cần bổ sung MarketplaceOrderStatuses", in.channel(),
+                    in.externalOrderId(), status);
+        }
+        if (!status.equals(in.status())) {
+            in = in.withStatus(status);
+        }
         Optional<CustomerOrder> existing = orders.findByChannelCodeAndExternalOrderId(in.channel(), in.externalOrderId());
         return existing.isPresent() ? update(existing.get(), in) : create(in);
     }
